@@ -1,0 +1,8 @@
+{
+	"name": "addon",
+	"version": "0.1.0",
+	"description": "Parts of the add-on's firmware that don't depend on the ESP32.",
+	"license": "GPL-3.0-or-later",
+	"frameworks": "*",
+	"platforms": "*"
+}

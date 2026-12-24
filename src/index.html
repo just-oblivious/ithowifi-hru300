@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>HRU 300</title>
+<style>
+	:root { color-scheme: light dark }
+	body { font: 15px/1.4 system-ui, sans-serif; max-width: 1000px; margin: 1rem auto; padding: 0 1rem }
+	table { border-collapse: collapse; width: 100% }
+	td { border-bottom: 1px solid #8884; padding: .15rem .5rem .15rem 0; vertical-align: top; word-break: break-word }
+	pre { height: 16rem; overflow: auto; border: 1px solid #8888; padding: .5rem; margin: .3rem 0; font-size: 12px }
+	#trial { border: 2px solid #d80; padding: .8rem }
+	.bad { color: #d33 }
+	details, section { margin: 1rem 0 }
+	summary { font-size: 1.2em; font-weight: 600; cursor: pointer }
+	button, input { font: inherit; margin: .15rem }
+</style>
+<h1>HRU 300</h1>
+<p>This version only reads. It can't change anything in the unit.
+<section id="trial" hidden>
+	<b>This firmware is on trial.</b> The add-on goes back to <span id="previous1"></span> in <span id="left"></span>, or earlier if it keeps crashing.
+	<br><button data-firmware="keep">Keep this firmware</button>
+</section>
+<p id="message" role="status"></p>
+<details open><summary>Bus</summary>
+	<button id="reading">Start reading</button>
+	<table id="bus"></table>
+</details>
+<details open><summary>Unit</summary><table id="unit"></table></details>
+<details><summary>Settings of the unit</summary><table id="settings"></table></details>
+<details open><summary>Log</summary><pre id="log"></pre></details>
+<details><summary>Messages on the bus</summary>
+	<button id="save">Save</button> <span id="count"></span>
+	<pre id="traffic"></pre>
+</details>
+<details><summary>Add-on</summary><table id="info"></table></details>
+<details><summary>Firmware</summary>
+	<p>The previous firmware is <b id="previous2"></b>. An upload replaces it.
+	<p><input type="file" id="file" accept=".bin"><button id="upload">Upload</button> <progress id="progress" max="1" value="0" hidden></progress>
+	<p><button data-firmware="previous" data-ask="Start the previous firmware?">Start the previous firmware</button>
+	<button data-firmware="restart" data-ask="Restart the add-on?">Restart</button>
+</details>
+<details><summary>WiFi</summary>
+	<form id="wifi">
+		<label>Network <input name="ssid" required maxlength="32"></label>
+		<label>Password <input name="password" type="password" maxlength="64"></label><br>
+		<label><input name="fixed" type="checkbox"> Fixed address</label>
+		<label>Address <input name="address" size="14"></label>
+		<label>Mask <input name="mask" size="14" value="255.255.255.0"></label>
+		<label>Gateway <input name="gateway" size="14"></label>
+		<label>DNS <input name="dns1" size="14"></label><br>
+		<button>Store and restart</button>
+		<button type="button" id="forget">Use ithowifi's WiFi settings</button>
+	</form>
+</details>
+<script>
+const $ = id => document.getElementById(id)
+const say = text => $('message').textContent = text
+const messages = []
+let info = {}
+
+function table(element, rows) {
+	element.replaceChildren(...rows.map(([name, value]) => {
+		const row = document.createElement('tr')
+		for (const text of [name, value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value)])
+			row.insertCell().textContent = text
+		return row
+	}))
+}
+
+function append(element, lines, limit = 500) {
+	const atEnd = element.scrollTop + element.clientHeight >= element.scrollHeight - 20
+	for (const [text, bad] of lines) {
+		const line = document.createElement('div')
+		line.textContent = text
+		if (bad) line.className = 'bad'
+		element.append(line)
+	}
+	while (element.childElementCount > limit) element.firstChild.remove()
+	if (atEnd) element.scrollTop = element.scrollHeight
+}
+
+async function post(path, body) {
+	const response = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+	say(await response.text())
+	refresh()
+}
+
+async function refresh() {
+	try {
+		info = await (await fetch('/api/info')).json()
+		const {bus, ...rest} = info
+		table($('info'), Object.entries(rest))
+		table($('bus'), Object.entries(bus))
+		$('reading').textContent = bus.reading ? 'Stop reading' : 'Start reading'
+		$('trial').hidden = !info.trial
+		$('left').textContent = Math.floor(info.trial_seconds / 60) + ' min ' + info.trial_seconds % 60 + ' s'
+		$('previous1').textContent = $('previous2').textContent = info.previous || 'nothing'
+		const {settings, zones, ...unit} = await (await fetch('/api/state')).json()
+		table($('unit'), [...Object.entries(unit.device), ...Object.entries(unit.status), ...Object.entries(zones),
+			['overrides', unit.overrides], ...unit.remotes.map(r => ['remote ' + r.node, r])])
+		table($('settings'), Object.entries(settings))
+	} catch { say('The add-on doesn\'t answer.') }
+}
+
+function connect() {
+	const socket = new WebSocket(`ws://${location.host}/ws`)
+	socket.onmessage = event => {
+		const {log, bus} = JSON.parse(event.data)
+		append($('log'), log.map(text => [text, text.startsWith('E')]))
+		messages.push(...bus)
+		if (messages.length > 200000) messages.splice(0, 50000)
+		$('count').textContent = messages.length + ' messages since this page was opened'
+		append($('traffic'), bus.map(([ms, valid, bytes]) => [(ms / 1000).toFixed(3) + '  ' + bytes.replace(/../g, '$& '), !valid]))
+	}
+	socket.onclose = () => setTimeout(connect, 3000)
+}
+
+$('reading').onclick = () => post('/api/bus', {reading: !info.bus.reading})
+for (const button of document.querySelectorAll('[data-firmware]'))
+	button.onclick = () => (!button.dataset.ask || confirm(button.dataset.ask)) && post('/api/firmware', {action: button.dataset.firmware})
+$('save').onclick = () => {
+	const text = messages.map(([ms, valid, bytes]) => `${ms}\t${valid ? 'ok' : 'bad'}\t${bytes}\n`).join('')
+	const link = document.createElement('a')
+	link.href = URL.createObjectURL(new Blob([text]))
+	link.download = 'bus.tsv'
+	link.click()
+}
+$('upload').onclick = () => {
+	const file = $('file').files[0]
+	if (!file || !confirm(`Replace ${info.previous || 'the other firmware'} with ${file.name}?`)) return
+	const request = new XMLHttpRequest()
+	request.open('POST', '/update')
+	request.setRequestHeader('Content-Type', 'application/octet-stream')
+	$('progress').hidden = false
+	request.upload.onprogress = event => $('progress').value = event.loaded / event.total
+	request.onloadend = () => { $('progress').hidden = true; say(request.responseText || 'The upload failed.') }
+	request.send(file)
+}
+$('wifi').onsubmit = event => {
+	event.preventDefault()
+	const {fixed, ...fields} = Object.fromEntries(new FormData(event.target))
+	post('/api/wifi', {...fields, dhcp: !fixed})
+}
+$('forget').onclick = () => post('/api/wifi', {forget: true})
+refresh()
+setInterval(refresh, 3000)
+connect()
+</script>

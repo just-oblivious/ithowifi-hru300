@@ -1,0 +1,73 @@
+# How the firmware works
+
+This version only reads. It shows the state of the unit, the log, and every message on the I2C bus.
+
+## The order of the start
+
+`app_main()` starts the parts in the order in which you need them after a mistake:
+
+1. `log` keeps the latest 100 log lines for the web page.
+2. `recovery` decides whether this firmware may run.
+3. `network` connects to WiFi or starts the access point.
+4. `web` serves the page and accepts updates.
+5. `bus` looks for the board and starts the sniffer. After three crashes in a row, the firmware skips this step.
+
+## Recovery
+
+Many add-ons are inside the unit, out of reach of a cable. A firmware that can't connect must therefore undo itself.
+
+A new firmware is on trial until the user keeps it. The add-on goes back to the firmware in the other app partition in these cases:
+
+- Nobody keeps the firmware within 15 minutes.
+- The trial needs a fourth start.
+- The firmware crashes, and the bootloader supports rollback. The bootloader then switches back at the next start.
+- A firmware that the user kept crashes six times in a row.
+
+`recovery` counts the starts itself because an update over WiFi doesn't replace the bootloader, and an old bootloader may not support rollback. `/api/info` shows in `bootloader_rollback` whether it does. This is only visible during the first start after an update.
+
+An upload overwrites the previous firmware. The add-on refuses an upload during the trial, because the previous firmware is then the only way back.
+
+`/update` accepts every valid ESP32 firmware, so that you can always return to ithowifi.
+
+## ithowifi's data stays intact
+
+The partition table is the same as ithowifi's. The firmware reads the WiFi settings from `wifi.json` in ithowifi's file system, which it opens read-only. Its own values are in the NVS namespace `hru300`.
+
+Three defaults of ESP-IDF would write to the shared NVS partition or erase it. The firmware turns them off:
+
+- Examples erase the partition when `nvs_flash_init()` fails. `storage` goes on without storage.
+- The WiFi driver stores its configuration. `network` sets `nvs_enable` to `false`.
+- The radio stores its calibration. `sdkconfig.defaults` disables `CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE`.
+
+## The I2C bus
+
+The fan, the display, and the add-on all send as masters. The add-on needs to see every message, also those that aren't for it.
+
+The board has two extra pins for that. `sniffer` gets an interrupt at a start condition and then follows both lines until the stop condition. A long message keeps core 1 busy for about 10 ms, so everything else runs on core 0. The interrupt handler uses only RAM, because the flash chip isn't available during a flash write.
+
+`sender` drives the I2C peripheral itself. The driver of ESP-IDF 5.5 sends clock pulses when it finds the bus busy, and those would damage a message between the fan and the display. `sender` never sends while the bus is busy. After a collision it resets only its own peripheral.
+
+`bus_task` gives every message to the [protocol library](protocol-library.md). Two locks keep this version from changing the unit. The library refuses changes until `allowWrites(true)`, which nothing calls, and `Bus::send()` lets only queries pass.
+
+The add-on starts by listening. It sends queries after you click **Start reading**.
+
+## The web server
+
+A website that is open in your browser can send requests to the add-on. The add-on therefore refuses every change and every websocket whose `Origin` header names another website. It also refuses a `Host` header that is neither an IP address nor its own name.
+
+| path | method | content |
+|---|---|---|
+| `/` | GET | the page |
+| `/api/info` | GET | the firmware, the network, and the counters of the bus |
+| `/api/state` | GET | everything that is known about the unit |
+| `/api/bus` | POST | `{"reading": true}` or `false` |
+| `/api/firmware` | POST | `{"action": "keep"}`, `"previous"`, or `"restart"` |
+| `/api/wifi` | POST | new WiFi settings, or `{"forget": true}` |
+| `/update` | POST | a firmware file as `application/octet-stream` |
+| `/ws` | websocket | new log lines and bus messages |
+
+There is no password. Everyone on the network can use these paths.
+
+## Credits
+
+The [ithowifi project](https://github.com/arjenhiemstra/ithowifi) designed the board. The pins, the way to recognize the board, and the partition table come from that project.

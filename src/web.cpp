@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "web.h"
+
+#include <cJSON.h>
+#include <cinttypes>
+#include <cstring>
+#include <memory>
+
+#include <esp_app_desc.h>
+#include <esp_heap_caps.h>
+#include <esp_http_server.h>
+#include <esp_log.h>
+#include <esp_ota_ops.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <json.h>
+#include <origin.h>
+
+#include "bus_task.h"
+#include "log.h"
+#include "network.h"
+#include "recovery.h"
+
+extern const char pageStart[] asm("_binary_index_html_start");
+extern const char pageEnd[] asm("_binary_index_html_end");
+
+namespace web {
+
+namespace {
+
+constexpr const char *kTag = "web";
+constexpr size_t kMaxClients = 4;
+constexpr size_t kMaxJson = 1024;
+using hru::json::quoted;
+
+httpd_handle_t server = nullptr;
+
+std::string header(httpd_req_t *request, const char *name) {
+	std::string value(httpd_req_get_hdr_value_len(request, name), '\0');
+	if (!value.empty())
+		httpd_req_get_hdr_value_str(request, name, value.data(), value.size() + 1);
+	return value;
+}
+
+esp_err_t reply(httpd_req_t *request, const char *status, const std::string &text) {
+	httpd_resp_set_status(request, status);
+	httpd_resp_set_type(request, "text/plain; charset=utf-8");
+	httpd_resp_send(request, text.data(), static_cast<ssize_t>(text.size()));
+	return ESP_OK;
+}
+
+esp_err_t replyJson(httpd_req_t *request, const std::string &json) {
+	httpd_resp_set_type(request, "application/json");
+	httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+	return httpd_resp_send(request, json.data(), static_cast<ssize_t>(json.size()));
+}
+
+bool isAllowed(httpd_req_t *request) {
+	if (isSameOrigin(header(request, "Host"), header(request, "Origin"), network::settings().hostname))
+		return true;
+	ESP_LOGW(kTag, "refused a request from another website");
+	reply(request, "403 Forbidden", "This request comes from another website.");
+	return false;
+}
+
+// Runs an action after the answer has left.
+void later(void (*action)()) {
+	esp_timer_create_args_t args = {};
+	args.callback = [](void *f) { reinterpret_cast<void (*)()>(f)(); };
+	args.arg = reinterpret_cast<void *>(action);
+	args.name = "later";
+	esp_timer_handle_t timer;
+	if (esp_timer_create(&args, &timer) == ESP_OK)
+		esp_timer_start_once(timer, 500 * 1000);
+}
+
+esp_err_t getPage(httpd_req_t *request) {
+	httpd_resp_set_type(request, "text/html; charset=utf-8");
+	httpd_resp_set_hdr(request, "Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'");
+	return httpd_resp_send(request, pageStart, pageEnd - pageStart - 1); // without the final zero
+}
+
+esp_err_t getInfo(httpd_req_t *request) {
+	const network::Info n = network::info();
+	const esp_app_desc_t *app = esp_app_get_description();
+	const auto yesNo = [](bool b) { return b ? "true" : "false"; };
+	std::string out = "{\"version\":" + quoted(app->version) + ",\"built\":" + quoted(std::string(app->date) + " " + app->time);
+	out += ",\"partition\":" + quoted(esp_ota_get_running_partition()->label);
+	out += ",\"previous\":" + quoted(recovery::previousFirmware());
+	out += ",\"trial\":" + std::string(yesNo(recovery::isTrial())) + ",\"trial_seconds\":" + std::to_string(recovery::trialSecondsLeft());
+	out += ",\"safe_mode\":" + std::string(yesNo(recovery::isSafeMode()));
+	out += ",\"bootloader_rollback\":" + std::string(yesNo(recovery::bootloaderCanRollBack()));
+	out += ",\"reset_reason\":" + quoted(recovery::resetReason());
+	out += ",\"uptime\":" + std::to_string(esp_timer_get_time() / 1000000);
+	out += ",\"heap\":" + std::to_string(esp_get_free_heap_size()) + ",\"heap_min\":" + std::to_string(esp_get_minimum_free_heap_size());
+	out += ",\"hostname\":" + quoted(network::settings().hostname) + ",\"migrated\":" + yesNo(network::settings().migrated);
+	out += ",\"connected\":" + std::string(yesNo(n.connected)) + ",\"access_point\":" + yesNo(n.accessPoint);
+	out += ",\"ssid\":" + quoted(n.ssid) + ",\"address\":" + quoted(n.address) + ",\"address6\":" + quoted(n.address6);
+	out += ",\"mac\":" + quoted(n.mac) + ",\"signal\":" + std::to_string(n.signal) + ",\"bus\":" + bus::diagnostics() + "}";
+	return replyJson(request, out);
+}
+
+esp_err_t getState(httpd_req_t *request) {
+	const auto state = std::make_unique<hru::State>(bus::state());
+	using namespace hru;
+	return replyJson(request, "{\"device\":" + json::device(*state) + ",\"status\":" + json::status(*state) + ",\"zones\":{\"house\":" +
+		json::zone(*state, node::kHouse) + ",\"living\":" + json::zone(*state, node::kLiving) + ",\"sleeping\":" +
+		json::zone(*state, node::kSleeping) + "},\"overrides\":" + json::overrides(*state) + ",\"remotes\":" + json::remotes(*state) +
+		",\"settings\":" + json::settings(*state) + "}");
+}
+
+// Reads a JSON body. The content type keeps out forms of other websites.
+std::unique_ptr<cJSON, decltype(&cJSON_Delete)> readJson(httpd_req_t *request) {
+	std::unique_ptr<cJSON, decltype(&cJSON_Delete)> json(nullptr, cJSON_Delete);
+	if (!isAllowed(request))
+		return json;
+	std::string body(std::min(request->content_len, kMaxJson), '\0');
+	size_t size = 0;
+	while (size < body.size()) {
+		const int n = httpd_req_recv(request, body.data() + size, body.size() - size);
+		if (n <= 0)
+			break;
+		size += static_cast<size_t>(n);
+	}
+	if (header(request, "Content-Type") == "application/json" && size == request->content_len)
+		json.reset(cJSON_ParseWithLength(body.data(), size));
+	if (!json)
+		reply(request, "400 Bad Request", "The request isn't valid JSON.");
+	return json;
+}
+
+esp_err_t postBus(httpd_req_t *request) {
+	const auto json = readJson(request);
+	if (!json)
+		return ESP_OK;
+	const cJSON *reading = cJSON_GetObjectItem(json.get(), "reading");
+	if (!cJSON_IsBool(reading))
+		return reply(request, "400 Bad Request", "\"reading\" has to be true or false.");
+	bus::setReading(cJSON_IsTrue(reading));
+	return reply(request, "200 OK", "");
+}
+
+esp_err_t postFirmware(httpd_req_t *request) {
+	const auto json = readJson(request);
+	if (!json)
+		return ESP_OK;
+	const char *action = cJSON_GetStringValue(cJSON_GetObjectItem(json.get(), "action"));
+	const std::string_view name = action ? action : "";
+	if (name == "keep") {
+		recovery::keep();
+		return reply(request, "200 OK", "This firmware stays.");
+	}
+	if (name == "previous") {
+		if (recovery::previousFirmware().empty())
+			return reply(request, "409 Conflict", "There is no other firmware that can start.");
+		later(recovery::startPrevious);
+		return reply(request, "200 OK", "Starting the previous firmware.");
+	}
+	if (name == "restart") {
+		later(recovery::restart);
+		return reply(request, "200 OK", "Restarting.");
+	}
+	return reply(request, "400 Bad Request", "Unknown action.");
+}
+
+esp_err_t postWifi(httpd_req_t *request) {
+	const auto json = readJson(request);
+	if (!json)
+		return ESP_OK;
+	const auto text = [&](const char *name) -> std::string {
+		const char *value = cJSON_GetStringValue(cJSON_GetObjectItem(json.get(), name));
+		return value ? value : "";
+	};
+	if (cJSON_IsTrue(cJSON_GetObjectItem(json.get(), "forget"))) {
+		network::forget();
+	} else {
+		network::Settings s = network::settings();
+		s.ssid = text("ssid");
+		s.password = text("password");
+		s.dhcp = !cJSON_IsFalse(cJSON_GetObjectItem(json.get(), "dhcp"));
+		s.address = text("address");
+		s.mask = text("mask");
+		s.gateway = text("gateway");
+		s.dns1 = text("dns1");
+		s.dns2 = text("dns2");
+		if (const std::string problem = network::store(s); !problem.empty())
+			return reply(request, "400 Bad Request", problem);
+	}
+	later(recovery::restart);
+	return reply(request, "200 OK", "Stored. The add-on restarts.");
+}
+
+// The body is the firmware itself. Any firmware for the ESP32 is fine, because going back to ithowifi has to work.
+esp_err_t postUpdate(httpd_req_t *request) {
+	if (!isAllowed(request))
+		return ESP_OK;
+	if (header(request, "Content-Type") != "application/octet-stream")
+		return reply(request, "415 Unsupported Media Type", "Send the firmware as application/octet-stream.");
+	// The upload replaces the previous firmware, so make sure first that this one works.
+	if (recovery::isTrial())
+		return reply(request, "409 Conflict", "Keep this firmware first. Until then the previous one is the way back.");
+	const esp_partition_t *target = esp_ota_get_next_update_partition(nullptr);
+	if (!target || request->content_len == 0 || request->content_len > target->size)
+		return reply(request, "413 Content Too Large", "The firmware doesn't fit.");
+
+	bus::setReading(false);
+	ESP_LOGW(kTag, "update of %u bytes", static_cast<unsigned>(request->content_len));
+	esp_ota_handle_t handle = 0;
+	esp_err_t result = esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES, &handle);
+	const bool begun = result == ESP_OK;
+	const std::unique_ptr<char[]> buffer(new char[4096]);
+	size_t left = request->content_len;
+	int patience = 5;
+	while (result == ESP_OK && left > 0) {
+		const int n = httpd_req_recv(request, buffer.get(), std::min<size_t>(left, 4096));
+		if (n == HTTPD_SOCK_ERR_TIMEOUT && --patience > 0)
+			continue;
+		if (n <= 0) {
+			result = ESP_ERR_TIMEOUT;
+			break;
+		}
+		patience = 5;
+		result = esp_ota_write(handle, buffer.get(), static_cast<size_t>(n));
+		left -= static_cast<size_t>(n);
+	}
+	if (result == ESP_OK)
+		result = esp_ota_end(handle); // verifies the image
+	else if (begun)
+		esp_ota_abort(handle);
+	if (result == ESP_OK)
+		result = esp_ota_set_boot_partition(target);
+	if (result != ESP_OK) {
+		ESP_LOGE(kTag, "update failed: %s", esp_err_to_name(result));
+		httpd_resp_set_hdr(request, "Connection", "close");
+		reply(request, "400 Bad Request", std::string("The update failed: ") + esp_err_to_name(result));
+		return left ? ESP_FAIL : ESP_OK; // closes the connection if the rest of the upload is still coming
+	}
+	ESP_LOGW(kTag, "update done, restarting");
+	later(recovery::restart);
+	return reply(request, "200 OK", "The update is done. The add-on restarts.");
+}
+
+esp_err_t onSocket(httpd_req_t *request) {
+	if (request->method == HTTP_GET) // the handshake is done, and an error closes the connection before anything is sent
+		return isSameOrigin(header(request, "Host"), header(request, "Origin"), network::settings().hostname) ? ESP_OK : ESP_FAIL;
+	// The page sends nothing, so read a message only to throw it away.
+	uint8_t data[128];
+	httpd_ws_frame_t frame = {};
+	frame.payload = data;
+	return httpd_ws_recv_frame(request, &frame, sizeof data);
+}
+
+// Collects log lines and bus messages and sends them to every open page.
+void stream(void *) {
+	uint32_t logNumber = 0, busNumber = 0;
+	while (true) {
+		vTaskDelay(pdMS_TO_TICKS(100));
+		int sockets[CONFIG_LWIP_MAX_SOCKETS];
+		size_t count = CONFIG_LWIP_MAX_SOCKETS;
+		if (httpd_get_client_list(server, &count, sockets) != ESP_OK)
+			continue;
+		size_t pages = 0;
+		for (size_t i = 0; i < count; i++)
+			if (httpd_ws_get_fd_info(server, sockets[i]) == HTTPD_WS_CLIENT_WEBSOCKET)
+				sockets[pages++] = sockets[i];
+		if (!pages)
+			continue;
+
+		std::string out = "{\"log\":[";
+		const auto lines = eventlog::since(logNumber);
+		for (const std::string &line : lines)
+			out += (out.back() == '[' ? "" : ",") + quoted(line);
+		out += "],\"bus\":[";
+		const auto messages = bus::traffic(busNumber);
+		for (const bus::Traffic &m : messages) {
+			char head[40];
+			snprintf(head, sizeof head, "%s[%" PRIu32 ",%d,\"", out.back() == '[' ? "" : ",", m.milliseconds, m.valid);
+			out += head;
+			for (uint8_t b : m.bytes) {
+				char text[3];
+				snprintf(text, sizeof text, "%02X", b);
+				out += text;
+			}
+			out += "\"]";
+		}
+		out += "]}";
+		if (lines.empty() && messages.empty())
+			continue;
+		httpd_ws_frame_t frame = {};
+		frame.type = HTTPD_WS_TYPE_TEXT;
+		frame.payload = reinterpret_cast<uint8_t *>(out.data());
+		frame.len = out.size();
+		for (size_t i = 0; i < pages; i++)
+			if (httpd_ws_send_data(server, sockets[i], &frame) != ESP_OK)
+				httpd_sess_trigger_close(server, sockets[i]);
+	}
+}
+
+void add(const char *path, httpd_method_t method, esp_err_t (*handler)(httpd_req_t *)) {
+	httpd_uri_t uri = {};
+	uri.uri = path;
+	uri.method = method;
+	uri.handler = handler;
+	ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri));
+}
+
+} // namespace
+
+void begin() {
+	httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+	config.stack_size = 8192;
+	config.max_uri_handlers = 12;
+	config.max_open_sockets = kMaxClients + 3;
+	config.lru_purge_enable = true;
+	config.core_id = 0;
+	ESP_ERROR_CHECK(httpd_start(&server, &config));
+	add("/", HTTP_GET, getPage);
+	add("/api/info", HTTP_GET, getInfo);
+	add("/api/state", HTTP_GET, getState);
+	add("/api/bus", HTTP_POST, postBus);
+	add("/api/firmware", HTTP_POST, postFirmware);
+	add("/api/wifi", HTTP_POST, postWifi);
+	add("/update", HTTP_POST, postUpdate);
+	httpd_uri_t socket = {};
+	socket.uri = "/ws";
+	socket.method = HTTP_GET;
+	socket.handler = onSocket;
+	socket.is_websocket = true;
+	ESP_ERROR_CHECK(httpd_register_uri_handler(server, &socket));
+	xTaskCreatePinnedToCore(stream, "stream", 6144, nullptr, 4, nullptr, 0);
+}
+
+} // namespace web

@@ -21,6 +21,7 @@ pio test -e native -f test_client
 | `test/test_messages` | Building and decoding messages. The frames come from a real unit or from simulation. |
 | `test/test_guard` | The check on every outgoing frame. |
 | `test/test_client` | Commands, retries, and restarts, against a small scripted unit. |
+| `test/test_addon` | The I2C decoder, the check on the `Origin` header, and the JSON output. |
 
 ## Build the firmware
 
@@ -30,4 +31,35 @@ ESP-IDF reads the git revision, so the repository needs at least one commit.
 pio run -e addon
 ```
 
-The firmware doesn't use the I2C bus yet. `src/main.cpp` only shows that the protocol library compiles for the ESP32.
+The result is `.pio/build/addon/firmware.bin`. It has to stay below 1,966,080 bytes, the size of an app partition.
+
+[How the firmware works](firmware.md) describes its parts.
+
+## Run the firmware in an emulator
+
+Espressif's version of QEMU runs the firmware without a board. The emulator has a network card instead of WiFi, and its I2C pins aren't connected to anything. Use it for the start, the updates, the recovery, and the web page.
+
+```sh
+pio run -e qemu
+```
+
+Never flash the result of this build. It has no WiFi.
+
+To start it, you need a 4 MB file with the contents of the flash chip:
+
+| offset | content |
+|---|---|
+| `0x1000` | `bootloader.bin` |
+| `0x8000` | `partitions.bin` |
+| `0xE000` | `ota_data_initial.bin` |
+| `0x10000` | `firmware.bin` |
+| `0x3D0000` | A LittleFS image with ithowifi's `wifi.json`. Without it, the network card stays off. |
+
+```sh
+qemu-system-xtensa -nographic -no-reboot -machine esp32 \
+	-drive file=flash.bin,if=mtd,format=raw \
+	-global driver=timer.esp32.timg,property=wdt_disable,value=true \
+	-nic user,model=open_eth,hostfwd=tcp:127.0.0.1:8080-:80
+```
+
+The page is then at `http://127.0.0.1:8080`. Keep `-no-reboot`, and start QEMU again after a restart of the firmware. QEMU doesn't reset the interrupts of its network card, and the firmware then crashes at its next start.

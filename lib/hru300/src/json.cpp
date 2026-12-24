@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "json.h"
+
+#include <cmath>
+#include <cstdio>
+
+namespace hru::json {
+
+namespace {
+
+std::string number(double value) {
+	if (!std::isfinite(value))
+		return "null";
+	char text[32];
+	snprintf(text, sizeof text, "%.6g", value);
+	return text;
+}
+
+class Object {
+public:
+	Object &raw(const char *key, const std::string &value) {
+		text_ += text_.size() > 1 ? ",\"" : "\"";
+		text_ += key;
+		text_ += "\":";
+		text_ += value;
+		return *this;
+	}
+	Object &add(const char *key, double value) { return raw(key, number(value)); }
+	Object &flag(const char *key, bool value) { return raw(key, value ? "true" : "false"); }
+	Object &text(const char *key, const char *value) { return raw(key, value ? quoted(value) : "null"); }
+	template <class T> Object &maybe(const char *key, const std::optional<T> &value) {
+		return raw(key, value ? number(static_cast<double>(*value)) : "null");
+	}
+	std::string done() const { return text_ + "}"; }
+
+private:
+	std::string text_ = "{";
+};
+
+template <class List, class Item> std::string array(const List &list, Item item) {
+	std::string out = "[";
+	for (const auto &x : list) {
+		if (out.size() > 1)
+			out += ',';
+		out += item(x);
+	}
+	return out + "]";
+}
+
+template <size_t N> const char *pick(const char *const (&names)[N], size_t index) {
+	return index < N ? names[index] : "off";
+}
+
+constexpr const char *kColours[] = {"white", "red", "yellow", "blue", "green"};
+constexpr const char *kPatterns[] = {"off", "steady", "slow_blink", "flash", "fast_blink"};
+constexpr const char *kIconStates[] = {"off", "on", "blinking"};
+
+std::string display(const DisplayContent &d) {
+	Object icons;
+	for (size_t i = 0; i < DisplayContent::kIcons; i++)
+		icons.text(DisplayContent::iconKey(i), pick(kIconStates, static_cast<size_t>(d.icons[i])));
+	return Object()
+		.raw("icons", icons.done())
+		.text("led_colour", pick(kColours, d.ledColour))
+		.text("led_pattern", pick(kPatterns, d.ledPattern))
+		.add("value", d.value)
+		.text("text", d.text.data())
+		.done();
+}
+
+} // namespace
+
+std::string quoted(std::string_view text) {
+	std::string out = "\"";
+	for (const char c : text) {
+		if (c == '"' || c == '\\') {
+			out += '\\';
+			out += c;
+		} else if (static_cast<unsigned char>(c) < 0x20) {
+			char code[8];
+			snprintf(code, sizeof code, "\\u%04x", static_cast<unsigned>(c));
+			out += code;
+		} else {
+			out += c;
+		}
+	}
+	return out + "\"";
+}
+
+std::string device(const State &s) {
+	Object o;
+	if (s.device)
+		o.text("type", s.device->isHru300() ? "HRU ECO 300" : "unknown")
+			.add("hardware", s.device->hardware)
+			.add("firmware", s.device->firmware)
+			.flag("supported", s.device->isSupported());
+	o.flag("duo_zone", s.duoZone).flag("setup", s.inSetup());
+	o.raw("live_valves", s.liveValves ? (*s.liveValves ? "true" : "false") : "null");
+	return o.done();
+}
+
+std::string status(const State &s) {
+	Object o;
+	if (s.status) {
+		const Status &x = *s.status;
+		o.add("fault", x.fault).text("mode", key(x.mode));
+		o.add("outside_temperature", x.outsideTemperature).add("intake_temperature", x.intakeTemperature);
+		o.add("supply_flow", x.supplyFlow).add("supply_temperature", x.supplyTemperature);
+		o.add("extract_temperature", x.extractTemperature).add("exhaust_temperature", x.exhaustTemperature);
+		o.add("extract_flow", x.extractFlow);
+		o.add("fan_speed_relative", x.fanSpeedRelative).add("fan_speed_absolute", x.fanSpeedAbsolute);
+		o.add("control_hysteresis", x.controlHysteresis).add("cooling_timer", x.coolingTimer).add("heating_timer", x.heatingTimer);
+		o.add("supply_mass_flow", x.supplyMassFlow).add("extract_mass_flow", x.extractMassFlow);
+		o.add("bypass_open", x.bypassOpen).add("supply_setpoint", x.supplySetpoint);
+		o.add("frost_hysteresis", x.frostHysteresis).maybe("frost_valve_open", frostValveOpen(x.frostValveSteps, s.settings));
+		o.add("frost_hours", x.frostHours).add("frost_speed_reduction", x.frostSpeedReduction);
+		o.add("frost_sample_timer", x.frostSampleTimer).add("fan_speed", x.fanSpeed);
+		o.add("extract_probe_heated", x.extractProbeHeated).add("supply_probe_heated", x.supplyProbeHeated);
+		o.add("flow_setpoint", x.flowSetpoint).flag("adjusting", x.adjusting);
+		o.add("fan_current_raw", x.fanCurrentRaw).add("fan_current_setpoint_raw", x.fanCurrentSetpointRaw);
+		o.maybe("humidity", x.humidity).maybe("co2", x.co2);
+	}
+	if (s.counters)
+		o.add("run_time", s.counters->runTime).add("filter_days", s.counters->filterDays)
+			.add("filter_cleanings", s.counters->filterCleanings).add("lifespan", s.counters->lifespan);
+	if (s.faultCounts)
+		o.raw("fault_counts", array(*s.faultCounts, [](uint8_t n) { return std::to_string(n); }));
+	if (s.faultHistory)
+		o.raw("fault_history", array(*s.faultHistory, [](const FaultRecord &r) {
+			return Object().text("fault", faultText(r.code)).add("hours", r.seconds / 3600).done();
+		}));
+	if (s.display)
+		o.raw("display", display(*s.display));
+	return o.done();
+}
+
+std::string zone(const State &s, uint8_t node) {
+	const Zone &z = s.zone(node);
+	const auto mode = z.mode();
+	Object o;
+	o.text("mode", mode ? key(*mode) : nullptr).maybe("demand", z.demand).add("timer", z.timer);
+	if (node != node::kHouse)
+		o.maybe("co2", z.co2).maybe("valve_open", z.valveOpen);
+	o.text("source", z.source == Source::AddOn ? "addon" : z.source == Source::Remote ? "remote" : nullptr);
+	return o.flag("confirmed", z.confirmed).done();
+}
+
+std::string overrides(const State &s) {
+	Object o;
+	o.maybe("hold_time", s.holdTime);
+	for (const OverrideInfo &info : overrideList())
+		if (const OverrideState &x = s.overrides[info.item]; x.known)
+			o.raw(info.key, x.on ? Object().maybe("value", decodeOverride(info, x.raw, s.settings)).done() : "null");
+	return o.done();
+}
+
+std::string remotes(const State &s) {
+	return array(s.remotes, [](const Remote &r) {
+		char id[16];
+		snprintf(id, sizeof id, "%08X", static_cast<unsigned>(r.rfId));
+		return Object().add("node", r.node).text("name", r.name.c_str()).text("rf_id", id).add("version", r.version)
+			.maybe("last_heard", r.lastHeard).maybe("signal", r.signal).maybe("co2", r.co2).maybe("demand", r.demand)
+			.maybe("button", r.button).done();
+	});
+}
+
+std::string settings(const State &s) {
+	Object o;
+	for (const SettingInfo &info : settingList())
+		if (const Setting &x = s.settings[info.index]; x.known)
+			o.raw(info.key, Object().add("value", x.value).add("min", x.low).add("max", x.high).add("step", x.step)
+				.flag("writable", info.writable).done());
+	return o.done();
+}
+
+} // namespace hru::json

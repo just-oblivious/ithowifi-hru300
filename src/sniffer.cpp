@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "sniffer.h"
+
+#include <atomic>
+
+#include <driver/gpio.h>
+#include <esp_cpu.h>
+#include <esp_ipc.h>
+#include <esp_timer.h>
+#include <i2c_decoder.h>
+#include <soc/gpio_struct.h>
+
+namespace sniffer {
+
+namespace {
+
+constexpr uint32_t kCyclesPerUs = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
+constexpr uint32_t kClockTimeout = 2000 * kCyclesPerUs; // a slave may hold the clock for a while
+constexpr uint32_t kLimit = 30000 * kCyclesPerUs;       // far below the interrupt watchdog's 300 ms
+constexpr uint32_t kSlots = 16;
+constexpr int kCore = 1;
+
+DRAM_ATTR Capture slots[kSlots];
+DRAM_ATTR std::atomic<uint32_t> written{0}, taken{0};
+DRAM_ATTR volatile Counters count;
+DRAM_ATTR volatile bool busy = false;
+DRAM_ATTR uint32_t sdaMask, sclMask;
+DRAM_ATTR TaskHandle_t reader;
+DRAM_ATTR uint8_t spare[Capture::kCapacity];
+
+// Follows one message. True if another one follows without a pause.
+bool IRAM_ATTR capture() {
+	const uint32_t slot = written.load(std::memory_order_relaxed);
+	const bool isFree = slot - taken.load(std::memory_order_acquire) < kSlots;
+	Capture &c = slots[slot % kSlots];
+
+	I2cDecoder decoder;
+	decoder.begin(isFree ? c.bytes : spare, Capture::kCapacity);
+	const uint32_t began = esp_cpu_get_cycle_count();
+	uint32_t lastEdge = began;
+	I2cDecoder::Event event;
+	do {
+		const uint32_t pins = GPIO.in;
+		event = decoder.sample(pins & sdaMask, pins & sclMask);
+		const uint32_t now = esp_cpu_get_cycle_count();
+		if (event == I2cDecoder::Event::Edge)
+			lastEdge = now;
+		else if (now - lastEdge > kClockTimeout || now - began > kLimit)
+			break;
+	} while (event == I2cDecoder::Event::None || event == I2cDecoder::Event::Edge);
+
+	const uint32_t duration = (esp_cpu_get_cycle_count() - began) / kCyclesPerUs;
+	if (duration > count.longest)
+		count.longest = duration;
+	const bool ended = event == I2cDecoder::Event::Stop || event == I2cDecoder::Event::Start;
+	if (ended)
+		count.messages = count.messages + 1;
+	else
+		count.timeouts = count.timeouts + 1;
+	if (!isFree) {
+		count.overruns = count.overruns + 1;
+	} else if (decoder.size() > 0) {
+		c.end = esp_timer_get_time();
+		c.duration = static_cast<uint16_t>(duration);
+		c.size = static_cast<uint8_t>(decoder.size() < Capture::kCapacity ? decoder.size() : Capture::kCapacity);
+		c.nacks = decoder.nacks();
+		c.whole = ended && decoder.isWhole();
+		written.store(slot + 1, std::memory_order_release);
+	}
+	return event == I2cDecoder::Event::Start;
+}
+
+void IRAM_ATTR onEdge(void *) {
+	while (true) {
+		// The data line has raised this interrupt many times during a message. Clear that before looking at the lines, so
+		// that the next start condition isn't missed.
+		GPIO.status_w1tc = GPIO.status;
+		const uint32_t pins = GPIO.in;
+		if ((pins & sdaMask) || !(pins & sclMask))
+			break;
+		busy = true;
+		bool more = true;
+		while (more)
+			more = capture();
+		busy = false;
+	}
+	BaseType_t woken = pdFALSE;
+	if (written.load(std::memory_order_relaxed) != taken.load(std::memory_order_relaxed))
+		vTaskNotifyGiveFromISR(reader, &woken);
+	if (woken)
+		portYIELD_FROM_ISR();
+}
+
+} // namespace
+
+bool begin(gpio_num_t sda, gpio_num_t scl, TaskHandle_t task) {
+	configASSERT(sda < 32 && scl < 32); // one register holds both
+	sdaMask = 1u << sda;
+	sclMask = 1u << scl;
+	reader = task;
+	gpio_config_t config = {};
+	config.pin_bit_mask = 1ULL << sda | 1ULL << scl;
+	config.mode = GPIO_MODE_INPUT;
+	if (gpio_config(&config) != ESP_OK)
+		return false;
+	static gpio_num_t pin;
+	static esp_err_t result;
+	pin = sda;
+	// An interrupt belongs to the core that registers it.
+	esp_ipc_call_blocking(kCore, [](void *) {
+		result = gpio_isr_register(onEdge, nullptr, ESP_INTR_FLAG_IRAM | ESP_INTR_FLAG_LEVEL3, nullptr);
+		if (result == ESP_OK)
+			result = gpio_set_intr_type(pin, GPIO_INTR_NEGEDGE);
+		if (result == ESP_OK)
+			result = gpio_intr_enable(pin);
+	}, nullptr);
+	return result == ESP_OK;
+}
+
+const Capture *next() {
+	const uint32_t slot = taken.load(std::memory_order_relaxed);
+	return slot == written.load(std::memory_order_acquire) ? nullptr : &slots[slot % kSlots];
+}
+
+void release() { taken.fetch_add(1, std::memory_order_release); }
+
+Counters counters() { return {count.messages, count.timeouts, count.overruns, count.longest}; }
+
+bool isBusy() { return busy; }
+
+} // namespace sniffer

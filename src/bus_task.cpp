@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "bus_task.h"
+
+#include <atomic>
+#include <cinttypes>
+#include <deque>
+
+#include <client.h>
+#include <esp_log.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
+
+#include "hardware.h"
+#include "sender.h"
+#include "sniffer.h"
+
+namespace bus {
+
+namespace {
+
+constexpr const char *kTag = "bus";
+constexpr size_t kTraffic = 200;
+constexpr UBaseType_t kPriority = 15; // above the web server, below the WiFi task
+
+// The library refuses changes until allowWrites(). This is a second lock that doesn't depend on it.
+bool isReadOnly(const hru::Frame &frame) {
+	if (frame.dest() == hru::kFan)
+		return frame.type() == static_cast<uint8_t>(hru::Type::Query);
+	const auto rtu = hru::Rtu::parse(frame);
+	return rtu && rtu->is(hru::Function::Read);
+}
+
+class Bus : public hru::Host {
+public:
+	bool send(const hru::Frame &frame) override {
+		if (!isReadOnly(frame)) {
+			ESP_LOGE(kTag, "refused to send a change");
+			return false;
+		}
+		const sender::Result result = sender::send(frame.bytes());
+		if (result != sender::Result::Sent)
+			ESP_LOGD(kTag, "class %04X: %s", static_cast<unsigned>(frame.messageClass()), sender::text(result));
+		return result == sender::Result::Sent;
+	}
+	void onResult(const hru::Result &) override {}
+	void onChange(hru::Part) override {}
+};
+
+Bus host;
+SemaphoreHandle_t mutex;
+hru::Client *client = nullptr;
+std::atomic<uint8_t> boardId{0};
+std::atomic<bool> ready{false}, reading{false};
+std::deque<Traffic> latest;
+uint32_t total = 0, valid = 0, damaged = 0;
+
+class Lock {
+public:
+	Lock() { xSemaphoreTake(mutex, portMAX_DELAY); }
+	~Lock() { xSemaphoreGive(mutex); }
+};
+
+void take(const sniffer::Capture &capture) {
+	const hru::Bytes bytes(capture.bytes, capture.size);
+	const auto frame = capture.whole ? hru::Frame::parse(bytes) : std::nullopt;
+	(frame ? valid : damaged)++;
+	latest.push_back({static_cast<uint32_t>(capture.end / 1000), frame.has_value(), {bytes.begin(), bytes.end()}});
+	total++;
+	if (latest.size() > kTraffic)
+		latest.pop_front();
+	if (frame)
+		client->onFrame(*frame, static_cast<hru::Time>(capture.end));
+}
+
+void run(void *) {
+	while (true) {
+		const uint8_t id = hardware::detect();
+		boardId = id;
+		if (hardware::isSupported(id))
+			break;
+		ESP_LOGE(kTag, "unknown board 0x%02X, trying again in 10 s", id);
+		vTaskDelay(pdMS_TO_TICKS(10000));
+	}
+	if (!sniffer::begin(hardware::kSnifferSda, hardware::kSnifferScl, xTaskGetCurrentTaskHandle())) {
+		ESP_LOGE(kTag, "the sniffer doesn't start");
+		vTaskDelete(nullptr);
+	}
+	sender::begin(hardware::kMasterSda, hardware::kMasterScl);
+	ready = true;
+	ESP_LOGW(kTag, "board found, listening to the bus");
+
+	while (true) {
+		ulTaskNotifyTake(pdTRUE, 1);
+		const Lock lock;
+		while (const sniffer::Capture *capture = sniffer::next()) {
+			take(*capture);
+			sniffer::release();
+		}
+		client->tick(static_cast<hru::Time>(esp_timer_get_time()));
+	}
+}
+
+} // namespace
+
+void begin() {
+	mutex = xSemaphoreCreateMutex();
+	client = new hru::Client(host);
+	client->pause(true);
+	xTaskCreatePinnedToCore(run, "bus", 8192, nullptr, kPriority, nullptr, 0);
+}
+
+void setReading(bool on) {
+	if (!client)
+		return;
+	const Lock lock;
+	client->pause(!on);
+	reading = on;
+	ESP_LOGW(kTag, "%s", on ? "sending queries" : "listening only");
+}
+
+bool isReading() { return reading; }
+
+hru::State state() {
+	if (!client)
+		return {};
+	const Lock lock;
+	return client->state();
+}
+
+std::string diagnostics() {
+	const sniffer::Counters in = ready ? sniffer::counters() : sniffer::Counters{};
+	const sender::Counters out = sender::counters();
+	char text[400];
+	snprintf(text, sizeof text,
+		"{\"board\":\"0x%02X\",\"ready\":%s,\"reading\":%s,\"valid\":%" PRIu32 ",\"damaged\":%" PRIu32 ",\"timeouts\":%" PRIu32
+		",\"overruns\":%" PRIu32 ",\"longest_us\":%" PRIu32 ",\"sent\":%" PRIu32 ",\"busy\":%" PRIu32 ",\"collisions\":%" PRIu32
+		",\"no_answer\":%" PRIu32 ",\"send_timeouts\":%" PRIu32 "}",
+		boardId.load(), ready ? "true" : "false", reading ? "true" : "false", valid, damaged, in.timeouts, in.overruns, in.longest,
+		out.sent, out.busy, out.collisions, out.noAnswer, out.timeouts);
+	return text;
+}
+
+std::vector<Traffic> traffic(uint32_t &number) {
+	std::vector<Traffic> out;
+	if (!client)
+		return out;
+	const Lock lock;
+	const uint32_t first = total - static_cast<uint32_t>(latest.size());
+	for (uint32_t n = number > total ? first : std::max(number, first); n < total; n++)
+		out.push_back(latest[n - first]);
+	number = total;
+	return out;
+}
+
+} // namespace bus

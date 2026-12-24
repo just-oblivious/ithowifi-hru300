@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <i2c_decoder.h>
+#include <json.h>
+#include <origin.h>
+#include <unity.h>
+#include <utility>
+
+#include "../hex.h"
+
+void setUp() {}
+void tearDown() {}
+
+namespace {
+
+// Draws the two lines as a bus does and samples them a few times per phase.
+struct Lines {
+	uint8_t buffer[8] = {};
+	I2cDecoder decoder;
+	int stops = 0, starts = 0;
+
+	Lines() { decoder.begin(buffer, sizeof buffer); }
+	void set(bool sda, bool scl, int samples = 3) {
+		for (int i = 0; i < samples; i++) {
+			const auto event = decoder.sample(sda, scl);
+			stops += event == I2cDecoder::Event::Stop;
+			starts += event == I2cDecoder::Event::Start;
+		}
+	}
+	void bit(bool value) {
+		set(value, false);
+		set(value, true);
+	}
+	void byte(uint8_t value, bool ack = true) {
+		for (int i = 7; i >= 0; i--)
+			bit(value >> i & 1);
+		bit(!ack);
+	}
+	void stop() {
+		set(false, false);
+		set(false, true);
+		set(true, true);
+	}
+};
+
+} // namespace
+
+static void test_a_message() {
+	Lines l;
+	for (uint8_t b : {0x82, 0x80, 0xFF, 0x00})
+		l.byte(b);
+	l.stop();
+	TEST_ASSERT_EQUAL(1, l.stops);
+	TEST_ASSERT_TRUE(l.decoder.isWhole());
+	TEST_ASSERT_EQUAL(4, l.decoder.size());
+	TEST_ASSERT_EQUAL_STRING("82 80 FF 00", hex(hru::Bytes(l.buffer, 4)).c_str());
+	TEST_ASSERT_EQUAL(0, l.decoder.nacks());
+}
+
+static void test_lines_that_change_between_two_samples() {
+	Lines l;
+	// The clock falls and the data changes at the same time: not a stop or a start.
+	l.set(false, true, 1);
+	for (int i = 0; i < 8; i++) {
+		l.set(i % 2, false, 1);
+		l.set(i % 2, true, 1);
+	}
+	l.set(false, false, 1);
+	l.set(false, true, 1);
+	TEST_ASSERT_EQUAL(0, l.stops + l.starts);
+	TEST_ASSERT_EQUAL(1, l.decoder.size());
+	TEST_ASSERT_EQUAL_HEX8(0x55, l.buffer[0]);
+}
+
+static void test_no_acknowledge_and_a_second_start() {
+	Lines l;
+	l.byte(0x82, false);
+	l.set(true, false);
+	l.set(true, true);
+	l.set(false, true);
+	TEST_ASSERT_EQUAL(1, l.starts);
+	TEST_ASSERT_TRUE(l.decoder.isWhole());
+	TEST_ASSERT_EQUAL(1, l.decoder.nacks());
+}
+
+static void test_a_broken_or_long_message() {
+	Lines broken;
+	broken.byte(0x82);
+	broken.bit(1);
+	broken.bit(0);
+	broken.stop();
+	TEST_ASSERT_FALSE(broken.decoder.isWhole());
+
+	Lines tooLong;
+	for (int i = 0; i < 9; i++)
+		tooLong.byte(1);
+	tooLong.stop();
+	TEST_ASSERT_FALSE(tooLong.decoder.isWhole());
+	TEST_ASSERT_EQUAL(9, tooLong.decoder.size());
+}
+
+static void test_origin() {
+	TEST_ASSERT_TRUE(isSameOrigin("192.168.1.5", "", "hru300"));
+	TEST_ASSERT_TRUE(isSameOrigin("192.168.1.5", "http://192.168.1.5", "hru300"));
+	TEST_ASSERT_TRUE(isSameOrigin("192.168.1.5:8080", "http://192.168.1.5:8080", "hru300"));
+	TEST_ASSERT_TRUE(isSameOrigin("[fe80::1]", "http://[fe80::1]", "hru300"));
+	TEST_ASSERT_TRUE(isSameOrigin("HRU300.home", "http://hru300.home", "hru300"));
+	TEST_ASSERT_FALSE(isSameOrigin("192.168.1.5", "http://example.com", "hru300"));
+	TEST_ASSERT_FALSE(isSameOrigin("192.168.1.5", "null", "hru300"));
+	TEST_ASSERT_FALSE(isSameOrigin("192.168.1.5", "http://192.168.1.50", "hru300"));
+	TEST_ASSERT_FALSE(isSameOrigin("example.com", "http://example.com", "hru300")); // a domain that points at the add-on
+	TEST_ASSERT_FALSE(isSameOrigin("", "", "hru300"));
+}
+
+static void test_json() {
+	hru::State s;
+	TEST_ASSERT_EQUAL_STRING("{\"duo_zone\":false,\"setup\":false,\"live_valves\":null}", hru::json::device(s).c_str());
+	TEST_ASSERT_EQUAL_STRING("{}", hru::json::status(s).c_str());
+	TEST_ASSERT_EQUAL_STRING("[]", hru::json::remotes(s).c_str());
+	s.zone(hru::node::kLiving).modeWord = 0x0318;
+	s.zone(hru::node::kLiving).co2 = 612;
+	TEST_ASSERT_EQUAL_STRING("{\"mode\":\"auto\",\"demand\":null,\"timer\":0,\"co2\":612,\"valve_open\":null,\"source\":null,\"confirmed\":false}",
+		hru::json::zone(s, hru::node::kLiving).c_str());
+	s.settings[5] = {true, hru::Datatype{0x91}, 20.5, 15, 25, 0.5};
+	TEST_ASSERT_EQUAL_STRING("{\"desired_temperature\":{\"value\":20.5,\"min\":15,\"max\":25,\"step\":0.5,\"writable\":true}}",
+		hru::json::settings(s).c_str());
+	TEST_ASSERT_EQUAL_STRING("\"a\\\"\\\\\\u000a\"", hru::json::quoted("a\"\\\n").c_str());
+}
+
+int main() {
+	UNITY_BEGIN();
+	RUN_TEST(test_a_message);
+	RUN_TEST(test_lines_that_change_between_two_samples);
+	RUN_TEST(test_no_acknowledge_and_a_second_start);
+	RUN_TEST(test_a_broken_or_long_message);
+	RUN_TEST(test_origin);
+	RUN_TEST(test_json);
+	return UNITY_END();
+}

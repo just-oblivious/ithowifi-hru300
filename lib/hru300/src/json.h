@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The state of the unit as JSON, with the keys that every interface uses.
+#pragma once
+
+#include <string>
+
+#include "state.h"
+
+namespace hru::json {
+
+std::string device(const State &state);
+std::string status(const State &state);
+std::string zone(const State &state, uint8_t node);
+std::string overrides(const State &state);
+std::string remotes(const State &state);
+std::string settings(const State &state);
+
+// Text with quotes, escaped.
+std::string quoted(std::string_view text);
+
+} // namespace hru::json
