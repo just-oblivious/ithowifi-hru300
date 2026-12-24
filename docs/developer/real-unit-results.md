@@ -1,6 +1,6 @@
 # Results on the real unit
 
-Tests on 2026-12-24 with an add-on with board ID `0x34` in an HRU ECO 300 with Duo Zone. The unit had a broken intake temperature sensor, so it was in frost protection with fault 52 (`B02`).
+Tests on 2026-12-24 and in the night after it, with an add-on with board ID `0x34` in an HRU ECO 300 with Duo Zone. The unit had a broken intake temperature sensor, so it was in frost protection with fault 52 (`B02`).
 
 ## Results
 
@@ -16,8 +16,12 @@ Tests on 2026-12-24 with an add-on with board ID `0x34` in an HRU ECO 300 with D
 | Override of the outside air temperature with 12.3 °C for 60 s, sent over MQTT | `d8a2238` | The fan used the value about 6 s after it confirmed the override. The fault cleared and heat recovery started. The override ended after a minute, and frost protection came back. |
 | The same override for 10 minutes, sent again, then released with `null` and with **Release overrides** | `d8a2238` | The second message restarted the hold time. The fan went back to its sensor about 6 s after each release. The add-on didn't apply a value of 71 °C. |
 | Entities in Home Assistant 2026.12.3 | `d8a2238` | They appeared after the login to the broker. They were gone after the discovery prefix was cleared. |
+| Modes over MQTT: low, auto, and auto-night for the living zone, high and auto for the sleeping zone, high and auto for the house | `eae92cc` | The bridge confirmed each one. High brought the fan from 814 to 2246 rpm. Auto-night for the living zone took the sleeping zone along within a second, and so did the return to auto. |
+| Demand of 45 % for the living zone, together with the mode, then ended with `null` | `eae92cc` | The valve of the living zone opened to 61 %. After `null`, the fan went from 1319 to 823 rpm. |
+| Timers of 10 minutes for both zones and the house at the same time | `eae92cc` | The bridge ended those of the zones after 591 and 588 s, and the fan ended that of the house after 600 s. All went to auto, and the zones kept their demands. |
+| Power cut of 130 s with demands of 30 % and 20 % | `eae92cc` | The add-on sent both demands again 94 s after the power was back, and the fan went from 820 to 1430 rpm. |
 
-All 68 settings and the filter counters kept their values in the tests with `2cb37bd` and `f70ff42`.
+All 68 settings and the filter counters kept their values in the tests with `2cb37bd` and `f70ff42`. The tests with `eae92cc` sent only modes, demands, timers, and one override. The filter and fault resets were not tested on the unit.
 
 An earlier version, `8aa320d`, crashed after 86 minutes because the web server ran out of stack. `2cb37bd` fixes this.
 

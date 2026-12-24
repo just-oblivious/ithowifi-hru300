@@ -69,7 +69,8 @@ The whole firmware of the add-on also ran in QEMU, connected to the simulated fa
 
 ## What still needs the real unit
 
-- The behavior of the real bridge, including its timing and its zone timers.
-- Demands after a restart of the fan. The simulated fan puts the zones in auto 9 s after the power is on, and the real fan takes 29 s.
+[Results on the real unit](real-unit-results.md) lists what has been tested there.
+
+- A restart of the fan alone, without the add-on. The simulated fan puts the zones in auto 9 s after the power is on, and the real fan takes 29 s.
 - The registers of most remotes. The simulated bridge has the data of one CO₂ sensor and little of the others.
 - The I2C hardware of the add-on, and collisions on the bus.

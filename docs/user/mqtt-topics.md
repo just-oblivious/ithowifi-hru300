@@ -38,7 +38,7 @@ Every message from the add-on except `availability` is a JSON object, and `remot
 | `timer` | minutes left, 0 without a timer |
 | `co2` | ppm |
 | `valve_open` | 0 to 100 %. Only a patched version of the fan's firmware reports it. |
-| `source` | `remote` when a remote made the last change, `addon` when the add-on did |
+| `source` | `addon` when the add-on made the last change. `remote` when a remote made it, or when the unit did, for example at the end of a timer. |
 | `confirmed` | `false` when the unit hasn't confirmed a change by the add-on |
 
 The `set` topic of a zone takes a JSON object with one or more of these keys:
