@@ -1,6 +1,6 @@
 # How the firmware works
 
-This version only reads. It shows the state of the unit, the log, and every message on the I2C bus.
+This version only reads. It shows the state of the unit, the log, and every message on the I2C bus, and it publishes the state to an MQTT broker.
 
 ## The order of the start
 
@@ -10,7 +10,8 @@ This version only reads. It shows the state of the unit, the log, and every mess
 2. `recovery` decides whether this firmware may run.
 3. `bus_task` looks for the board and starts the sniffer. After three crashes in a row, the firmware skips this step.
 4. `network` connects to WiFi or starts the access point.
-5. `web` serves the page and accepts updates.
+5. `mqtt` connects to the broker. After three crashes in a row, the firmware skips this step.
+6. `web` serves the page and accepts updates.
 
 The bus comes before the network because the fan and the add-on start at the same moment after a power cut. The first messages are over by the time that WiFi connects. `bus_task` keeps them in a buffer of 40 kB, which holds about a minute. `/api/bus/first` returns them.
 
@@ -42,6 +43,14 @@ xtensa-esp32-elf-addr2line -pfiaC -e firmware.elf <addresses>
 ```
 
 `stack_free` in `/api/info` shows the least stack in bytes that each task has ever had left.
+
+## MQTT
+
+`publish` is a task of its own, because a message can take seconds to leave on a bad network. The bus task only marks which parts of the state have changed. `publish` builds the JSON of those parts and sends it if it differs from the last message.
+
+`lib/addon/src/discovery.cpp` holds the entities for Home Assistant. Each has its own retained message. After every connection the add-on goes through the list every 10 seconds and sends what is new, because the unit reports some values only after a while. An entity that has been published stays, also when its value is empty later.
+
+When the user changes the broker, the base topic, or the discovery prefix, the add-on first removes its old messages from the broker.
 
 ## ithowifi's data stays intact
 

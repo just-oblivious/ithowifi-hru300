@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <discovery.h>
 #include <i2c_decoder.h>
 #include <json.h>
 #include <message_buffer.h>
+#include <mqtt_settings.h>
 #include <origin.h>
+#include <set>
 #include <unity.h>
 #include <utility>
 
@@ -152,6 +155,59 @@ static void test_json() {
 	TEST_ASSERT_EQUAL_STRING("\"a\\\"\\\\\\u000a\"", hru::json::quoted("a\"\\\n").c_str());
 }
 
+static void test_mqtt_settings() {
+	const auto isFine = [](auto change) {
+		MqttSettings s;
+		s.host = "broker.home";
+		change(s);
+		return findProblem(s).empty();
+	};
+	TEST_ASSERT_TRUE(isFine([](MqttSettings &) {}));
+	TEST_ASSERT_TRUE(isFine([](MqttSettings &s) { s.host = "fd00::5"; }));
+	TEST_ASSERT_TRUE(isFine([](MqttSettings &s) { s.host = ""; }));
+	TEST_ASSERT_TRUE(isFine([](MqttSettings &s) { s.base = "house/fan"; }));
+	TEST_ASSERT_TRUE(isFine([](MqttSettings &s) { s.discoveryPrefix = ""; }));
+	TEST_ASSERT_FALSE(isFine([](MqttSettings &s) { s.host = "mqtt://broker"; }));
+	TEST_ASSERT_FALSE(isFine([](MqttSettings &s) { s.port = 0; }));
+	TEST_ASSERT_FALSE(isFine([](MqttSettings &s) { s.password = "secret"; })); // without a username
+	for (const char *topic : {"", "/a", "a/", "a//b", "a/+/b", "#", "$SYS/a", "a\nb"})
+		TEST_ASSERT_FALSE_MESSAGE(isFine([&](MqttSettings &s) { s.base = topic; }), topic);
+}
+
+static std::set<std::string> findEntities(const hru::State &state) {
+	std::set<std::string> topics;
+	discovery::forEach(state, {"0a0b0c", "hru300", "homeassistant", "1", ""}, [&](const std::string &topic, const std::string &payload) {
+		TEST_ASSERT_TRUE_MESSAGE(topics.insert(topic).second, topic.c_str()); // every entity once
+		TEST_ASSERT_TRUE(payload.starts_with("{\"~\":\"hru300\"") && payload.ends_with("}"));
+	});
+	return topics;
+}
+
+static void test_discovery() {
+	hru::State s;
+	TEST_ASSERT_EQUAL(0, findEntities(s).size());
+	s.status.emplace();
+	s.device = {7, 1, 11, 9}; // another fan firmware
+	TEST_ASSERT_EQUAL(0, findEntities(s).size());
+	s.device->firmware = 10;
+	const auto unit = findEntities(s);
+	TEST_ASSERT_TRUE(unit.contains("homeassistant/sensor/hru300_0a0b0c/fan_speed/config"));
+	TEST_ASSERT_TRUE(unit.contains("homeassistant/binary_sensor/hru300_0a0b0c/filter/config"));
+	TEST_ASSERT_FALSE(unit.contains("homeassistant/sensor/hru300_0a0b0c/humidity/config")); // no sensor for it
+	s.duoZone = true;
+	s.zone(hru::node::kLiving).co2 = 600;
+	const auto zones = findEntities(s);
+	TEST_ASSERT_TRUE(zones.contains("homeassistant/sensor/hru300_0a0b0c/living_co2/config"));
+	TEST_ASSERT_FALSE(zones.contains("homeassistant/sensor/hru300_0a0b0c/sleeping_co2/config"));
+	hru::Remote remote;
+	s.remotes.push_back(remote); // the bridge hasn't told its identity yet
+	remote.rfId = 0x34560012;
+	remote.signal = -46;
+	s.remotes.push_back(remote);
+	TEST_ASSERT_EQUAL(zones.size() + 1, findEntities(s).size());
+	TEST_ASSERT_TRUE(findEntities(s).contains("homeassistant/sensor/hru300_0a0b0c/remote_34560012_signal/config"));
+}
+
 int main() {
 	UNITY_BEGIN();
 	RUN_TEST(test_a_message);
@@ -161,5 +217,7 @@ int main() {
 	RUN_TEST(test_first_messages);
 	RUN_TEST(test_origin);
 	RUN_TEST(test_json);
+	RUN_TEST(test_mqtt_settings);
+	RUN_TEST(test_discovery);
 	return UNITY_END();
 }

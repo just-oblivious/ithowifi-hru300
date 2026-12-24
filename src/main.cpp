@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bus_task.h"
+#include "emulated_bus.h"
 #include "hardware.h"
 #include "log.h"
+#include "mqtt.h"
 #include "network.h"
 #include "recovery.h"
 #include "web.h"
@@ -15,5 +17,10 @@ extern "C" void app_main() {
 	if (!recovery::isSafeMode())
 		bus::begin();
 	network::begin(failSafe);
+	if (!recovery::isSafeMode())
+		mqtt::begin();
 	web::begin();
+#ifdef HRU_QEMU
+	emulatedbus::begin();
+#endif
 }

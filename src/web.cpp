@@ -19,6 +19,7 @@
 
 #include "bus_task.h"
 #include "log.h"
+#include "mqtt.h"
 #include "network.h"
 #include "recovery.h"
 #ifdef HRU_QEMU
@@ -87,7 +88,7 @@ esp_err_t getPage(httpd_req_t *request) {
 // The least stack in bytes that each task has ever had left. A task that runs out of it crashes.
 std::string freeStacks() {
 	std::string out = "{";
-	for (const char *name : {"bus", "stream", "httpd", "network", "esp_timer", "tiT", "sys_evt", "ipc0", "ipc1"})
+	for (const char *name : {"bus", "stream", "httpd", "network", "publish", "mqtt_task", "esp_timer", "tiT", "sys_evt", "ipc0", "ipc1"})
 		if (const TaskHandle_t task = xTaskGetHandle(name))
 			out += (out.size() > 1 ? ",\"" : "\"") + std::string(name) + "\":" + std::to_string(uxTaskGetStackHighWaterMark(task));
 	return out + "}";
@@ -178,7 +179,6 @@ esp_err_t postBus(httpd_req_t *request) {
 	if (!cJSON_IsBool(reading))
 		return reply(request, "400 Bad Request", "\"reading\" has to be true or false.");
 	bus::setReading(cJSON_IsTrue(reading));
-	bus::rememberReading();
 	return reply(request, "200 OK", "");
 }
 
@@ -232,6 +232,44 @@ esp_err_t postWifi(httpd_req_t *request) {
 	return reply(request, "200 OK", "Stored. The add-on restarts.");
 }
 
+// Without the password. The page only needs to know whether there is one.
+esp_err_t getMqtt(httpd_req_t *request) {
+	const MqttSettings &s = mqtt::settings();
+	return replyJson(request, "{\"host\":" + quoted(s.host) + ",\"port\":" + std::to_string(s.port) + ",\"username\":" + quoted(s.username) +
+		",\"has_password\":" + (s.password.empty() ? "false" : "true") + ",\"base\":" + quoted(s.base) + ",\"prefix\":" + quoted(s.discoveryPrefix) +
+		",\"connected\":" + (mqtt::isConnected() ? "true" : "false") + ",\"status\":" + quoted(mqtt::status()) + "}");
+}
+
+esp_err_t postMqtt(httpd_req_t *request) {
+	const auto json = readJson(request);
+	if (!json)
+		return ESP_OK;
+	if (recovery::isSafeMode())
+		return reply(request, "409 Conflict", "MQTT is off after several crashes. Restart the add-on first.");
+	MqttSettings s;
+	const auto text = [&](const char *name, std::string &to) {
+		if (const char *value = cJSON_GetStringValue(cJSON_GetObjectItem(json.get(), name)))
+			to = value;
+	};
+	text("host", s.host);
+	text("username", s.username);
+	text("base", s.base);
+	text("prefix", s.discoveryPrefix);
+	if (const cJSON *port = cJSON_GetObjectItem(json.get(), "port"))
+		s.port = cJSON_IsNumber(port) && port->valueint > 0 && port->valueint <= 0xFFFF ? static_cast<uint16_t>(port->valueint) : 0;
+	// Without a password in the request, the old one stays. It never goes to another broker or user, because the page can't show it.
+	const MqttSettings &old = mqtt::settings();
+	if (cJSON_GetObjectItem(json.get(), "password"))
+		text("password", s.password);
+	else if (s.host == old.host && s.port == old.port && s.username == old.username)
+		s.password = old.password;
+	else if (!old.password.empty() && !s.username.empty())
+		return reply(request, "400 Bad Request", "Enter the password again for another broker or username.");
+	if (const std::string problem = mqtt::store(s); !problem.empty())
+		return reply(request, "400 Bad Request", problem);
+	return reply(request, "200 OK", s.host.empty() ? "MQTT is switched off." : "Stored.");
+}
+
 // The body is the firmware itself. Any firmware for the ESP32 is fine, because going back to ithowifi has to work.
 esp_err_t postUpdate(httpd_req_t *request) {
 	if (!isAllowed(request))
@@ -245,6 +283,7 @@ esp_err_t postUpdate(httpd_req_t *request) {
 	if (!target || request->content_len == 0 || request->content_len > target->size)
 		return reply(request, "413 Content Too Large", "The firmware doesn't fit.");
 
+	const bool wasReading = bus::isReading();
 	bus::setReading(false);
 	ESP_LOGW(kTag, "update of %u bytes", static_cast<unsigned>(request->content_len));
 	esp_ota_handle_t handle = 0;
@@ -273,6 +312,7 @@ esp_err_t postUpdate(httpd_req_t *request) {
 		result = esp_ota_set_boot_partition(target);
 	if (result != ESP_OK) {
 		ESP_LOGE(kTag, "update failed: %s", esp_err_to_name(result));
+		bus::setReading(wasReading);
 		httpd_resp_set_hdr(request, "Connection", "close");
 		reply(request, "400 Bad Request", std::string("The update failed: ") + esp_err_to_name(result));
 		return left ? ESP_FAIL : ESP_OK; // closes the connection if the rest of the upload is still coming
@@ -376,7 +416,7 @@ void add(const char *path, httpd_method_t method, esp_err_t (*handler)(httpd_req
 void begin() {
 	httpd_config_t config = HTTPD_DEFAULT_CONFIG();
 	config.stack_size = 10240;
-	config.max_uri_handlers = 12;
+	config.max_uri_handlers = 16;
 	config.max_open_sockets = kMaxClients + 3;
 	config.lru_purge_enable = true;
 	config.core_id = 0;
@@ -388,6 +428,8 @@ void begin() {
 	add("/api/bus/first", HTTP_GET, getFirstMessages);
 	add("/api/firmware", HTTP_POST, postFirmware);
 	add("/api/wifi", HTTP_POST, postWifi);
+	add("/api/mqtt", HTTP_GET, getMqtt);
+	add("/api/mqtt", HTTP_POST, postMqtt);
 	add("/update", HTTP_POST, postUpdate);
 #ifdef HRU_QEMU
 	add("/sniffer", HTTP_POST, postSniffer);

@@ -15,6 +15,7 @@
 #include <soc/gpio_sig_map.h>
 #include <soc/soc_caps.h>
 
+#include "emulated_bus.h"
 #include "sniffer.h"
 
 // PERIPH_RCC_ATOMIC() declares a variable that not every use needs.
@@ -61,7 +62,7 @@ void command(int index, uint8_t code, uint8_t bytes) {
 	i2c_ll_master_write_cmd_reg(hal.dev, c, index);
 }
 
-Result transfer(std::span<const uint8_t> message) {
+[[maybe_unused]] Result transfer(std::span<const uint8_t> message) {
 	i2c_ll_txfifo_rst(hal.dev);
 	i2c_ll_clear_intr_mask(hal.dev, UINT32_MAX);
 	command(0, I2C_LL_CMD_RESTART, 0);
@@ -127,7 +128,11 @@ void begin(gpio_num_t sda, gpio_num_t scl) {
 Result send(std::span<const uint8_t> message) {
 	if (message.empty() || message.size() > 128)
 		return Result::Busy;
+#ifdef HRU_QEMU
+	const Result result = emulatedbus::send(message) ? Result::Sent : Result::Busy;
+#else
 	const Result result = transfer(message);
+#endif
 	switch (result) {
 	case Result::Sent: count.sent++; return result;
 	case Result::Busy: count.busy++; return result;

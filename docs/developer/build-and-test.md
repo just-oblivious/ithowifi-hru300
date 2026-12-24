@@ -21,7 +21,7 @@ pio test -e native -f test_client
 | `test/test_messages` | Building and decoding messages. The frames come from a real unit or from simulation. |
 | `test/test_guard` | The check on every outgoing frame. |
 | `test/test_client` | Commands, retries, and restarts, against a small scripted unit. |
-| `test/test_addon` | The I2C decoder, the check on the `Origin` header, and the JSON output. |
+| `test/test_addon` | The I2C decoder, the check on the `Origin` header, the JSON output, the MQTT settings, and the entities for Home Assistant. |
 
 ## Build the firmware
 
@@ -39,7 +39,7 @@ The result is `.pio/build/addon/firmware.bin`. It has to stay below 1,966,080 by
 
 ## Run the firmware in an emulator
 
-Espressif's version of QEMU runs the firmware without a board. The emulator has a network card instead of WiFi, and its I2C pins are always low. The sniffer and the sender start, but they never see a message. Use it for the start, the updates, the recovery, and the web page.
+Espressif's version of QEMU runs the firmware without a board. The emulator has a network card instead of WiFi, and its I2C pins are always low. The sniffer starts, but it never sees a message by itself. Use the emulator for the start, the updates, the recovery, the web page, and MQTT.
 
 ```sh
 pio run -e qemu
@@ -63,6 +63,8 @@ qemu-system-xtensa -nographic -no-reboot -machine esp32 \
 	-global driver=timer.esp32.timg,property=wdt_disable,value=true \
 	-nic user,model=open_eth,hostfwd=tcp:127.0.0.1:8080-:80
 ```
+
+The emulator build has a replacement for the I2C bus on TCP port 8081. A program that connects to it plays the fan and the display. Each line is one message in hexadecimal, in both directions. The program also has to return the messages of the add-on, because the sniffer sees those too.
 
 To play back recorded messages, post them to `/sniffer`, one message in hexadecimal per line. Only the emulator build has this path. Without messages the state of the unit is empty, and a test then misses mistakes that need real data.
 

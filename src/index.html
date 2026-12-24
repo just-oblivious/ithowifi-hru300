@@ -23,7 +23,7 @@
 </section>
 <p id="message" role="status"></p>
 <details open><summary>Bus</summary>
-	<button id="reading">Start reading</button>
+	<button id="reading">Pause reading</button>
 	<table id="bus"></table>
 </details>
 <details open><summary>Unit</summary><table id="unit"></table></details>
@@ -40,6 +40,18 @@
 	<p><input type="file" id="file" accept=".bin"><button id="upload">Upload</button> <progress id="progress" max="1" value="0" hidden></progress>
 	<p><button data-firmware="previous" data-ask="Start the previous firmware?">Start the previous firmware</button>
 	<button data-firmware="restart" data-ask="Restart the add-on?">Restart</button>
+</details>
+<details id="broker"><summary>MQTT</summary>
+	<p>Status: <b id="mqttstatus"></b>
+	<form id="mqtt">
+		<label>Broker <input name="host" maxlength="128" placeholder="empty: no MQTT"></label>
+		<label>Port <input name="port" type="number" min="1" max="65535" value="1883" required></label><br>
+		<label>Username <input name="username" maxlength="128" autocomplete="off"></label>
+		<label>Password <input name="password" type="password" maxlength="256" autocomplete="new-password"></label><br>
+		<label>Base topic <input name="base" maxlength="64" required></label>
+		<label>Home Assistant discovery prefix <input name="prefix" maxlength="64" placeholder="empty: no discovery"></label><br>
+		<button>Store</button>
+	</form>
 </details>
 <details><summary>WiFi</summary>
 	<form id="wifi">
@@ -93,7 +105,7 @@ async function refresh() {
 		const {bus, ...rest} = info
 		table($('info'), Object.entries(rest))
 		table($('bus'), Object.entries(bus))
-		$('reading').textContent = bus.reading ? 'Stop reading' : 'Start reading'
+		$('reading').textContent = bus.reading ? 'Pause reading' : 'Go on reading'
 		$('trial').hidden = !info.trial
 		$('left').textContent = Math.floor(info.trial_seconds / 60) + ' min ' + info.trial_seconds % 60 + ' s'
 		$('previous1').textContent = $('previous2').textContent = info.previous || 'nothing'
@@ -101,6 +113,7 @@ async function refresh() {
 		table($('unit'), [...Object.entries(unit.device), ...Object.entries(unit.status), ...Object.entries(zones),
 			['overrides', unit.overrides], ...unit.remotes.map(r => ['remote ' + r.node, r])])
 		table($('settings'), Object.entries(settings))
+		$('mqttstatus').textContent = (await (await fetch('/api/mqtt')).json()).status
 	} catch { say('The add-on doesn\'t answer.') }
 }
 
@@ -143,8 +156,21 @@ $('wifi').onsubmit = event => {
 	const {fixed, ...fields} = Object.fromEntries(new FormData(event.target))
 	post('/api/wifi', {...fields, dhcp: !fixed})
 }
+$('mqtt').onsubmit = async event => {
+	event.preventDefault()
+	const {password, port, ...fields} = Object.fromEntries(new FormData(event.target))
+	// Without a password, the add-on keeps the old one.
+	await post('/api/mqtt', {...fields, port: Number(port), ...(password || !fields.username ? {password} : {})})
+	event.target.password.value = ''
+}
+async function fillMqtt() {
+	const {has_password, connected, status, ...fields} = await (await fetch('/api/mqtt')).json()
+	for (const [name, value] of Object.entries(fields)) $('mqtt').elements[name].value = value
+	$('mqtt').elements.password.placeholder = has_password ? 'stored' : ''
+}
 $('forget').onclick = () => post('/api/wifi', {forget: true})
 refresh()
+fillMqtt()
 setInterval(refresh, 3000)
 connect()
 </script>

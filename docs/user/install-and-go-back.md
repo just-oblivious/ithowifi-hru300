@@ -2,7 +2,7 @@
 
 You need an ithowifi add-on with the I2C sniffer, in an Itho Daalderop HRU ECO 300. The firmware uses the WiFi settings of ithowifi and doesn't change ithowifi's files or settings.
 
-This version only reads. While it runs, nothing controls the unit through the add-on: no MQTT, no Home Assistant, and no temperature overrides.
+This version only reads. It can publish the values to [MQTT and Home Assistant](mqtt.md), but nothing controls the unit through the add-on, and there are no temperature overrides.
 
 ## Install
 
@@ -14,7 +14,7 @@ If you do nothing, the add-on goes back to ithowifi after 15 minutes. It also go
 
 ## Read the unit
 
-The page starts by listening to the messages between the fan and the display. To let the add-on ask for all values, click **Start reading**.
+The add-on asks the unit for all its values. After about half a minute, the page shows them. To let the add-on only listen for a while, click **Pause reading**. After a restart it reads again.
 
 ## Go back to ithowifi
 

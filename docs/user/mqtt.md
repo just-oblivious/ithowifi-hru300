@@ -1,0 +1,32 @@
+# Connect the add-on to MQTT and Home Assistant
+
+You need an MQTT broker in your network. For Home Assistant, set up its MQTT integration with the same broker first.
+
+1. Open the add-on's page, and then open **MQTT**.
+2. Under **Broker**, enter the name or the address of the broker.
+3. If the broker asks for a login, enter the username and the password. The connection isn't encrypted.
+4. Click **Store**. The status changes to "connected" within a few seconds.
+
+In Home Assistant, the unit appears as the device **HRU 300** under **Settings > Devices & services > MQTT**. Each sensor that the unit knows and that reports values is a device of its own. The first start takes up to a minute, because the add-on first reads the whole unit.
+
+Home Assistant hides the values that few people need. To see one, open the device, select the entity, and enable it.
+
+## If it doesn't connect
+
+The status on the page tells what is wrong.
+
+| Status | What to do |
+|---|---|
+| can't reach the broker | Check the address and the port. The add-on tries again every 15 seconds. |
+| the broker refuses the username or the password | Enter both again. |
+| the broker refuses the connection | Look in the log of the broker. |
+
+If Home Assistant shows the entities as unavailable, the add-on has lost the broker, or the fan hasn't answered for a minute.
+
+## Change or remove the connection
+
+If two add-ons use the same broker, give each its own **Base topic**. If you use another discovery prefix in Home Assistant, enter the same one on the page. Without a prefix, Home Assistant doesn't find the unit by itself.
+
+To stop using MQTT, clear **Broker** and click **Store**. The add-on then removes its entities from Home Assistant.
+
+[MQTT topics](mqtt-topics.md) lists what the add-on publishes.

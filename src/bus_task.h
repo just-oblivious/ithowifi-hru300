@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Connects the protocol library to the I2C bus.
 //
-// This version only reads. It listens until the user asks for queries, and it remembers that choice. Nothing that changes
-// the unit can leave the add-on.
+// This version only reads. Nothing that changes the unit can leave the add-on.
 #pragma once
 
 #include <cstdint>
@@ -24,11 +23,14 @@ struct Traffic {
 // Looks for the board and keeps looking until it finds it.
 void begin();
 
-// Starts or stops the add-on's own queries.
+// Pauses the add-on's own queries, or goes on with them. The add-on always starts with queries.
 void setReading(bool reading);
-// Does the same after the next start.
-void rememberReading();
 bool isReading();
+
+// What has changed since the last call, one bit for each hru::Part.
+uint32_t takeChanges();
+// False when the fan hasn't reported its status for a minute.
+bool isAnswering();
 
 // A copy. It is about 5 kB, too much for a stack.
 std::unique_ptr<hru::State> state();

@@ -17,7 +17,6 @@
 #include "hardware.h"
 #include "sender.h"
 #include "sniffer.h"
-#include "storage.h"
 
 namespace bus {
 
@@ -26,7 +25,7 @@ namespace {
 constexpr const char *kTag = "bus";
 constexpr size_t kTraffic = 200;
 constexpr size_t kFirstMessages = 40 * 1024; // about a minute
-constexpr const char *kReading = "reading";
+constexpr int64_t kSilence = 60 * 1000000;
 constexpr hru::Time kFanStart = 15 * hru::kSecond; // the fan calls the display after 6 s
 constexpr UBaseType_t kPriority = 15; // above the web server, below the WiFi task
 
@@ -37,6 +36,8 @@ bool isReadOnly(const hru::Frame &frame) {
 	const auto rtu = hru::Rtu::parse(frame);
 	return rtu && rtu->is(hru::Function::Read);
 }
+
+std::atomic<uint32_t> changes{0};
 
 class Bus : public hru::Host {
 public:
@@ -51,14 +52,15 @@ public:
 		return result == sender::Result::Sent;
 	}
 	void onResult(const hru::Result &) override {}
-	void onChange(hru::Part) override {}
+	void onChange(hru::Part part) override { changes |= 1u << static_cast<unsigned>(part); }
 };
 
 Bus host;
 SemaphoreHandle_t mutex;
 hru::Client *client = nullptr;
 std::atomic<uint8_t> boardId{0};
-std::atomic<bool> ready{false}, reading{false};
+std::atomic<bool> ready{false}, reading{true};
+std::atomic<uint32_t> statusAt{0}; // in milliseconds, 0 for never
 std::deque<Traffic> latest;
 MessageBuffer *first = nullptr;
 uint32_t total = 0, valid = 0, damaged = 0;
@@ -80,8 +82,11 @@ void take(const sniffer::Capture &capture) {
 	total++;
 	if (latest.size() > kTraffic)
 		latest.pop_front();
-	if (frame)
-		client->onFrame(*frame, static_cast<hru::Time>(capture.end));
+	if (!frame)
+		return;
+	if (frame->source() == hru::kFan && frame->is(hru::cls::kStatus, hru::Type::Report))
+		statusAt = time;
+	client->onFrame(*frame, static_cast<hru::Time>(capture.end));
 }
 
 void run(void *) {
@@ -99,7 +104,7 @@ void run(void *) {
 	}
 	sender::begin(hardware::kMasterSda, hardware::kMasterScl);
 	ready = true;
-	ESP_LOGW(kTag, "board found, %s", reading ? "sending queries" : "listening to the bus");
+	ESP_LOGW(kTag, "board found");
 
 	while (true) {
 		ulTaskNotifyTake(pdTRUE, 1);
@@ -117,8 +122,6 @@ void run(void *) {
 void begin() {
 	mutex = xSemaphoreCreateMutex();
 	client = new hru::Client(host);
-	reading = storage::number(kReading).value_or(0) != 0;
-	client->pause(!reading);
 	if (const auto reason = esp_reset_reason(); reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT)
 		client->waitForFan(kFanStart);
 	if (auto *memory = new (std::nothrow) uint8_t[kFirstMessages])
@@ -135,9 +138,14 @@ void setReading(bool on) {
 	ESP_LOGW(kTag, "%s", on ? "sending queries" : "listening only");
 }
 
-void rememberReading() { storage::setNumber(kReading, reading); }
-
 bool isReading() { return reading; }
+
+uint32_t takeChanges() { return changes.exchange(0); }
+
+bool isAnswering() {
+	const uint32_t at = statusAt;
+	return at && esp_timer_get_time() - int64_t{at} * 1000 < kSilence;
+}
 
 const MessageBuffer *firstMessages() { return first; }
 
