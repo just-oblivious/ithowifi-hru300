@@ -20,8 +20,9 @@ Tests on 2026-12-24 and in the night after it, with an add-on with board ID `0x3
 | Demand of 45 % for the living zone, together with the mode, then ended with `null` | `eae92cc` | The valve of the living zone opened to 61 %. After `null`, the fan went from 1319 to 823 rpm. |
 | Timers of 10 minutes for both zones and the house at the same time | `eae92cc` | The bridge ended those of the zones after 591 and 588 s, and the fan ended that of the house after 600 s. All went to auto, and the zones kept their demands. |
 | Power cut of 130 s with demands of 30 % and 20 % | `eae92cc` | The add-on sent both demands again 94 s after the power was back, and the fan went from 820 to 1430 rpm. |
+| Desired indoor temperature from 21 to 21.5 °C over MQTT, and back to 21 | `ad416b3` | The fan confirmed each value. A write took 28 ms, including the reading before and after it. The add-on didn't apply a value of 26 °C. After a restart of the add-on, all 68 settings had the same values as before the test. |
 
-All 68 settings and the filter counters kept their values in the tests with `2cb37bd` and `f70ff42`. The tests with `eae92cc` sent only modes, demands, timers, and one override. The filter and fault resets were not tested on the unit.
+All 68 settings and the filter counters kept their values in the tests with `2cb37bd` and `f70ff42`. The tests with `eae92cc` sent only modes, demands, timers, and one override. The filter and fault resets were not tested on the unit, and the desired indoor temperature is the only setting that was written.
 
 An earlier version, `8aa320d`, crashed after 86 minutes because the web server ran out of stack. `2cb37bd` fixes this.
 
