@@ -31,6 +31,8 @@ ESP-IDF reads the git revision, so the repository needs at least one commit.
 pio run -e addon
 ```
 
+The version number is the git revision, but PlatformIO only updates it in a clean build. Before you build a firmware for an add-on, commit your changes and run `pio run -e addon -t fullclean`.
+
 The result is `.pio/build/addon/firmware.bin`. It has to stay below 1,966,080 bytes, the size of an app partition.
 
 [How the firmware works](firmware.md) describes its parts.
