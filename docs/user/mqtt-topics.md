@@ -22,6 +22,8 @@ The add-on listens to these topics:
 |---|---|
 | `hru300/zone/house/set`, `hru300/zone/living/set`, `hru300/zone/sleeping/set` | [sets a mode, a demand, or a timer](#zone) |
 | `hru300/overrides/set` | [sets or releases overrides](#overrides) |
+| `hru300/filter/set` | `cleaned` or `replaced`, see [Reset the filter warning and the fault history](filter-and-faults.md) |
+| `hru300/faults/set` | `clear_counters` or `clear_history` |
 
 Each takes a message of at most 512 bytes. The add-on refuses a retained command, because it can't tell how old it is.
 
@@ -69,9 +71,9 @@ The `set` topic of a zone takes a JSON object with one or more of these keys:
 
 | Key | Values |
 |---|---|
-| `command` | `overrides`, `zone/house`, `zone/living`, or `zone/sleeping` |
+| `command` | `overrides`, `zone/house`, `zone/living`, `zone/sleeping`, `filter`, or `faults` |
 | `payload` | the message that the add-on received, or empty if it was too long |
-| `outcome` | `done` when the unit confirmed it, `sent` for a demand, which the unit can't confirm, `refused` when the add-on didn't send it, or `not_confirmed` |
+| `outcome` | `done` when the unit confirmed it, `sent` when the unit can't confirm it, for example a demand, `refused` when the add-on didn't send it, or `not_confirmed` |
 | `reason` | a text for people, or `null` |
 
 ## Fault

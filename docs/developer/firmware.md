@@ -1,6 +1,6 @@
 # How the firmware works
 
-This version shows the state of the unit, the log, and every message on the I2C bus, and it publishes the state to an MQTT broker. It can change modes, demands, timers, and overrides in the unit.
+This version shows the state of the unit, the log, and every message on the I2C bus, and it publishes the state to an MQTT broker. It can change modes, demands, timers, and overrides in the unit, and reset the counters of the filter and the faults.
 
 ## The order of the start
 
@@ -74,7 +74,7 @@ The board has two extra pins for that. `sniffer` gets an interrupt at a start co
 
 `sender` drives the I2C peripheral itself. The driver of ESP-IDF 5.5 sends clock pulses when it finds the bus busy, and those would damage a message between the fan and the display. `sender` never sends while the bus is busy. After a collision it resets only its own peripheral.
 
-`bus_task` gives every message to the [protocol library](protocol-library.md). Two locks keep the add-on from changing the unit. The library refuses commands until `allowWrites(true)`, which `bus::allowControl()` calls when the user has allowed changes on the page. `Bus::send()` lets only queries and reads pass. If the user has allowed changes, it also lets overrides and the registers of the house and the zones pass.
+`bus_task` gives every message to the [protocol library](protocol-library.md). Two locks keep the add-on from changing the unit. The library refuses commands until `allowWrites(true)`, which `bus::allowControl()` calls when the user has allowed changes on the page. `Bus::send()` lets only queries and reads pass. If the user has allowed changes, it also lets these messages pass: overrides, the registers of the house and the zones, and resets of the filter and the faults. The filter resets have the message class of the service menus, where even a query can change something. `mayLeave()` therefore compares them byte by byte and stops everything else in that class.
 
 The add-on gets its power from the fan, so a power cut erases the memory of both. `keepDemands()` therefore stores the demands of the add-on in the NVS number `demands`, one byte for each zone. It looks every 15 s and stores a demand that is the same twice in a row, which saves writes to the flash. After a power cut it waits 90 s before it sends the demands, because each CO₂ sensor reports a demand of 0 when the bridge first hears it. After another restart it waits 10 s.
 

@@ -14,6 +14,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <jobs.h>
 
 #include "hardware.h"
 #include "sender.h"
@@ -38,13 +39,20 @@ constexpr UBaseType_t kPriority = 15; // above the web server, below the WiFi ta
 
 std::atomic<bool> control{false};
 
+bool isReset(const hru::Frame &frame) {
+	return frame.is(hru::cls::kFaultCounts, hru::Type::Change) || frame.is(hru::cls::kFaultHistory, hru::Type::Change) ||
+		frame == hru::jobs::filterReset(hru::FilterAction::Cleaned) || frame == hru::jobs::filterReset(hru::FilterAction::Replaced);
+}
+
 // The library refuses changes until allowWrites(). This is a second lock that doesn't depend on it.
 bool mayLeave(const hru::Frame &frame) {
+	if (frame.messageClass() == hru::cls::kMenu) // even a query can change something here
+		return control && isReset(frame);
 	const auto rtu = hru::Rtu::parse(frame);
 	const bool forZone = rtu && hru::node::isZone(rtu->node);
 	if (frame.dest() == hru::kFan)
 		return frame.type() == static_cast<uint8_t>(hru::Type::Query) ||
-			(control && (frame.is(hru::cls::kOverride, hru::Type::Change) || (forZone && rtu->is(hru::Function::Report))));
+			(control && (frame.is(hru::cls::kOverride, hru::Type::Change) || isReset(frame) || (forZone && rtu->is(hru::Function::Report))));
 	return rtu && (rtu->is(hru::Function::Read) || (control && forZone && rtu->is(hru::Function::Write)));
 }
 
@@ -266,6 +274,18 @@ uint32_t setDemand(uint8_t node, std::optional<uint8_t> percent) {
 			demands.touched[node - hru::node::kHouse] = true;
 		return client->setDemand(node, percent);
 	});
+}
+
+uint32_t resetFilter(hru::FilterAction action) {
+	return command([&] { return client->resetFilter(action); });
+}
+
+uint32_t clearFaultCounts() {
+	return command([] { return client->clearFaultCounts(); });
+}
+
+uint32_t clearFaultHistory() {
+	return command([] { return client->clearFaultHistory(); });
 }
 
 bool setDemandLimit(uint32_t minutes) {

@@ -263,6 +263,10 @@ void forEach(const hru::State &state, const AddOn &addOn, const std::function<vo
 		if (state.status->co2)
 			w.sensor(kCo2, "status", kCo2.key, kCo2.name, device);
 		w.binary("problem", "Fault", "problem", 0, "status", "{% set f = value_json.get('fault') %}{{ none if f is none else 'ON' if f > 2 else 'OFF' }}");
+		w.control("button", "filter_cleaned", "Filter cleaned", "filter", "\"payload_press\":\"cleaned\"", kConfig);
+		w.control("button", "filter_replaced", "Filter replaced", "filter", "\"payload_press\":\"replaced\"", kConfig);
+		w.control("button", "clear_fault_counts", "Clear fault counts", "faults", "\"payload_press\":\"clear_counters\"", kConfig | kHidden);
+		w.control("button", "clear_fault_history", "Clear fault history", "faults", "\"payload_press\":\"clear_history\"", kConfig | kHidden);
 		w.binary("filter", "Filter warning", "problem", 0, "status", "{% set f = value_json.get('fault') %}{{ none if f is none else 'ON' if f in (1, 2) else 'OFF' }}");
 		w.binary("adjusting", "Busy adjusting", nullptr, kDiagnostic | kHidden, "status", "{{ {true: 'ON', false: 'OFF'}.get(value_json.get('adjusting')) }}");
 	}

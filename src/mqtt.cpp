@@ -47,7 +47,7 @@ public:
 	~Lock() { xSemaphoreGive(mutex); }
 };
 
-constexpr const char *kSubscriptions[] = {"/overrides/set", "/zone/+/set"};
+constexpr const char *kSubscriptions[] = {"/overrides/set", "/zone/+/set", "/filter/set", "/faults/set"};
 constexpr int kMaxCommandSize = 512;
 constexpr size_t kMaxInbox = 8;
 
@@ -277,10 +277,27 @@ std::string startOverrides(const std::string &payload, std::vector<uint32_t> &id
 	return "";
 }
 
+std::string startReset(const std::string &command, const std::string &payload, std::vector<uint32_t> &ids) {
+	const bool filter = command == "filter";
+	if (filter && payload == "cleaned")
+		ids.push_back(bus::resetFilter(hru::FilterAction::Cleaned));
+	else if (filter && payload == "replaced")
+		ids.push_back(bus::resetFilter(hru::FilterAction::Replaced));
+	else if (!filter && payload == "clear_counters")
+		ids.push_back(bus::clearFaultCounts());
+	else if (!filter && payload == "clear_history")
+		ids.push_back(bus::clearFaultHistory());
+	else
+		return filter ? "the message has to be cleaned or replaced" : "the message has to be clear_counters or clear_history";
+	return "";
+}
+
 std::string start(const std::string &command, const std::string &payload, std::vector<uint32_t> &ids) {
 	std::string problem;
 	if (command == "overrides")
 		problem = startOverrides(payload, ids);
+	else if (command == "filter" || command == "faults")
+		problem = startReset(command, payload, ids);
 	else if (const auto node = command.starts_with("zone/") ? commands::findZone(command.substr(5)) : std::nullopt)
 		problem = startZone(payload, *node, ids);
 	else

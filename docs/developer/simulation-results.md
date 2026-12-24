@@ -51,7 +51,7 @@ Commands that the unit confirmed took 2.7 s on the perfect bus and 4.5 s on the 
 
 ## The firmware with the simulated fan
 
-The whole firmware of the add-on also ran in QEMU, connected to the simulated fan, an MQTT broker, and Home Assistant. These are the results for the zones:
+The whole firmware of the add-on also ran in QEMU, connected to the simulated fan, an MQTT broker, and Home Assistant. These are the results for the zones, the filter, and the faults:
 
 | case | result |
 |---|---|
@@ -63,6 +63,9 @@ The whole firmware of the add-on also ran in QEMU, connected to the simulated fa
 | A power cut of the fan, the display, and the add-on | The add-on sent the demand again after 91 s. |
 | A restart of the fan only | The add-on sent the demand again after 42 s. |
 | A sensor's first report of 0 after a start | The demand of the add-on stayed. |
+| Filter cleaned and filter replaced, over MQTT and from Home Assistant, with the warnings `W01` and `W02` | Each reset counted once, also with two messages at the same time, and the warning went away. |
+| A retained reset after a new connection | The add-on refused it. |
+| Clearing the fault counts and the fault history after `B02` | passed |
 
 ## What still needs the real unit
 
