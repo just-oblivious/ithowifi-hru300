@@ -14,7 +14,11 @@ constexpr gpio_num_t kNetworkLed = GPIO_NUM_17; // on when low
 constexpr gpio_num_t kStatusLed = GPIO_NUM_16;
 constexpr gpio_num_t kFailSafe = GPIO_NUM_32;
 constexpr gpio_num_t kIdPins[] = {GPIO_NUM_25, GPIO_NUM_26, GPIO_NUM_32, GPIO_NUM_33, GPIO_NUM_21, GPIO_NUM_22}; // the highest bit first
+#ifdef HRU_QEMU
+constexpr uint8_t kSnifferBoard = 0; // the emulator's pins are low, and the code for the bus has to run there too
+#else
 constexpr uint8_t kSnifferBoard = 0x34;
+#endif
 
 void input(gpio_num_t pin, gpio_pulldown_t pulldown) {
 	gpio_config_t config = {};

@@ -5,7 +5,6 @@
 
 #include <driver/gpio.h>
 #include <esp_cpu.h>
-#include <esp_ipc.h>
 #include <esp_timer.h>
 #include <i2c_decoder.h>
 #include <soc/gpio_struct.h>
@@ -19,6 +18,7 @@ constexpr uint32_t kClockTimeout = 2000 * kCyclesPerUs; // a slave may hold the 
 constexpr uint32_t kLimit = 30000 * kCyclesPerUs;       // far below the interrupt watchdog's 300 ms
 constexpr uint32_t kSlots = 16;
 constexpr int kCore = 1;
+constexpr UBaseType_t kReadyIndex = 1; // index 0 announces messages
 
 DRAM_ATTR Capture slots[kSlots];
 DRAM_ATTR std::atomic<uint32_t> written{0}, taken{0};
@@ -105,15 +105,24 @@ bool begin(gpio_num_t sda, gpio_num_t scl, TaskHandle_t task) {
 		return false;
 	static gpio_num_t pin;
 	static esp_err_t result;
+	static TaskHandle_t caller;
 	pin = sda;
-	// An interrupt belongs to the core that registers it.
-	esp_ipc_call_blocking(kCore, [](void *) {
+	result = ESP_FAIL;
+	caller = xTaskGetCurrentTaskHandle();
+	// An interrupt belongs to the core that registers it. Don't use esp_ipc_call_blocking() for this: gpio_isr_register()
+	// calls it as well, and the two wait for each other forever.
+	const auto enable = [](void *) {
 		result = gpio_isr_register(onEdge, nullptr, ESP_INTR_FLAG_IRAM | ESP_INTR_FLAG_LEVEL3, nullptr);
 		if (result == ESP_OK)
 			result = gpio_set_intr_type(pin, GPIO_INTR_NEGEDGE);
 		if (result == ESP_OK)
 			result = gpio_intr_enable(pin);
-	}, nullptr);
+		xTaskNotifyGiveIndexed(caller, kReadyIndex);
+		vTaskDelete(nullptr);
+	};
+	if (xTaskCreatePinnedToCore(enable, "sniffer", 4096, nullptr, uxTaskPriorityGet(nullptr), nullptr, kCore) != pdPASS)
+		return false;
+	ulTaskNotifyTakeIndexed(kReadyIndex, pdTRUE, portMAX_DELAY);
 	return result == ESP_OK;
 }
 

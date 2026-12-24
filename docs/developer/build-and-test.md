@@ -37,7 +37,7 @@ The result is `.pio/build/addon/firmware.bin`. It has to stay below 1,966,080 by
 
 ## Run the firmware in an emulator
 
-Espressif's version of QEMU runs the firmware without a board. The emulator has a network card instead of WiFi, and its I2C pins aren't connected to anything. Use it for the start, the updates, the recovery, and the web page.
+Espressif's version of QEMU runs the firmware without a board. The emulator has a network card instead of WiFi, and its I2C pins are always low. The sniffer and the sender start, but they never see a message. Use it for the start, the updates, the recovery, and the web page.
 
 ```sh
 pio run -e qemu
