@@ -21,6 +21,9 @@
 #include "log.h"
 #include "network.h"
 #include "recovery.h"
+#ifdef HRU_QEMU
+#include "sniffer.h"
+#endif
 
 extern const char pageStart[] asm("_binary_index_html_start");
 extern const char pageEnd[] asm("_binary_index_html_end");
@@ -81,6 +84,15 @@ esp_err_t getPage(httpd_req_t *request) {
 	return httpd_resp_send(request, pageStart, pageEnd - pageStart - 1); // without the final zero
 }
 
+// The least stack in bytes that each task has ever had left. A task that runs out of it crashes.
+std::string freeStacks() {
+	std::string out = "{";
+	for (const char *name : {"bus", "stream", "httpd", "network", "esp_timer", "tiT", "sys_evt", "ipc0", "ipc1"})
+		if (const TaskHandle_t task = xTaskGetHandle(name))
+			out += (out.size() > 1 ? ",\"" : "\"") + std::string(name) + "\":" + std::to_string(uxTaskGetStackHighWaterMark(task));
+	return out + "}";
+}
+
 esp_err_t getInfo(httpd_req_t *request) {
 	const network::Info n = network::info();
 	const esp_app_desc_t *app = esp_app_get_description();
@@ -94,6 +106,7 @@ esp_err_t getInfo(httpd_req_t *request) {
 	out += ",\"reset_reason\":" + quoted(recovery::resetReason());
 	out += ",\"uptime\":" + std::to_string(esp_timer_get_time() / 1000000);
 	out += ",\"heap\":" + std::to_string(esp_get_free_heap_size()) + ",\"heap_min\":" + std::to_string(esp_get_minimum_free_heap_size());
+	out += ",\"stack_free\":" + freeStacks();
 	out += ",\"hostname\":" + quoted(network::settings().hostname) + ",\"migrated\":" + yesNo(network::settings().migrated);
 	out += ",\"connected\":" + std::string(yesNo(n.connected)) + ",\"access_point\":" + yesNo(n.accessPoint);
 	out += ",\"ssid\":" + quoted(n.ssid) + ",\"address\":" + quoted(n.address) + ",\"address6\":" + quoted(n.address6);
@@ -102,7 +115,7 @@ esp_err_t getInfo(httpd_req_t *request) {
 }
 
 esp_err_t getState(httpd_req_t *request) {
-	const auto state = std::make_unique<hru::State>(bus::state());
+	const auto state = bus::state();
 	using namespace hru;
 	return replyJson(request, "{\"device\":" + json::device(*state) + ",\"status\":" + json::status(*state) + ",\"zones\":{\"house\":" +
 		json::zone(*state, node::kHouse) + ",\"living\":" + json::zone(*state, node::kLiving) + ",\"sleeping\":" +
@@ -325,6 +338,31 @@ void stream(void *) {
 	}
 }
 
+#ifdef HRU_QEMU
+// Plays back messages as if the sniffer had read them. The body has one message in hexadecimal per line.
+esp_err_t postSniffer(httpd_req_t *request) {
+	std::string body(request->content_len, '\0');
+	for (size_t size = 0; size < body.size();) {
+		const int n = httpd_req_recv(request, body.data() + size, body.size() - size);
+		if (n <= 0)
+			return ESP_FAIL;
+		size += static_cast<size_t>(n);
+	}
+	std::vector<uint8_t> bytes;
+	for (size_t i = 0; i < body.size(); i++) {
+		if (body[i] != '\n') {
+			bytes.push_back(static_cast<uint8_t>(strtoul(body.substr(i, 2).c_str(), nullptr, 16)));
+			i++;
+			continue;
+		}
+		while (!sniffer::feed(bytes))
+			vTaskDelay(1);
+		bytes.clear();
+	}
+	return reply(request, "200 OK", "");
+}
+#endif
+
 void add(const char *path, httpd_method_t method, esp_err_t (*handler)(httpd_req_t *)) {
 	httpd_uri_t uri = {};
 	uri.uri = path;
@@ -337,7 +375,7 @@ void add(const char *path, httpd_method_t method, esp_err_t (*handler)(httpd_req
 
 void begin() {
 	httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-	config.stack_size = 8192;
+	config.stack_size = 10240;
 	config.max_uri_handlers = 12;
 	config.max_open_sockets = kMaxClients + 3;
 	config.lru_purge_enable = true;
@@ -351,6 +389,9 @@ void begin() {
 	add("/api/firmware", HTTP_POST, postFirmware);
 	add("/api/wifi", HTTP_POST, postWifi);
 	add("/update", HTTP_POST, postUpdate);
+#ifdef HRU_QEMU
+	add("/sniffer", HTTP_POST, postSniffer);
+#endif
 	httpd_uri_t socket = {};
 	socket.uri = "/ws";
 	socket.method = HTTP_GET;

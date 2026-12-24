@@ -137,11 +137,13 @@ bool isReading() { return reading; }
 
 const MessageBuffer *firstMessages() { return first; }
 
-hru::State state() {
-	if (!client)
-		return {};
-	const Lock lock;
-	return client->state();
+std::unique_ptr<hru::State> state() {
+	auto copy = std::make_unique<hru::State>();
+	if (client) {
+		const Lock lock;
+		*copy = client->state();
+	}
+	return copy;
 }
 
 std::string diagnostics() {

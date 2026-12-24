@@ -31,6 +31,16 @@ An upload overwrites the previous firmware. The add-on refuses an upload during 
 
 `/update` accepts every valid ESP32 firmware, so that you can always return to ithowifi.
 
+### After a crash
+
+ESP-IDF writes where the crash was to the `coredump` partition, which ithowifi uses in the same way. At the next start, the log shows the task and the addresses. To turn the addresses into lines of code, use the `firmware.elf` of the version that crashed:
+
+```sh
+xtensa-esp32-elf-addr2line -pfiaC -e firmware.elf <addresses>
+```
+
+`stack_free` in `/api/info` shows the least stack in bytes that each task has ever had left.
+
 ## ithowifi's data stays intact
 
 The partition table is the same as ithowifi's. The firmware reads the WiFi settings from `wifi.json` in ithowifi's file system, which it opens read-only. Its own values are in the NVS namespace `hru300`.

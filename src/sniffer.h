@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -40,5 +41,10 @@ void release();
 Counters counters();
 // True while a message is under way.
 bool isBusy();
+
+#ifdef HRU_QEMU
+// Adds a message as if it came from the bus. False when nobody has read the earlier ones yet.
+bool feed(std::span<const uint8_t> bytes);
+#endif
 
 } // namespace sniffer

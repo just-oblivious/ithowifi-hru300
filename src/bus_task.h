@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -29,7 +30,8 @@ void setReading(bool reading);
 void rememberReading();
 bool isReading();
 
-hru::State state();
+// A copy. It is about 5 kB, too much for a stack.
+std::unique_ptr<hru::State> state();
 std::string diagnostics(); // JSON
 
 // The messages since the start, until the memory for them is full. Null if there is no memory.

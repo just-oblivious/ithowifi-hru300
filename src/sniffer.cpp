@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sniffer.h"
 
+#include <algorithm>
 #include <atomic>
 
 #include <driver/gpio.h>
@@ -136,5 +137,20 @@ void release() { taken.fetch_add(1, std::memory_order_release); }
 Counters counters() { return {count.messages, count.timeouts, count.overruns, count.longest}; }
 
 bool isBusy() { return busy; }
+
+#ifdef HRU_QEMU
+bool feed(std::span<const uint8_t> bytes) {
+	const uint32_t slot = written.load();
+	if (slot - taken.load() >= kSlots)
+		return false;
+	Capture &c = slots[slot % kSlots];
+	c.end = esp_timer_get_time();
+	c.size = static_cast<uint8_t>(std::min(bytes.size(), Capture::kCapacity));
+	c.whole = true;
+	std::copy_n(bytes.begin(), c.size, c.bytes);
+	written.store(slot + 1);
+	return true;
+}
+#endif
 
 } // namespace sniffer

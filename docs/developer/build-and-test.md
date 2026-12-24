@@ -62,4 +62,6 @@ qemu-system-xtensa -nographic -no-reboot -machine esp32 \
 	-nic user,model=open_eth,hostfwd=tcp:127.0.0.1:8080-:80
 ```
 
+To play back recorded messages, post them to `/sniffer`, one message in hexadecimal per line. Only the emulator build has this path. Without messages the state of the unit is empty, and a test then misses mistakes that need real data.
+
 The page is then at `http://127.0.0.1:8080`. Keep `-no-reboot`, and start QEMU again after a restart of the firmware. QEMU doesn't reset the interrupts of its network card, and the firmware then crashes at its next start.

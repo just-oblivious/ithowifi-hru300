@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 
 #include <esp_app_desc.h>
 #include <esp_attr.h>
+#include <esp_core_dump.h>
 #include <esp_log.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
@@ -68,6 +70,22 @@ void startTimer(const char *name, int64_t us, esp_timer_cb_t callback) {
 		esp_timer_start_once(timer, us);
 }
 
+// Tells where the crash was. Decode the addresses with the firmware.elf of the version that crashed.
+void logCrash() {
+	const auto summary = std::make_unique<esp_core_dump_summary_t>(); // too large for the stack
+	if (esp_core_dump_get_summary(summary.get()) != ESP_OK) {
+		ESP_LOGE(kTag, "the crash left no information");
+		return;
+	}
+	std::string calls;
+	for (uint32_t i = 0; i < summary->exc_bt_info.depth && i < 16; i++) {
+		char text[12];
+		snprintf(text, sizeof text, " %08x", static_cast<unsigned>(summary->exc_bt_info.bt[i]));
+		calls += text;
+	}
+	ESP_LOGE(kTag, "crash in task %s of firmware %.9s, at%s", summary->exc_task, reinterpret_cast<const char *>(summary->app_elf_sha256), calls.c_str());
+}
+
 void checkTrial() {
 	const std::string own = checksum();
 	trial = storage::text(kKept) != own;
@@ -108,6 +126,8 @@ void begin() {
 	storage::begin();
 	const esp_app_desc_t *app = esp_app_get_description();
 	ESP_LOGW(kTag, "%s %s, started after: %s, crashes in a row: %u", app->project_name, app->version, resetReason(), static_cast<unsigned>(crashes));
+	if (isCrash(reason))
+		logCrash();
 	checkTrial();
 	if (crashes >= kTooManyCrashes) {
 		crashes = 0;
