@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cinttypes>
 #include <deque>
+#include <new>
 
 #include <client.h>
 #include <esp_log.h>
@@ -15,6 +16,7 @@
 #include "hardware.h"
 #include "sender.h"
 #include "sniffer.h"
+#include "storage.h"
 
 namespace bus {
 
@@ -22,6 +24,8 @@ namespace {
 
 constexpr const char *kTag = "bus";
 constexpr size_t kTraffic = 200;
+constexpr size_t kFirstMessages = 40 * 1024; // about a minute
+constexpr const char *kReading = "reading";
 constexpr UBaseType_t kPriority = 15; // above the web server, below the WiFi task
 
 // The library refuses changes until allowWrites(). This is a second lock that doesn't depend on it.
@@ -54,6 +58,7 @@ hru::Client *client = nullptr;
 std::atomic<uint8_t> boardId{0};
 std::atomic<bool> ready{false}, reading{false};
 std::deque<Traffic> latest;
+MessageBuffer *first = nullptr;
 uint32_t total = 0, valid = 0, damaged = 0;
 
 class Lock {
@@ -66,7 +71,10 @@ void take(const sniffer::Capture &capture) {
 	const hru::Bytes bytes(capture.bytes, capture.size);
 	const auto frame = capture.whole ? hru::Frame::parse(bytes) : std::nullopt;
 	(frame ? valid : damaged)++;
-	latest.push_back({static_cast<uint32_t>(capture.end / 1000), frame.has_value(), {bytes.begin(), bytes.end()}});
+	const auto time = static_cast<uint32_t>(capture.end / 1000);
+	if (first)
+		first->add(time, frame.has_value(), bytes);
+	latest.push_back({time, frame.has_value(), {bytes.begin(), bytes.end()}});
 	total++;
 	if (latest.size() > kTraffic)
 		latest.pop_front();
@@ -89,7 +97,7 @@ void run(void *) {
 	}
 	sender::begin(hardware::kMasterSda, hardware::kMasterScl);
 	ready = true;
-	ESP_LOGW(kTag, "board found, listening to the bus");
+	ESP_LOGW(kTag, "board found, %s", reading ? "sending queries" : "listening to the bus");
 
 	while (true) {
 		ulTaskNotifyTake(pdTRUE, 1);
@@ -107,7 +115,10 @@ void run(void *) {
 void begin() {
 	mutex = xSemaphoreCreateMutex();
 	client = new hru::Client(host);
-	client->pause(true);
+	reading = storage::number(kReading).value_or(0) != 0;
+	client->pause(!reading);
+	if (auto *memory = new (std::nothrow) uint8_t[kFirstMessages])
+		first = new MessageBuffer(memory, kFirstMessages);
 	xTaskCreatePinnedToCore(run, "bus", 8192, nullptr, kPriority, nullptr, 0);
 }
 
@@ -120,7 +131,11 @@ void setReading(bool on) {
 	ESP_LOGW(kTag, "%s", on ? "sending queries" : "listening only");
 }
 
+void rememberReading() { storage::setNumber(kReading, reading); }
+
 bool isReading() { return reading; }
+
+const MessageBuffer *firstMessages() { return first; }
 
 hru::State state() {
 	if (!client)
@@ -147,9 +162,9 @@ std::vector<Traffic> traffic(uint32_t &number) {
 	if (!client)
 		return out;
 	const Lock lock;
-	const uint32_t first = total - static_cast<uint32_t>(latest.size());
-	for (uint32_t n = number > total ? first : std::max(number, first); n < total; n++)
-		out.push_back(latest[n - first]);
+	const uint32_t oldest = total - static_cast<uint32_t>(latest.size());
+	for (uint32_t n = number > total ? oldest : std::max(number, oldest); n < total; n++)
+		out.push_back(latest[n - oldest]);
 	number = total;
 	return out;
 }

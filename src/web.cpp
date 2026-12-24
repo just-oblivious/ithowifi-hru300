@@ -110,6 +110,33 @@ esp_err_t getState(httpd_req_t *request) {
 		",\"settings\":" + json::settings(*state) + "}");
 }
 
+// The messages since the start, one per line: milliseconds, 1 if it is valid, and the bytes.
+esp_err_t getFirstMessages(httpd_req_t *request) {
+	httpd_resp_set_type(request, "text/tab-separated-values");
+	httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+	std::string out;
+	const MessageBuffer *first = bus::firstMessages();
+	MessageBuffer::Message m;
+	for (size_t position = 0; first && first->next(position, m);) {
+		char text[16];
+		snprintf(text, sizeof text, "%" PRIu32 "\t%d\t", m.milliseconds, m.valid);
+		out += text;
+		for (uint8_t b : m.bytes) {
+			snprintf(text, sizeof text, "%02X", b);
+			out += text;
+		}
+		out += '\n';
+		if (out.size() > 2000) {
+			if (httpd_resp_send_chunk(request, out.data(), static_cast<ssize_t>(out.size())) != ESP_OK)
+				return ESP_FAIL;
+			out.clear();
+		}
+	}
+	if (!out.empty() && httpd_resp_send_chunk(request, out.data(), static_cast<ssize_t>(out.size())) != ESP_OK)
+		return ESP_FAIL;
+	return httpd_resp_send_chunk(request, nullptr, 0);
+}
+
 // Reads a JSON body. The content type keeps out forms of other websites.
 std::unique_ptr<cJSON, decltype(&cJSON_Delete)> readJson(httpd_req_t *request) {
 	std::unique_ptr<cJSON, decltype(&cJSON_Delete)> json(nullptr, cJSON_Delete);
@@ -138,6 +165,7 @@ esp_err_t postBus(httpd_req_t *request) {
 	if (!cJSON_IsBool(reading))
 		return reply(request, "400 Bad Request", "\"reading\" has to be true or false.");
 	bus::setReading(cJSON_IsTrue(reading));
+	bus::rememberReading();
 	return reply(request, "200 OK", "");
 }
 
@@ -319,6 +347,7 @@ void begin() {
 	add("/api/info", HTTP_GET, getInfo);
 	add("/api/state", HTTP_GET, getState);
 	add("/api/bus", HTTP_POST, postBus);
+	add("/api/bus/first", HTTP_GET, getFirstMessages);
 	add("/api/firmware", HTTP_POST, postFirmware);
 	add("/api/wifi", HTTP_POST, postWifi);
 	add("/update", HTTP_POST, postUpdate);

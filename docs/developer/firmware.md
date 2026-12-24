@@ -4,13 +4,15 @@ This version only reads. It shows the state of the unit, the log, and every mess
 
 ## The order of the start
 
-`app_main()` starts the parts in the order in which you need them after a mistake:
+`app_main()` starts the parts in this order:
 
 1. `log` keeps the latest 100 log lines for the web page.
 2. `recovery` decides whether this firmware may run.
-3. `network` connects to WiFi or starts the access point.
-4. `web` serves the page and accepts updates.
-5. `bus` looks for the board and starts the sniffer. After three crashes in a row, the firmware skips this step.
+3. `bus_task` looks for the board and starts the sniffer. After three crashes in a row, the firmware skips this step.
+4. `network` connects to WiFi or starts the access point.
+5. `web` serves the page and accepts updates.
+
+The bus comes before the network because the fan and the add-on start at the same moment after a power cut. The first messages are over by the time that WiFi connects. `bus_task` keeps them in a buffer of 40 kB, which holds about a minute. `/api/bus/first` returns them.
 
 ## Recovery
 
@@ -49,7 +51,7 @@ The board has two extra pins for that. `sniffer` gets an interrupt at a start co
 
 `bus_task` gives every message to the [protocol library](protocol-library.md). Two locks keep this version from changing the unit. The library refuses changes until `allowWrites(true)`, which nothing calls, and `Bus::send()` lets only queries pass.
 
-The add-on starts by listening. It sends queries after you click **Start reading**.
+The add-on only listens until you click **Start reading**. It remembers that choice after a restart.
 
 ## The web server
 
@@ -61,6 +63,7 @@ A website that is open in your browser can send requests to the add-on. The add-
 | `/api/info` | GET | the firmware, the network, and the counters of the bus |
 | `/api/state` | GET | everything that is known about the unit |
 | `/api/bus` | POST | `{"reading": true}` or `false` |
+| `/api/bus/first` | GET | the messages since the start: milliseconds, `1` if the message is valid, and the bytes |
 | `/api/firmware` | POST | `{"action": "keep"}`, `"previous"`, or `"restart"` |
 | `/api/wifi` | POST | new WiFi settings, or `{"forget": true}` |
 | `/update` | POST | a firmware file as `application/octet-stream` |

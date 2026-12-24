@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <i2c_decoder.h>
 #include <json.h>
+#include <message_buffer.h>
 #include <origin.h>
 #include <unity.h>
 #include <utility>
@@ -98,6 +99,31 @@ static void test_a_broken_or_long_message() {
 	TEST_ASSERT_EQUAL(9, tooLong.decoder.size());
 }
 
+static void test_first_messages() {
+	uint8_t memory[20];
+	MessageBuffer buffer(memory, sizeof memory);
+	size_t position = 0;
+	MessageBuffer::Message m;
+	TEST_ASSERT_FALSE(buffer.next(position, m));
+	const uint8_t bytes[] = {0x82, 0x80, 0xCF};
+	TEST_ASSERT_TRUE(buffer.add(70000, true, bytes));
+	TEST_ASSERT_FALSE(buffer.isFull());
+	TEST_ASSERT_TRUE(buffer.add(70005, false, {}));
+	TEST_ASSERT_FALSE(buffer.add(70010, true, bytes)); // 5 bytes are left
+	TEST_ASSERT_TRUE(buffer.isFull());
+	TEST_ASSERT_FALSE(buffer.add(70011, true, {})); // no gaps
+
+	TEST_ASSERT_TRUE(buffer.next(position, m));
+	TEST_ASSERT_EQUAL(70000, m.milliseconds);
+	TEST_ASSERT_TRUE(m.valid);
+	TEST_ASSERT_EQUAL_STRING("82 80 CF", hex(m.bytes).c_str());
+	TEST_ASSERT_TRUE(buffer.next(position, m));
+	TEST_ASSERT_EQUAL(70005, m.milliseconds);
+	TEST_ASSERT_FALSE(m.valid);
+	TEST_ASSERT_EQUAL(0, m.bytes.size());
+	TEST_ASSERT_FALSE(buffer.next(position, m));
+}
+
 static void test_origin() {
 	TEST_ASSERT_TRUE(isSameOrigin("192.168.1.5", "", "hru300"));
 	TEST_ASSERT_TRUE(isSameOrigin("192.168.1.5", "http://192.168.1.5", "hru300"));
@@ -132,6 +158,7 @@ int main() {
 	RUN_TEST(test_lines_that_change_between_two_samples);
 	RUN_TEST(test_no_acknowledge_and_a_second_start);
 	RUN_TEST(test_a_broken_or_long_message);
+	RUN_TEST(test_first_messages);
 	RUN_TEST(test_origin);
 	RUN_TEST(test_json);
 	return UNITY_END();

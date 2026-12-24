@@ -10,8 +10,10 @@ extern "C" void app_main() {
 	eventlog::begin();
 	recovery::begin(); // before anything that can crash
 	hardware::begin();
-	network::begin(hardware::isFailSafe());
-	web::begin();
+	const bool failSafe = hardware::isFailSafe();
+	// Before the network, because the first messages after a power cut are over by the time that WiFi connects.
 	if (!recovery::isSafeMode())
 		bus::begin();
+	network::begin(failSafe);
+	web::begin();
 }
