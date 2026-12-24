@@ -14,6 +14,8 @@ This version only reads. It shows the state of the unit, the log, and every mess
 
 The bus comes before the network because the fan and the add-on start at the same moment after a power cut. The first messages are over by the time that WiFi connects. `bus_task` keeps them in a buffer of 40 kB, which holds about a minute. `/api/bus/first` returns them.
 
+After a power cut, the add-on sends nothing until the fan asks the display for its nodes, which is about 6.4 s after the start. In a test with queries from the first second, the display missed the fan's first call and answered the second one, a second later. Without a sign of the fan, the add-on starts after 15 s.
+
 ## Recovery
 
 Many add-ons are inside the unit, out of reach of a cable. A firmware that can't connect must therefore undo itself.

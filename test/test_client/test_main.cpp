@@ -279,6 +279,23 @@ static void test_fan_restart() {
 	TEST_ASSERT_EQUAL(1, u.countSent(reportRegisters(node::kLiving, demand)));
 }
 
+static void test_waits_for_the_fan_after_a_power_cut() {
+	Unit u;
+	u.fanRuns = false;
+	u.client.waitForFan(15 * kSecond);
+	u.run(6);
+	TEST_ASSERT_EQUAL(0, u.sent.size());
+	u.fanRuns = true;
+	u.start();
+	Unit silent; // without a display, for example
+	silent.fanRuns = false;
+	silent.client.waitForFan(15 * kSecond);
+	silent.run(15);
+	TEST_ASSERT_EQUAL(0, silent.sent.size());
+	silent.run(1);
+	TEST_ASSERT_GREATER_THAN(0, silent.sent.size());
+}
+
 static void test_override_count_stays_right() {
 	Unit u;
 	u.start();
@@ -362,6 +379,7 @@ int main() {
 	RUN_TEST(test_unconfirmed_mode_is_repeated_until_a_remote_changes_it);
 	RUN_TEST(test_demand_ends_after_the_limit_or_with_a_sensor);
 	RUN_TEST(test_fan_restart);
+	RUN_TEST(test_waits_for_the_fan_after_a_power_cut);
 	RUN_TEST(test_override_count_stays_right);
 	RUN_TEST(test_override_without_countdown_is_released);
 	RUN_TEST(test_lost_replies);

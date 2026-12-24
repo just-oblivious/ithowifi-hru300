@@ -35,6 +35,7 @@ For comparison, 21 of 79 queries failed on a real unit.
 | Filter cleaned and filter replaced | every reset counted once |
 | Reading and clearing the fault counters and the fault history | passed |
 | Blocked messages | none reached the bus |
+| The fan, the display, and the library start together | the first query came after the fan's first request to a node, also on the bad bus |
 | Several minutes of mode changes during normal reading | the display didn't restart, and settings 34, 82, and 85 kept their values |
 
 Commands that the unit confirmed took 2.7 s on the perfect bus and 4.5 s on the bad bus (median). The slowest took 16 s.

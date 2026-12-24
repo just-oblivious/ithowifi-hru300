@@ -527,13 +527,15 @@ void Client::tick(Time now) {
 		onFanRestart();
 	}
 	wasPolling_ = polling;
+	if (polling || now >= waitUntil_)
+		waitUntil_ = 0;
 	if (restoreAt_ && now >= restoreAt_)
 		restoreAfterRestart();
 	watchTimers();
 
 	switch (phase_) {
 	case Phase::Idle:
-		if (paused_)
+		if (paused_ || waitUntil_)
 			return;
 		if (!commands_.empty()) {
 			job_ = std::move(commands_.front());

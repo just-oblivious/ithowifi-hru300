@@ -8,6 +8,7 @@
 
 #include <client.h>
 #include <esp_log.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -26,6 +27,7 @@ constexpr const char *kTag = "bus";
 constexpr size_t kTraffic = 200;
 constexpr size_t kFirstMessages = 40 * 1024; // about a minute
 constexpr const char *kReading = "reading";
+constexpr hru::Time kFanStart = 15 * hru::kSecond; // the fan calls the display after 6 s
 constexpr UBaseType_t kPriority = 15; // above the web server, below the WiFi task
 
 // The library refuses changes until allowWrites(). This is a second lock that doesn't depend on it.
@@ -117,6 +119,8 @@ void begin() {
 	client = new hru::Client(host);
 	reading = storage::number(kReading).value_or(0) != 0;
 	client->pause(!reading);
+	if (const auto reason = esp_reset_reason(); reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT)
+		client->waitForFan(kFanStart);
 	if (auto *memory = new (std::nothrow) uint8_t[kFirstMessages])
 		first = new MessageBuffer(memory, kFirstMessages);
 	xTaskCreatePinnedToCore(run, "bus", 8192, nullptr, kPriority, nullptr, 0);

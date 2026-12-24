@@ -120,6 +120,9 @@ public:
 	void allowWrites(bool allowed) { writesAllowed_ = allowed; }
 	// Stops the client's own messages, for debugging. Commands wait, except inject().
 	void pause(bool paused) { paused_ = paused; }
+	// After a power cut, the fan and the display first have to find each other. Sends nothing until the fan asks the display
+	// for its nodes, or until this time.
+	void waitForFan(Time until) { waitUntil_ = until; }
 	// Ends a demand from the add-on that hasn't been sent again for this long. 0 switches it off.
 	void setDemandLimit(Time limit) { demandLimit_ = limit; }
 
@@ -203,6 +206,7 @@ private:
 	bool started_ = false;
 	bool writesAllowed_ = false;
 	bool paused_ = false;
+	Time waitUntil_ = 0;
 	Time demandLimit_ = 0;
 	bool wasPolling_ = false;
 	bool fanWasSilent_ = false;
