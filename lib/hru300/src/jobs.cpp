@@ -9,6 +9,7 @@ namespace hru::jobs {
 namespace {
 
 constexpr Time kRepeatAfter = 1 * kSecond; // messages that the fan doesn't confirm are sent twice
+constexpr uint8_t kPollTries = 4;          // the next poll tries again anyway
 constexpr uint8_t kFirstRemote = 5, kLastRemote = 30;
 
 Step ask(Frame frame, uint8_t tries = 10) {
@@ -61,7 +62,7 @@ public:
 		if (asked_)
 			return reply ? Step::finish() : noReply();
 		asked_ = true;
-		return ask(query_);
+		return ask(query_, kPollTries);
 	}
 
 private:
@@ -197,14 +198,22 @@ public:
 			stage_ = Stage::End;
 			if (client.state().zone(node_).modeWord == word_)
 				return tellFan();
-			[[fallthrough]];
-		case Stage::End: break;
+			break;
+		case Stage::End: // if the fan refuses a mode, it gives the bridge another one
+			stage_ = Stage::Check;
+			return askZone(node_);
+		case Stage::Check:
+			if (const Bytes registers = registersIn(reply); !registers.empty())
+				client.onZoneRead(node_, registers);
+			break;
 		}
+		if (client.state().zone(node_).mode() != mode_) // the fan refused it, or a remote was faster
+			return Step::finish(Outcome::NotConfirmed, Reason::Unchanged);
 		return confirmed_ ? Step::finish() : noReply();
 	}
 
 private:
-	enum class Stage : uint8_t { Start, Read, Timer, Mode, Sent, Again, End };
+	enum class Stage : uint8_t { Start, Read, Timer, Mode, Sent, Again, End, Check };
 
 	Step writeMode() {
 		stage_ = Stage::Mode;
@@ -262,8 +271,9 @@ private:
 
 // ---- overrides ----
 
-bool anyOverrideOn(const State &state) {
-	return std::ranges::any_of(overrideList(), [&](const OverrideInfo &o) { return state.overrides[o.item].on; });
+// The fan returns a negative temperature with 32 bits, whatever was written.
+bool holds(const OverrideState &item, const OverrideInfo &info, uint32_t raw, const Settings &settings) {
+	return item.on && decodeOverride(info, item.raw, settings) == decodeOverride(info, raw, settings);
 }
 
 // Reads item 0 and then, if the fan says that an override is on, all the others.
@@ -301,69 +311,98 @@ private:
 
 // The fan keeps one count for all overrides together. Each write that switches an item on adds 1, and each that
 // switches one off subtracts 1, whatever the item's state is. If a release brings the count to 0, the countdown stops,
-// and another override can stay on forever. After a start the count is wrong until everything is released once. So:
-// start with a release of everything if nothing is on, and never repeat a write without reading the item first.
+// and another override can stay on forever. After a start the count is -2 until everything is released once. So: start
+// with a release of everything if nothing is on, never repeat a write without reading the item first, and see at the
+// end whether the hold time counts down. If it doesn't, release everything.
+class Countdown {
+public:
+	// The next step, or empty when the countdown runs or when nothing is on.
+	std::optional<Step> next(const OverrideState &hold, bool replied) {
+		switch (stage_) {
+		case Stage::Start:
+			stage_ = Stage::First;
+			return ask(overrideQuery(kHoldItem));
+		case Stage::First:
+			if (!replied)
+				return noReply();
+			if (!hold.on)
+				return std::nullopt;
+			before_ = hold.raw;
+			stage_ = Stage::Wait;
+			return Step::wait(kWait);
+		case Stage::Wait:
+			stage_ = Stage::Second;
+			return ask(overrideQuery(kHoldItem));
+		case Stage::Second:
+			if (!replied)
+				return noReply();
+			if (!hold.on || hold.raw < before_)
+				return std::nullopt;
+			stage_ = Stage::Release;
+			return ask(overrideWrite(kHoldItem, 0, false));
+		case Stage::Release: break;
+		}
+		return replied ? Step::finish(Outcome::NotConfirmed, Reason::Unchanged) : noReply();
+	}
+
+private:
+	enum class Stage : uint8_t { Start, First, Wait, Second, Release };
+	static constexpr Time kWait = 1500 * kMillisecond; // the hold time has a resolution of 1 s
+
+	Stage stage_ = Stage::Start;
+	uint32_t before_ = 0;
+};
+
 class SetOverrides : public Job {
 public:
 	SetOverrides(std::vector<OverrideValue> values, uint32_t hold) : values_(std::move(values)), hold_(hold) {}
 
 	Step next(Client &client, const Frame *reply) override {
 		const State &state = client.state();
-		switch (stage_) {
-		case Stage::Start:
-			stage_ = Stage::ReadAll;
+		if (stage_ == Stage::Start) {
+			stage_ = Stage::ReadHold;
 			return ask(overrideQuery(kHoldItem));
-		case Stage::ReadAll:
-			if (!reply)
-				return noReply();
-			if (at_ < overrideList().size())
-				return ask(overrideQuery(overrideList()[at_++].item));
-			// On without a countdown can't be right either.
-			if (anyOverrideOn(state) == state.overrides[kHoldItem].on)
+		}
+		if (!reply && stage_ != Stage::Written && stage_ != Stage::Countdown)
+			return noReply();
+		switch (stage_) {
+		case Stage::Start: break;
+		case Stage::ReadHold:
+			if (state.overrides[kHoldItem].on)
 				return writeHold();
 			stage_ = Stage::Clear;
 			return ask(overrideWrite(kHoldItem, 0, false));
-		case Stage::Clear:
-			if (!reply)
-				return noReply();
-			return writeHold();
-		case Stage::Hold:
-			if (!reply)
-				return noReply();
-			at_ = 0;
-			return readItem();
+		case Stage::Clear: return writeHold();
+		case Stage::Hold: return readItem();
 		case Stage::Item: {
-			if (!reply)
-				return noReply();
-			const OverrideState &item = state.overrides[values_[at_].item];
-			const auto raw = encodeOverride(*findOverride(values_[at_].item), values_[at_].value, state.settings);
+			const OverrideValue &wanted = values_[at_];
+			const OverrideInfo &info = *findOverride(wanted.item);
+			const auto raw = encodeOverride(info, wanted.value, state.settings);
 			if (!raw)
 				return Step::finish(Outcome::Refused, Reason::Invalid);
-			if (!item.on || item.raw != *raw) {
+			if (!holds(state.overrides[wanted.item], info, *raw, state.settings)) {
 				if (++writes_ > kMaxWrites)
 					return Step::finish(Outcome::NotConfirmed, Reason::Unchanged);
 				stage_ = Stage::Written;
-				return ask(overrideWrite(values_[at_].item, *raw, true), 1);
+				return ask(overrideWrite(wanted.item, *raw, true), 1);
 			}
 			writes_ = 0;
 			if (++at_ < values_.size())
 				return readItem();
-			stage_ = Stage::Check;
-			return ask(overrideQuery(kHoldItem));
+			stage_ = Stage::Countdown;
+			return *countdown_.next(state.overrides[kHoldItem], true);
 		}
 		case Stage::Written: return readItem(); // with or without a reply
-		case Stage::Check: {
-			if (!reply)
-				return noReply();
-			const OverrideState &hold = state.overrides[kHoldItem];
-			return hold.on && hold.raw > 0 && hold.raw <= hold_ ? Step::finish() : Step::finish(Outcome::NotConfirmed, Reason::Unchanged);
-		}
+		case Stage::Countdown:
+			if (auto step = countdown_.next(state.overrides[kHoldItem], reply))
+				return *step;
+			return state.overrides[kHoldItem].on ? Step::finish() : Step::finish(Outcome::NotConfirmed, Reason::Unchanged);
 		}
 		return noReply();
 	}
 
 private:
-	enum class Stage : uint8_t { Start, ReadAll, Clear, Hold, Item, Written, Check };
+	enum class Stage : uint8_t { Start, ReadHold, Clear, Hold, Item, Written, Countdown };
 	static constexpr int kMaxWrites = 5;
 
 	Step writeHold() {
@@ -379,6 +418,7 @@ private:
 	std::vector<OverrideValue> values_;
 	uint32_t hold_;
 	Stage stage_ = Stage::Start;
+	Countdown countdown_;
 	size_t at_ = 0;
 	int writes_ = 0;
 };
@@ -418,33 +458,19 @@ public:
 				stage_ = Stage::Written;
 				return ask(overrideWrite(item_, state.overrides[item_].raw, false), 1);
 			}
-			stage_ = Stage::Others;
-			return ask(overrideQuery(kHoldItem));
+			stage_ = Stage::Countdown;
+			return *countdown_.next(state.overrides[kHoldItem], true);
 		case Stage::Written: return readItem();
-		case Stage::Others:
-			if (!reply)
-				return noReply();
-			if (state.overrides[kHoldItem].on)
-				return Step::finish();
-			// The countdown has stopped. If another override is still on, it would stay on forever.
-			if (at_ < overrideList().size())
-				return ask(overrideQuery(overrideList()[at_++].item));
-			if (anyOverrideOn(state)) {
-				stage_ = Stage::Clear;
-				return ask(overrideWrite(kHoldItem, 0, false));
-			}
-			return Step::finish();
-		case Stage::Clear:
-			if (!reply)
-				return noReply();
-			client.enqueue(readOverrides());
+		case Stage::Countdown:
+			if (auto step = countdown_.next(state.overrides[kHoldItem], reply))
+				return *step;
 			return Step::finish();
 		}
 		return noReply();
 	}
 
 private:
-	enum class Stage : uint8_t { Start, Item, Written, Others, Clear };
+	enum class Stage : uint8_t { Start, Item, Written, Countdown };
 	static constexpr int kMaxWrites = 5;
 
 	Step readItem() {
@@ -454,7 +480,7 @@ private:
 
 	uint8_t item_;
 	Stage stage_ = Stage::Start;
-	size_t at_ = 0;
+	Countdown countdown_;
 	int writes_ = 0;
 };
 
@@ -641,14 +667,18 @@ public:
 			stage_ = Stage::Written;
 			return ask(filterReset(action_), 1);
 		}
-		case Stage::Written: return read();
+		case Stage::Written: // the answer to an earlier query may still come, with the old counters
+			stage_ = Stage::Waited;
+			return Step::wait(kLate);
+		case Stage::Waited: return read();
 		}
 		return noReply();
 	}
 
 private:
-	enum class Stage : uint8_t { Start, Read, Written };
+	enum class Stage : uint8_t { Start, Read, Written, Waited };
 	static constexpr int kMaxWrites = 4;
+	static constexpr Time kLate = 1 * kSecond;
 
 	Step read() {
 		stage_ = Stage::Read;

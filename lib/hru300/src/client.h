@@ -23,6 +23,7 @@ enum class Reason : uint8_t {
 	NotReady,      // the unit hasn't been identified, or writing is switched off
 	Unsupported,   // another unit or another fan firmware
 	Setup,         // the unit is in zone set-up
+	Calibrating,   // the fan may still be driving its valves to their end stops
 	Invalid,       // unknown item, or a value out of range
 	Busy,          // too many commands are waiting
 	NoReply,
@@ -166,6 +167,7 @@ private:
 		uint16_t before = 0;                 // what the bridge had then
 		Time modeAt = 0;                     // the add-on's last mode
 		Time repairedAt = 0;
+		uint8_t forwards = 0; // how many more times to send the mode to the fan, which doesn't confirm it
 		Time timerEnd = 0; // the house only
 	};
 
@@ -205,6 +207,7 @@ private:
 	bool wasPolling_ = false;
 	bool fanWasSilent_ = false;
 	Time restartedAt_ = 0;
+	Time valvesReadyAt_ = 0;
 	Time restoreAt_ = 0; // when to give the fan its modes and demands back, 0 for never
 	bool seenLiving_ = false, seenSleeping_ = false;
 
@@ -218,6 +221,8 @@ private:
 	Time phaseEnd_ = 0;
 
 	std::array<Time, static_cast<size_t>(Poll::Count)> due_{};
+	std::optional<Poll> polling_; // what job_ reads, if it is a poll
+	std::optional<Time> settingsReadAt_;
 
 	struct Echo {
 		Frame frame;

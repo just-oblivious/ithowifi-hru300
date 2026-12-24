@@ -16,6 +16,11 @@ constexpr Time kRestartOnce = 30 * kSecond;  // several signs of one restart com
 constexpr Time kRestoreDelay = 20 * kSecond; // the fan has to set up its nodes first
 constexpr Time kZonesFollow = 20 * kSecond;  // a change to one zone reaches the other one within this time
 constexpr uint8_t kMaxTimer = 30;
+constexpr Time kPollAgain = 15 * kSecond;     // after a poll without a reply
+constexpr Time kSettingsCheck = 30 * kSecond; // looks for settings that are still missing
+// After a start the fan drives its valves to their end stops, one after another, in about 45 s. An override during that
+// time cancels the move, and then the fan has the wrong position until its next start.
+constexpr Time kValveCalibration = 90 * kSecond;
 
 } // namespace
 
@@ -35,6 +40,7 @@ const char *text(Reason reason) {
 	case Reason::NotReady: return "the unit is not ready, or changes are switched off";
 	case Reason::Unsupported: return "this unit or its firmware is not supported";
 	case Reason::Setup: return "the unit is in zone set-up";
+	case Reason::Calibrating: return "the valves may still be moving to their end stops after a start, try again in 90 s";
 	case Reason::Invalid: return "unknown item, or value out of range";
 	case Reason::Busy: return "too many commands are waiting";
 	case Reason::NoReply: return "no reply";
@@ -113,7 +119,15 @@ uint32_t Client::setOverrides(std::vector<OverrideValue> values, uint32_t holdSe
 		const OverrideInfo *info = findOverride(v.item);
 		valid = valid && info && encodeOverride(*info, v.value, state_.settings);
 	}
-	return valid ? command(jobs::setOverrides(std::move(values), holdSeconds)) : refuse(Reason::Invalid);
+	if (!valid)
+		return refuse(Reason::Invalid);
+	const auto isValve = [](const OverrideValue &v) {
+		const OverrideKind kind = findOverride(v.item)->kind;
+		return kind == OverrideKind::FrostValve || kind == OverrideKind::Valve;
+	};
+	if (now_ < valvesReadyAt_ && std::ranges::any_of(values, isValve))
+		return refuse(Reason::Calibrating);
+	return command(jobs::setOverrides(std::move(values), holdSeconds));
 }
 
 uint32_t Client::releaseOverride(uint8_t item) {
@@ -216,8 +230,12 @@ void Client::decode(const Frame &frame) {
 	case cls::kDeviceType: store(state_.device, decodeDeviceType(d), Part::Device); break;
 	case cls::kStatusFormat: state_.statusFormatKnown = isKnownStatusFormat(d); break;
 	case cls::kStatus:
-		if (state_.statusFormatKnown)
+		if (state_.statusFormatKnown) {
+			const uint8_t fault = state_.status ? state_.status->fault : 0;
 			store(state_.status, decodeStatus(d), Part::Status);
+			if (state_.status && state_.status->fault != fault)
+				due_[static_cast<size_t>(Poll::FaultCounts)] = due_[static_cast<size_t>(Poll::FaultHistory)] = now_;
+		}
 		break;
 	case cls::kCounters: store(state_.counters, decodeCounters(d), Part::Counters); break;
 	case cls::kFaultCounts: store(state_.faultCounts, decodeFaultCounts(d), Part::Faults); break;
@@ -328,13 +346,14 @@ void Client::adoptMode(uint8_t node, uint16_t word) {
 	const bool first = !zone.modeWord;
 	zone.modeWord = word;
 	mine.wanted.reset();
+	mine.forwards = 0;
 	// Auto-night, and auto for the house, change the other zones too.
 	bool follows = false;
 	for (uint8_t other = node::kHouse; other <= node::kSleeping; other++)
 		follows |= other != node && own(other).modeAt && now_ - own(other).modeAt < kZonesFollow;
 	const auto mode = zone.mode();
 	follows = follows && (mode == ModeCode::Auto || mode == ModeCode::AutoNight);
-	zone.source = first ? Source::Unknown : follows ? Source::AddOn : Source::Remote;
+	zone.source = first ? zone.source : follows ? Source::AddOn : Source::Remote;
 	zone.confirmed = true;
 	if (mode != ModeCode::Timer) {
 		zone.timer = 0;
@@ -370,11 +389,16 @@ void Client::onZoneRead(uint8_t node, Bytes registers) {
 			zone.confirmed = true;
 		}
 		adoptMode(node, word);
-		if (node != node::kHouse)
+		if (node != node::kHouse) {
 			zone.timer = static_cast<uint8_t>(std::min<uint16_t>(at(reg::kTimer), 0xFF));
-		// The fan ignores a word that it already has. It corrects the house itself, so leave that alone.
-		if (node != node::kHouse && (changedHere || now_ - mine.repairedAt >= periods_.repair || !mine.repairedAt)) {
+			if (changedHere)
+				mine.forwards = 2; // the add-on missed the remote's message, so maybe the fan did too
+		}
+		// The fan ignores a word that it already has. A mode of the house also changes the zones, so an old one stays away.
+		const bool repair = node != node::kHouse && (changedHere || now_ - mine.repairedAt >= periods_.repair || !mine.repairedAt);
+		if (repair || mine.forwards) {
 			mine.repairedAt = now_;
+			mine.forwards -= mine.forwards > 0;
 			forwardMode(node, word);
 		}
 	}
@@ -398,6 +422,10 @@ void Client::onModeSent(uint8_t node, uint16_t word, uint16_t before, bool confi
 	mine.wanted = confirmed ? std::nullopt : std::optional(word);
 	mine.before = before;
 	mine.modeAt = now_;
+	if (node == node::kHouse)
+		for (Own &any : own_)
+			any.forwards = 0; // the house's mode replaces those of the zones
+	mine.forwards = node == node::kHouse ? 1 : 2;
 	if (zone.mode() != ModeCode::Timer) {
 		zone.timer = 0;
 		mine.timerEnd = 0;
@@ -451,6 +479,7 @@ void Client::onFanRestart() {
 		return;
 	restartedAt_ = now_;
 	restoreAt_ = now_ + kRestoreDelay;
+	valvesReadyAt_ = now_ + kValveCalibration;
 	state_.overrides.fill({});
 	state_.holdTime.reset();
 	due_.fill(now_ + 2 * kSecond);
@@ -481,6 +510,7 @@ void Client::tick(Time now) {
 	now_ = now;
 	if (!started_) {
 		started_ = true;
+		valvesReadyAt_ = now + kValveCalibration; // the fan may have started together with the add-on
 		due_.fill(now);
 	}
 	while (!results_.empty()) {
@@ -579,6 +609,11 @@ void Client::advance(const Frame *reply) {
 	case Step::Kind::Finish:
 		if (job_->id)
 			results_.push_back({job_->id, step.outcome, step.reason});
+		if (polling_ && step.outcome == Outcome::NotConfirmed) {
+			Time &due = due_[static_cast<size_t>(*polling_)];
+			due = std::min(due, now_ + kPollAgain);
+		}
+		polling_.reset();
 		job_.reset();
 		phase_ = Phase::Idle;
 		break;
@@ -599,8 +634,7 @@ Time Client::period(Poll poll) const {
 	case Poll::Living:
 	case Poll::Sleeping: return periods_.zones;
 	case Poll::Valves: return periods_.valves;
-	case Poll::Remotes: return periods_.remotes;
-	default: return periods_.settings;
+	default: return periods_.remotes;
 	}
 }
 
@@ -622,9 +656,14 @@ std::unique_ptr<Job> Client::makePoll(Poll poll) {
 	case Poll::Valves: return state_.status ? jobs::readValves() : nullptr;
 	case Poll::Remotes: return zones ? jobs::readRemotes() : nullptr;
 	case Poll::Settings:
-		if (state_.device && state_.device->isSupported())
+		if (state_.device && state_.device->isSupported() && low_.empty()) {
+			const bool all = !settingsReadAt_ || now_ - *settingsReadAt_ >= periods_.settings;
+			if (all)
+				settingsReadAt_ = now_;
 			for (const SettingInfo &s : settingList())
-				enqueueLow(jobs::read(jobs::settingQuery(s.index)));
+				if (all || !state_.settings[s.index].known)
+					enqueueLow(jobs::read(jobs::settingQuery(s.index)));
+		}
 		return nullptr;
 	default: return nullptr;
 	}
@@ -636,8 +675,12 @@ void Client::pickPoll() {
 		return;
 	const Poll poll = static_cast<Poll>(first - due_.begin());
 	job_ = makePoll(poll);
-	const bool notYet = poll == Poll::Settings ? low_.empty() : !job_;
-	*first = now_ + (notYet ? kSecond : period(poll));
+	if (job_)
+		polling_ = poll;
+	if (poll == Poll::Settings)
+		*first = now_ + (settingsReadAt_ ? kSettingsCheck : kSecond);
+	else
+		*first = now_ + (job_ ? period(poll) : kSecond);
 }
 
 } // namespace hru

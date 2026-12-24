@@ -1,0 +1,371 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The client against a small scripted unit. It covers what is hard to simulate, such as a restart.
+#include <algorithm>
+#include <client.h>
+#include <jobs.h>
+#include <map>
+#include <unity.h>
+
+#include "../hex.h"
+
+using namespace hru;
+
+namespace {
+
+Frame fromUnit(uint8_t dest, uint8_t source, uint16_t messageClass, std::vector<uint8_t> data) {
+	std::vector<uint8_t> raw{dest, source, static_cast<uint8_t>(messageClass >> 8 | 0x80), static_cast<uint8_t>(messageClass), 5,
+							 static_cast<uint8_t>(data.size())};
+	raw.insert(raw.end(), data.begin(), data.end());
+	raw.push_back(checksum(raw));
+	return *Frame::parse(raw);
+}
+
+Frame tunnel(uint8_t dest, uint8_t source, std::vector<uint8_t> rtu) {
+	const uint16_t crc = crc16(rtu);
+	rtu.insert(rtu.begin(), 2);
+	rtu.push_back(static_cast<uint8_t>(crc));
+	rtu.push_back(static_cast<uint8_t>(crc >> 8));
+	return fromUnit(dest, source, cls::kTunnel, rtu);
+}
+
+struct Unit : Host {
+	Client client{*this};
+	uint64_t ms = 0;
+	bool fanRuns = true;
+	bool bridgeAnswers = true;
+	int dropReplies = 0; // the fan's next replies that get lost
+	std::map<std::pair<int, int>, uint16_t> registers;
+	std::map<uint8_t, uint32_t> settings{{13, 1400}, {53, 2250}, {5, 200}};
+	std::map<uint8_t, std::pair<uint32_t, bool>> overrides;
+	int count = -2;
+	std::vector<Frame> sent;
+	std::vector<Result> results;
+	std::vector<std::pair<uint64_t, Frame>> pending;
+
+	Unit() {
+		for (int n = node::kHouse; n <= node::kSleeping; n++) {
+			for (int r = reg::kDemand; r <= reg::kTimer; r++)
+				registers[{n, r}] = 0;
+			registers[{n, reg::kMode}] = 0x0118;
+		}
+		client.allowWrites(true);
+	}
+
+	void later(Frame f, uint64_t delay = 5) { pending.emplace_back(ms + delay, f); }
+
+	bool send(const Frame &f) override {
+		sent.push_back(f);
+		later(f, 0); // the sniffer sees it
+		if (f.dest() == kDisplay)
+			bridge(f);
+		else if (fanRuns)
+			fan(f);
+		return true;
+	}
+	void onResult(const Result &r) override { results.push_back(r); }
+	void onChange(Part) override {}
+
+	void reply(uint16_t messageClass, std::vector<uint8_t> data) {
+		if (dropReplies)
+			dropReplies--;
+		else
+			later(fromUnit(kDisplay, kFan, messageClass, data));
+	}
+
+	void fan(const Frame &f) {
+		const Bytes d = f.data();
+		std::vector<uint8_t> data(d.begin(), d.end());
+		const bool change = f.type() == 6;
+		const auto put = [&](size_t at, uint32_t v) {
+			for (int i = 0; i < 4; i++)
+				data[at + i] = static_cast<uint8_t>(v >> (24 - 8 * i));
+		};
+		switch (f.messageClass()) {
+		case cls::kDeviceType: return reply(cls::kDeviceType, hex("00 01 07 01 0B 0A 00 00 02"));
+		case cls::kSetting:
+			if (change)
+				settings[data[17]] = u32(d, 0);
+			put(0, settings[data[17]]);
+			put(8, 3000);
+			put(12, 1);
+			data[16] = 0x10;
+			return reply(cls::kSetting, data);
+		case cls::kOverride: {
+			if (change && d[0] == 0 && !d[18]) {
+				count = 0;
+				for (auto &[item, o] : overrides)
+					o.second = false;
+			} else if (change) {
+				if (d[0])
+					count += d[18] ? 1 : -1;
+				overrides[d[0]] = {u32(d, 1), d[0] && d[18]};
+			}
+			const uint8_t item = d[0];
+			data.assign(19, 0);
+			data[0] = item;
+			uint32_t value = overrides[item].first;
+			bool on = overrides[item].second;
+			if (item == 0) {
+				on = std::ranges::any_of(overrides, [](const auto &o) { return o.second.second; });
+				value -= count > 0 ? static_cast<uint32_t>(ms / 1000 % 60) : 0;
+			}
+			put(1, value);
+			data[18] = on;
+			return reply(cls::kOverride, data);
+		}
+		default: return reply(f.messageClass(), {});
+		}
+	}
+
+	void bridge(const Frame &f) {
+		const auto rtu = Rtu::parse(f);
+		if (!rtu || !bridgeAnswers)
+			return;
+		const uint16_t first = u16(rtu->body, 0), n = u16(rtu->body, 2);
+		std::vector<uint8_t> out{rtu->node, rtu->function};
+		if (rtu->is(Function::Read)) {
+			out.push_back(static_cast<uint8_t>(2 * n));
+			for (int r = first; r < first + n; r++) {
+				const uint16_t v = registers[{rtu->node, r}];
+				out.push_back(static_cast<uint8_t>(v >> 8));
+				out.push_back(static_cast<uint8_t>(v));
+			}
+		} else {
+			registers[{rtu->node, first}] = u16(rtu->body, 5);
+			out.insert(out.end(), rtu->body.begin(), rtu->body.begin() + 4);
+		}
+		later(tunnel(kFan, kDisplay, out), 4);
+	}
+
+	void remote(uint8_t node, uint16_t number, uint16_t value) {
+		registers[{node, number}] = value;
+		later(tunnel(kFan, kDisplay,
+			{node, 0x66, 1, static_cast<uint8_t>(number >> 8), static_cast<uint8_t>(number), static_cast<uint8_t>(value >> 8), static_cast<uint8_t>(value)}));
+	}
+
+	void run(double seconds) {
+		for (const uint64_t end = ms + static_cast<uint64_t>(seconds * 1000); ms < end; ms++) {
+			if (fanRuns && ms % 150 == 0) { // the fan goes through its nodes, four messages each
+				const uint8_t node = static_cast<uint8_t>(node::kHouse + ms / 600 % 3);
+				later(tunnel(kDisplay, kFan, {node, 0x10, 0xA4, 0x10, 0, 1, 2, 0, 0}), 0);
+				later(tunnel(kFan, kDisplay, {node, 0x10, 0xA4, 0x10, 0, 1}), 6);
+			}
+			std::vector<Frame> now;
+			std::erase_if(pending, [&](const auto &p) {
+				if (p.first <= ms)
+					now.push_back(p.second);
+				return p.first <= ms;
+			});
+			for (const Frame &f : now)
+				client.onFrame(f, ms * kMillisecond);
+			client.tick(ms * kMillisecond);
+		}
+	}
+
+	Outcome outcome(uint32_t id, double limit = 60) {
+		for (double t = 0; t < limit; t += 0.1) {
+			run(0.1);
+			for (const Result &r : results)
+				if (r.id == id)
+					return r.outcome;
+		}
+		TEST_FAIL_MESSAGE("no result");
+		return Outcome::Refused;
+	}
+
+	size_t countSent(const Frame &f) const { return static_cast<size_t>(std::ranges::count(sent, f)); }
+	bool isReady() const { return client.state().settings[53].known && client.state().zones[2].modeWord; }
+	void start() {
+		for (int i = 0; i < 600 && !isReady(); i++)
+			run(0.1);
+		TEST_ASSERT_TRUE(isReady());
+	}
+};
+
+void expect(Outcome expected, Outcome actual) { TEST_ASSERT_EQUAL_STRING(key(expected), key(actual)); }
+
+} // namespace
+
+void setUp() {}
+void tearDown() {}
+
+static void test_mode_goes_to_bridge_and_fan() {
+	Unit u;
+	u.start();
+	expect(Outcome::Done, u.outcome(u.client.setMode(node::kLiving, ModeCode::High)));
+	TEST_ASSERT_EQUAL_HEX16(0x0203, (u.registers[{node::kLiving, reg::kMode}]));
+	const Register mode[] = {{reg::kMode, 0x0203}};
+	TEST_ASSERT_TRUE(u.countSent(reportRegisters(node::kLiving, mode)) >= 2);
+	u.run(65); // the fan doesn't confirm a mode, so it gets the same one four times in all
+	TEST_ASSERT_EQUAL(4, u.countSent(reportRegisters(node::kLiving, mode)));
+	TEST_ASSERT_TRUE(u.client.state().zone(node::kLiving).source == Source::AddOn);
+}
+
+static void test_mode_that_the_fan_refuses() {
+	Unit u;
+	u.start();
+	const uint32_t id = u.client.setMode(node::kLiving, ModeCode::AutoNight);
+	const Register mode[] = {{reg::kMode, 0x0219}};
+	while (!u.countSent(reportRegisters(node::kLiving, mode)))
+		u.run(0.001);
+	u.registers[{node::kLiving, reg::kMode}] = 0x0302; // written by the fan, but the sniffer missed it
+	expect(Outcome::NotConfirmed, u.outcome(id));
+	TEST_ASSERT_TRUE(u.client.state().zone(node::kLiving).mode() == ModeCode::Medium);
+}
+
+static void test_unconfirmed_mode_is_repeated_until_a_remote_changes_it() {
+	Unit u;
+	u.start();
+	u.run(5);
+	const uint32_t id = u.client.setMode(node::kLiving, ModeCode::High);
+	while (u.countSent(writeRegister(node::kLiving, reg::kMode, 0x0203)) == 0) {
+		u.run(0.001);
+		if (u.sent.back() == writeRegister(node::kLiving, reg::kMode, 0x0203))
+			u.pending.clear();
+	}
+	u.bridgeAnswers = false; // the first write is taken back, and the others get no answer
+	u.registers[{node::kLiving, reg::kMode}] = 0x0118;
+	expect(Outcome::NotConfirmed, u.outcome(id));
+	const Register mode[] = {{reg::kMode, 0x0203}};
+	TEST_ASSERT_TRUE(u.countSent(reportRegisters(node::kLiving, mode)) > 0); // the fan has it all the same
+	u.bridgeAnswers = true;
+	u.run(65);
+	TEST_ASSERT_EQUAL_HEX16(0x0203, (u.registers[{node::kLiving, reg::kMode}]));
+	TEST_ASSERT_TRUE(u.client.state().zone(node::kLiving).confirmed);
+
+	u.remote(node::kLiving, reg::kMode, 0x0301);
+	const size_t before = u.countSent(writeRegister(node::kLiving, reg::kMode, 0x0203));
+	u.run(70);
+	TEST_ASSERT_EQUAL_HEX16(0x0301, (u.registers[{node::kLiving, reg::kMode}]));
+	TEST_ASSERT_EQUAL(before, u.countSent(writeRegister(node::kLiving, reg::kMode, 0x0203)));
+	TEST_ASSERT_TRUE(u.client.state().zone(node::kLiving).source == Source::Remote);
+}
+
+static void test_demand_ends_after_the_limit_or_with_a_sensor() {
+	Unit u;
+	u.start();
+	u.client.setDemandLimit(30 * kSecond);
+	expect(Outcome::Sent, u.outcome(u.client.setDemand(node::kSleeping, 45)));
+	TEST_ASSERT_EQUAL(45, u.client.state().zone(node::kSleeping).demand.value());
+	u.run(32);
+	TEST_ASSERT_EQUAL(0, u.client.state().zone(node::kSleeping).demand.value());
+	const Register none[] = {{reg::kDemand, 0}};
+	TEST_ASSERT_EQUAL(2, u.countSent(reportRegisters(node::kSleeping, none)));
+
+	u.outcome(u.client.setDemand(node::kLiving, 60));
+	u.remote(node::kLiving, reg::kDemand, 20);
+	u.run(40);
+	TEST_ASSERT_EQUAL(20, u.client.state().zone(node::kLiving).demand.value());
+	TEST_ASSERT_EQUAL(0, u.countSent(reportRegisters(node::kLiving, none)));
+}
+
+static void test_fan_restart() {
+	Unit u;
+	u.start();
+	u.run(91);
+	expect(Outcome::Done, u.outcome(u.client.setOverrides({{18, 100}})));
+	u.outcome(u.client.setDemand(node::kLiving, 45));
+	u.fanRuns = false;
+	u.run(10);
+	u.overrides.clear();
+	u.count = -2;
+	u.fanRuns = true;
+	u.sent.clear();
+	u.run(10);
+	TEST_ASSERT_FALSE(u.client.state().overrides[18].on);
+	expect(Outcome::Refused, u.outcome(u.client.setOverrides({{18, 100}}))); // the valves are calibrating
+	u.run(20);
+	const Register demand[] = {{reg::kDemand, 45}};
+	TEST_ASSERT_EQUAL(1, u.countSent(reportRegisters(node::kLiving, demand)));
+}
+
+static void test_override_count_stays_right() {
+	Unit u;
+	u.start();
+	const uint32_t id = u.client.setOverrides({{5, -3}, {3, 18}});
+	expect(Outcome::Done, u.outcome(id));
+	TEST_ASSERT_EQUAL(2, u.count);
+	const uint32_t release = u.client.releaseOverride(5);
+	while (!u.countSent(jobs::overrideWrite(5, 0, false))) {
+		u.dropReplies = 0;
+		u.run(0.001);
+	}
+	expect(Outcome::Done, u.outcome(release));
+	TEST_ASSERT_EQUAL(1, u.count);
+	expect(Outcome::Done, u.outcome(u.client.releaseOverride(5))); // it is off already
+	TEST_ASSERT_EQUAL(1, u.count);
+	expect(Outcome::Done, u.outcome(u.client.releaseOverrides()));
+	TEST_ASSERT_EQUAL(0, u.count);
+}
+
+static void test_override_without_countdown_is_released() {
+	Unit u;
+	u.start();
+	u.overrides[3] = {180, true}; // by another program, with a wrong count
+	u.overrides[0] = {600, false};
+	u.count = -1;
+	expect(Outcome::NotConfirmed, u.outcome(u.client.setOverrides({{5, 5}})));
+	TEST_ASSERT_FALSE(u.overrides[3].second);
+	TEST_ASSERT_FALSE(u.overrides[5].second);
+	TEST_ASSERT_EQUAL(0, u.count);
+}
+
+static void test_lost_replies() {
+	Unit u;
+	u.start();
+	u.run(5);
+	u.dropReplies = 4;
+	expect(Outcome::Done, u.outcome(u.client.writeSetting(5, 210)));
+	TEST_ASSERT_EQUAL(210, u.settings[5]);
+	u.fanRuns = false;
+	expect(Outcome::NotConfirmed, u.outcome(u.client.writeSetting(5, 220)));
+	TEST_ASSERT_EQUAL(210, u.settings[5]);
+}
+
+static void test_polls_without_a_reply_come_back() {
+	Unit u;
+	u.dropReplies = 12; // all tries of the first three polls
+	u.start();
+	TEST_ASSERT_TRUE(u.client.state().device.has_value());
+	u.client.edit().settings[5] = {}; // as if its reply had been lost
+	u.run(35);
+	TEST_ASSERT_TRUE(u.client.state().settings[5].known);
+}
+
+static void test_refusals() {
+	Unit u;
+	expect(Outcome::Refused, u.outcome(u.client.resetFilter(FilterAction::Cleaned), 0.2)); // the unit is not known yet
+	u.start();
+	expect(Outcome::Refused, u.outcome(u.client.setMode(node::kHouse, ModeCode::Medium)));
+	expect(Outcome::Refused, u.outcome(u.client.setMode(node::kLiving, ModeCode{0x1A})));
+	expect(Outcome::Refused, u.outcome(u.client.setTimer(node::kLiving, 15)));
+	expect(Outcome::Refused, u.outcome(u.client.setDemand(node::kLiving, 101)));
+	expect(Outcome::Refused, u.outcome(u.client.setDemand(5, 10)));
+	expect(Outcome::Refused, u.outcome(u.client.setOverrides({{5, 5}}, 0)));
+	expect(Outcome::Refused, u.outcome(u.client.setOverrides({{12, 1}})));
+	expect(Outcome::Refused, u.outcome(u.client.writeSetting(45, 1)));
+	expect(Outcome::Refused, u.outcome(u.client.writeSetting(5, 3001)));
+	u.client.allowWrites(false);
+	u.sent.clear();
+	expect(Outcome::Refused, u.outcome(u.client.setMode(node::kLiving, ModeCode::High)));
+	u.run(330);
+	for (const Frame &f : u.sent) {
+		const auto rtu = Rtu::parse(f);
+		TEST_ASSERT_TRUE_MESSAGE(f.type() == 4 || (rtu && rtu->is(Function::Read)), hex(f).c_str());
+	}
+}
+
+int main() {
+	UNITY_BEGIN();
+	RUN_TEST(test_mode_goes_to_bridge_and_fan);
+	RUN_TEST(test_mode_that_the_fan_refuses);
+	RUN_TEST(test_unconfirmed_mode_is_repeated_until_a_remote_changes_it);
+	RUN_TEST(test_demand_ends_after_the_limit_or_with_a_sensor);
+	RUN_TEST(test_fan_restart);
+	RUN_TEST(test_override_count_stays_right);
+	RUN_TEST(test_override_without_countdown_is_released);
+	RUN_TEST(test_lost_replies);
+	RUN_TEST(test_polls_without_a_reply_come_back);
+	RUN_TEST(test_refusals);
+	return UNITY_END();
+}

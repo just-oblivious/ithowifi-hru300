@@ -1,0 +1,54 @@
+# Simulation results of the protocol library
+
+The protocol library ran in a simulation of the unit. The simulation and the test program aren't in this repository.
+
+Run of 2026-12-24: 540 checks, no failures.
+
+## Setup
+
+The library was at the add-on's place on the bus. It got every frame, and its own frames went to the simulated fan or display. The simulated RF bridge refused demands and counted down the zone timers, as the real bridge does.
+
+Each case ran once on a perfect bus. The short cases then ran three times on a bad bus, each time with another random seed, and the two long cases ran once on it. The bad bus had these faults:
+
+| fault | chance |
+|---|---|
+| A message from the library gets lost. | 15 % |
+| The fan falls silent for 0.3 to 1.5 s after a message from the library. | 3 % |
+| The library misses a frame on the bus. | 8 % |
+| The library gets a damaged frame. | 3 % |
+
+For comparison, 21 of 79 queries failed on a real unit.
+
+## What was tested
+
+| case | result |
+|---|---|
+| Read everything: status, 68 settings, counters, faults, display, zones, valve positions, and remotes | 6 s on the perfect bus, 48 to 99 s on the bad bus |
+| Modes of the house and of both zones, auto-night, and a mode that the fan refuses | passed |
+| Changes by a remote, also when the fan missed the message | passed |
+| A bridge that doesn't answer | reported as `not_confirmed` after 42 s, and the next command worked |
+| Timers of the house and of both zones | passed, the fan ended the house timer after 10.0 minutes |
+| Demands, with a time limit, and replaced by a sensor's demand | passed |
+| All 12 overrides, separately and together, their end by hold time, and their release | passed |
+| An override of another program that would never end | the library brought the hold time back |
+| All 54 writable settings, and six writes that have to be refused | passed |
+| Filter cleaned and filter replaced | every reset counted once |
+| Reading and clearing the fault counters and the fault history | passed |
+| Blocked messages | none reached the bus |
+| Several minutes of mode changes during normal reading | the display didn't restart, and settings 34, 82, and 85 kept their values |
+
+Commands that the unit confirmed took 2.7 s on the perfect bus and 4.5 s on the bad bus (median). The slowest took 16 s.
+
+## What the simulation showed
+
+- The override count is -2 after a start of the fan. Releasing everything once sets it to 0.
+- An override of a valve that hasn't finished its calibration after a start cancels that calibration. The fan then has the wrong position for that valve.
+- The fan returns negative override temperatures as 32-bit numbers, whatever was written.
+- The fan doesn't confirm a mode. It writes another mode to the bridge if it refuses one.
+
+## What still needs the real unit
+
+- The behavior of the real bridge, including its timing and its zone timers.
+- The modes that the fan and the bridge have after a restart of the fan. The simulated fan wrote medium to the bridge during its start.
+- The registers of most remotes. The simulated bridge has the data of one CO₂ sensor and little of the others.
+- The I2C hardware of the add-on, and collisions on the bus.

@@ -1,0 +1,79 @@
+# The protocol library
+
+`lib/hru300` reads the unit and carries out commands. It has no ESP32 dependencies and does no input or output of its own, so the same code runs in the firmware, in the unit tests, and in simulation.
+
+## Files
+
+| file | contents |
+|---|---|
+| `frame` | A message on the I2C service bus, with its checksum. |
+| `datatype` | The conversion between raw numbers and real values. |
+| `modbus` | The Modbus frames that the fan and the RF bridge exchange. |
+| `settings`, `overrides` | The settings and overrides that the firmware supports, with their names and keys. |
+| `state` | Everything that the library knows about the unit, and the decoding of replies. |
+| `guard` | The check that every outgoing frame has to pass. |
+| `bus` | The moments at which a message can be sent. |
+| `client` | Polling, retries, and commands. |
+| `jobs` | The steps of each command and each reading. |
+
+## Interface
+
+The code around the library implements `Host` and calls two functions of `Client`:
+
+| function | purpose |
+|---|---|
+| `Client::onFrame(frame, at)` | Gets every frame on the bus, including the add-on's own. |
+| `Client::tick(now)` | Runs at least every 2 ms. |
+| `Host::send(frame)` | Puts a frame on the bus. |
+| `Host::onResult(result)` | Gets the outcome of a command. |
+| `Host::onChange(part)` | Reports which part of `Client::state()` changed. |
+
+Times are in microseconds from any starting point. The library isn't thread-safe, so one task has to make all calls.
+
+Commands such as `setMode` return an id. `onResult` reports one of these outcomes for that id:
+
+| outcome | meaning |
+|---|---|
+| `done` | The fan or the bridge confirmed the command. |
+| `sent` | The library sent the command, but the fan can't confirm it. This applies to demands. |
+| `refused` | The library sent no change to the unit. |
+| `not_confirmed` | The library got no confirmation, or the unit kept its old value. The command may still have had an effect. |
+
+The client only reads until the firmware calls `allowWrites(true)`. It refuses commands for any fan firmware other than v3.11.2.
+
+## Timing
+
+The add-on shares address `0x80` with the display, so frames for the display arrive between the add-on's replies. The library accepts a reply only if its class and its index match the query.
+
+| situation | behavior |
+|---|---|
+| Message to the fan | Sent after 2 ms without traffic, and not while the fan waits for an answer from the bridge. |
+| Message to the bridge | Sent 10 to 22 ms after a request of the fan, once that request is answered. Retries move this moment by 3 or 6 ms. |
+| Reading a zone | The same, and at most 100 ms after the fan has gone on to another node. A later answer can overwrite one of the fan's settings. |
+| No reply from the fan | 500 ms timeout and a 300 ms pause. A command tries 10 times. A poll tries 4 times and comes back after 15 s. |
+| No reply from the bridge | The same timeout and pause, with 8 tries. |
+
+## Procedures that need more than one message
+
+**Modes.** The bridge gets a new mode first and the fan gets the same mode word after it, twice. The fan doesn't confirm a mode, so `done` means that the bridge has it. If the fan refuses a mode, it gives the bridge another one. The client therefore reads the zone at the end, and sends the mode to the fan again after that reading. A zone's mode goes out once more after the next one. The fan ignores a mode word that it already has.
+
+If the bridge doesn't confirm the mode, the fan still gets it, the outcome is `not_confirmed`, and the client writes it to the bridge again after each reading of the zone. The client stops when a remote has set another mode.
+
+**Demands.** The bridge refuses to store a demand, so only the fan gets it. The last demand counts, whether it came from the add-on, a remote, or a sensor.
+
+**Overrides.** The fan counts the messages that switch an override on or off, and stops the hold time when a release brings that count to 0. A wrong count can leave an override on forever. After a start the count is -2. The client therefore releases everything before the first override, reads an override before it repeats a write, and checks at the end that the hold time counts down. If the hold time stands still, the client releases every override.
+
+**Valve overrides.** After a start the fan drives its four valves to their end stops, one after another. This took about 45 s in simulation. An override during that time cancels the move of its valve, and the fan then has the wrong position until its next start. The client refuses valve overrides for 90 s after its own start and after each start of the fan that it notices.
+
+**Filter resets.** The fan counts each message as a cleaning. The client reads the counters before it sends a second one.
+
+**Settings.** The fan stores most values without checking them. The client reads the setting first, compares the new value with the range that the fan reports, writes it, and reads it back.
+
+## What the guard blocks
+
+The guard refuses every message that changes something and that it doesn't know. It also refuses these queries, which aren't read-only:
+
+- class `0x4F38`, which halts the fan
+- class `0x4F33` for menu 3, which starts the zone set-up
+
+`Client::inject` sends frames for debugging and passes through the same guard.
