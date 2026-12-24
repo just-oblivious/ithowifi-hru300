@@ -179,11 +179,16 @@ esp_err_t postBus(httpd_req_t *request) {
 		const bool allowed = cJSON_IsTrue(control);
 		if (!bus::allowControl(allowed))
 			return reply(request, "409 Conflict", "The add-on hasn't found an HRU ECO 300 with a firmware that it knows.");
-		return reply(request, "200 OK", allowed ? "The add-on can now change the unit." : "The add-on only reads now. Overrides that are on end after their hold time.");
+		return reply(request, "200 OK", allowed ? "The add-on can now change the unit." : "The add-on only reads now. Overrides that are on end after their hold time. Modes and demands stay.");
+	}
+	if (const cJSON *limit = cJSON_GetObjectItem(json.get(), "demand_limit")) {
+		if (!cJSON_IsNumber(limit) || limit->valueint < 0 || !bus::setDemandLimit(static_cast<uint32_t>(limit->valueint)))
+			return reply(request, "400 Bad Request", "Enter 0 to 1440 minutes.");
+		return reply(request, "200 OK", "Stored.");
 	}
 	const cJSON *reading = cJSON_GetObjectItem(json.get(), "reading");
 	if (!cJSON_IsBool(reading))
-		return reply(request, "400 Bad Request", "\"reading\" or \"control\" has to be true or false.");
+		return reply(request, "400 Bad Request", "Send \"reading\" or \"control\" as true or false, or \"demand_limit\" in minutes.");
 	bus::setReading(cJSON_IsTrue(reading));
 	return reply(request, "200 OK", "");
 }

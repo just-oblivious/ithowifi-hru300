@@ -47,7 +47,7 @@ public:
 	~Lock() { xSemaphoreGive(mutex); }
 };
 
-constexpr const char *kOverrides = "overrides";
+constexpr const char *kSubscriptions[] = {"/overrides/set", "/zone/+/set"};
 constexpr int kMaxCommandSize = 512;
 constexpr size_t kMaxInbox = 8;
 
@@ -60,8 +60,7 @@ std::deque<Message> inbox; // under the mutex
 
 // A command that waits for its results. One message can need several commands.
 struct Pending {
-	const char *command;
-	std::string payload;
+	std::string command, payload;
 	std::vector<uint32_t> ids;
 	hru::Result result;
 };
@@ -221,28 +220,52 @@ void stop(const MqttSettings &old, const MqttSettings &next) {
 	connected = newSession = false;
 }
 
-void report(const std::string &base, const char *command, const std::string &payload, const char *outcome, const std::string &reason) {
+void report(const std::string &base, const std::string &command, const std::string &payload, const char *outcome, const std::string &reason) {
 	// Something may send the same command every minute, so only a problem is worth a line in the log.
 	if (!reason.empty())
-		ESP_LOGW(kTag, "%s %s: %s, %s", command, payload.c_str(), outcome, reason.c_str());
-	publish(base + "/result", std::string("{\"command\":\"") + command + "\",\"payload\":" + quoted(payload) + ",\"outcome\":\"" + outcome +
+		ESP_LOGW(kTag, "%s %s: %s, %s", command.c_str(), payload.c_str(), outcome, reason.c_str());
+	publish(base + "/result", "{\"command\":" + quoted(command) + ",\"payload\":" + quoted(payload) + ",\"outcome\":\"" + outcome +
 		"\",\"reason\":" + (reason.empty() ? "null" : quoted(reason)) + "}", false);
 }
 
-// Starts the commands of a message. Empty when that worked, else why not.
+// False when the message isn't a JSON object.
+bool readFields(const std::string &payload, std::vector<commands::Field> &out) {
+	const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> json(cJSON_ParseWithLength(payload.data(), payload.size()), cJSON_Delete);
+	if (!cJSON_IsObject(json.get()))
+		return false;
+	const cJSON *item;
+	cJSON_ArrayForEach(item, json.get()) {
+		using Kind = commands::Field::Kind;
+		const Kind kind = cJSON_IsNumber(item) ? Kind::Number : cJSON_IsNull(item) ? Kind::Null : cJSON_IsString(item) ? Kind::Text : Kind::Other;
+		out.push_back({item->string, kind, item->valuedouble, kind == Kind::Text ? item->valuestring : ""});
+	}
+	return true;
+}
+
+// These start the commands of a message. Empty when that worked, else why not.
+std::string startZone(const std::string &payload, uint8_t node, std::vector<uint32_t> &ids) {
+	std::vector<commands::Field> fields;
+	if (!readFields(payload, fields))
+		return "the message isn't a JSON object";
+	commands::Zone wanted;
+	if (std::string problem = commands::parse(fields, node, wanted); !problem.empty())
+		return problem;
+	if (wanted.timer)
+		ids.push_back(bus::setTimer(node, *wanted.timer));
+	if (wanted.mode)
+		ids.push_back(bus::setMode(node, *wanted.mode));
+	if (wanted.changesDemand)
+		ids.push_back(bus::setDemand(node, wanted.demand));
+	return "";
+}
+
 std::string startOverrides(const std::string &payload, std::vector<uint32_t> &ids) {
 	if (payload == "release") {
 		ids.push_back(bus::releaseOverrides());
 	} else {
-		const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> json(cJSON_ParseWithLength(payload.data(), payload.size()), cJSON_Delete);
-		if (!cJSON_IsObject(json.get()))
-			return "the message isn't a JSON object";
 		std::vector<commands::Field> fields;
-		const cJSON *item;
-		cJSON_ArrayForEach(item, json.get()) {
-			using Kind = commands::Field::Kind;
-			fields.push_back({item->string, cJSON_IsNumber(item) ? Kind::Number : cJSON_IsNull(item) ? Kind::Null : Kind::Other, item->valuedouble});
-		}
+		if (!readFields(payload, fields))
+			return "the message isn't a JSON object";
 		commands::Overrides wanted;
 		if (std::string problem = commands::parse(fields, wanted); !problem.empty())
 			return problem;
@@ -251,9 +274,20 @@ std::string startOverrides(const std::string &payload, std::vector<uint32_t> &id
 		for (const uint8_t i : wanted.release)
 			ids.push_back(bus::releaseOverride(i));
 	}
-	if (std::ranges::find(ids, 0u) != ids.end())
-		return "the add-on isn't reading the unit";
 	return "";
+}
+
+std::string start(const std::string &command, const std::string &payload, std::vector<uint32_t> &ids) {
+	std::string problem;
+	if (command == "overrides")
+		problem = startOverrides(payload, ids);
+	else if (const auto node = command.starts_with("zone/") ? commands::findZone(command.substr(5)) : std::nullopt)
+		problem = startZone(payload, *node, ids);
+	else
+		problem = "unknown zone";
+	if (problem.empty() && std::ranges::find(ids, 0u) != ids.end())
+		problem = "the add-on isn't reading the unit";
+	return problem;
 }
 
 void takeCommands(const std::string &base) {
@@ -266,10 +300,11 @@ void takeCommands(const std::string &base) {
 			m = std::move(inbox.front());
 			inbox.pop_front();
 		}
-		if (m.topic != base + "/" + kOverrides + "/set")
+		constexpr std::string_view kSet = "/set";
+		if (!m.topic.starts_with(base + "/") || !m.topic.ends_with(kSet)) // sent before the base topic changed
 			continue;
-		Pending p{kOverrides, std::move(m.payload), {}, {}};
-		const std::string problem = m.problem ? m.problem : startOverrides(p.payload, p.ids);
+		Pending p{m.topic.substr(base.size() + 1, m.topic.size() - base.size() - 1 - kSet.size()), std::move(m.payload), {}, {}};
+		const std::string problem = m.problem ? m.problem : start(p.command, p.payload, p.ids);
 		if (problem.empty())
 			pending.push_back(std::move(p));
 		else
@@ -315,7 +350,8 @@ void run(void *) {
 
 		const int64_t now = esp_timer_get_time();
 		if (newSession.exchange(false)) { // the broker may have lost everything
-			esp_mqtt_client_subscribe_single(client, (s.base + "/" + kOverrides + "/set").c_str(), 0);
+			for (const char *topic : kSubscriptions)
+				esp_mqtt_client_subscribe_single(client, (s.base + topic).c_str(), 0);
 			availability.clear();
 			found.clear();
 			discoveryAt = now;

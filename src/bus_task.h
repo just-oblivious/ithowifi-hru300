@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Connects the protocol library to the I2C bus.
 //
-// The only changes that can leave the add-on are overrides, and only after the user has allowed them.
+// The only changes that can leave the add-on are modes, demands and overrides, and only after the user has allowed them.
 #pragma once
 
 #include <cstdint>
@@ -37,7 +37,13 @@ bool isControlAllowed();
 uint32_t setOverrides(std::vector<hru::OverrideValue> values, uint32_t holdSeconds);
 uint32_t releaseOverride(uint8_t item);
 uint32_t releaseOverrides();
+uint32_t setMode(uint8_t node, hru::ModeCode mode);
+uint32_t setTimer(uint8_t node, uint8_t minutes);
+uint32_t setDemand(uint8_t node, std::optional<uint8_t> percent);
 std::vector<hru::Result> takeResults();
+
+// Ends a demand that hasn't been sent again for this many minutes. 0 switches it off. False when it is too long.
+bool setDemandLimit(uint32_t minutes);
 
 // What has changed since the last call, one bit for each hru::Part.
 uint32_t takeChanges();

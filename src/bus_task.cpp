@@ -29,16 +29,23 @@ constexpr size_t kTraffic = 200;
 constexpr size_t kFirstMessages = 40 * 1024; // about a minute
 constexpr int64_t kSilence = 60 * 1000000;
 constexpr hru::Time kFanStart = 15 * hru::kSecond; // the fan calls the display after 6 s
+constexpr size_t kMaxResults = 32;
+constexpr uint32_t kMaxDemandLimit = 24 * 60;       // minutes
+constexpr int64_t kSaveInterval = 15 * 1000000;     // a demand has to stay the same for this long
+constexpr int64_t kAfterPowerCut = 90 * 1000000;    // the sensors have then reported their first demand of 0
+constexpr int64_t kAfterRestart = 10 * 1000000;
 constexpr UBaseType_t kPriority = 15; // above the web server, below the WiFi task
 
 std::atomic<bool> control{false};
 
 // The library refuses changes until allowWrites(). This is a second lock that doesn't depend on it.
 bool mayLeave(const hru::Frame &frame) {
-	if (frame.dest() == hru::kFan)
-		return frame.type() == static_cast<uint8_t>(hru::Type::Query) || (control && frame.is(hru::cls::kOverride, hru::Type::Change));
 	const auto rtu = hru::Rtu::parse(frame);
-	return rtu && rtu->is(hru::Function::Read);
+	const bool forZone = rtu && hru::node::isZone(rtu->node);
+	if (frame.dest() == hru::kFan)
+		return frame.type() == static_cast<uint8_t>(hru::Type::Query) ||
+			(control && (frame.is(hru::cls::kOverride, hru::Type::Change) || (forZone && rtu->is(hru::Function::Report))));
+	return rtu && (rtu->is(hru::Function::Read) || (control && forZone && rtu->is(hru::Function::Write)));
 }
 
 std::atomic<uint32_t> changes{0};
@@ -55,7 +62,11 @@ public:
 			ESP_LOGD(kTag, "class %04X: %s", static_cast<unsigned>(frame.messageClass()), sender::text(result));
 		return result == sender::Result::Sent;
 	}
-	void onResult(const hru::Result &result) override { results.push_back(result); }
+	void onResult(const hru::Result &result) override {
+		if (results.size() >= kMaxResults) // nobody asks for them
+			results.erase(results.begin());
+		results.push_back(result);
+	}
 	std::vector<hru::Result> results; // under the mutex, like the client
 	void onChange(hru::Part part) override { changes |= 1u << static_cast<unsigned>(part); }
 };
@@ -75,6 +86,46 @@ public:
 	Lock() { xSemaphoreTake(mutex, portMAX_DELAY); }
 	~Lock() { xSemaphoreGive(mutex); }
 };
+
+// The fan forgets its demands in a power cut, and so does the add-on. This keeps those of the add-on in the flash.
+struct Demands {
+	static constexpr uint32_t kNone = 0xFFFFFF;
+	uint32_t saved = kNone, before = kNone; // a byte for each zone, 0xFF for none
+	int64_t restoreAt = 0;
+	bool restored = false;
+	bool touched[3] = {}; // by a command since the start
+} demands;
+uint32_t demandLimit = 0; // minutes
+
+void keepDemands(void *) {
+	if (!control || !ready || !reading || !isAnswering())
+		return;
+	uint32_t now = 0;
+	{
+		const Lock lock;
+		if (!client->state().duoZone || client->state().inSetup())
+			return;
+		if (!demands.restored) {
+			if (esp_timer_get_time() < demands.restoreAt)
+				return;
+			demands.restored = true;
+			for (int i = 0; i < 3; i++) {
+				const auto node = static_cast<uint8_t>(hru::node::kHouse + i);
+				const auto percent = static_cast<uint8_t>(demands.saved >> 8 * i);
+				if (percent > 100 || demands.touched[i] || client->bridgeDemand(node).value_or(0))
+					continue;
+				ESP_LOGW(kTag, "sending the demand of %u %% for node %u again", percent, node);
+				client->setDemand(node, percent);
+			}
+			return;
+		}
+		for (int i = 0; i < 3; i++)
+			now |= uint32_t{client->ownDemand(static_cast<uint8_t>(hru::node::kHouse + i)).value_or(0xFF)} << 8 * i;
+	}
+	if (now != demands.saved && now == demands.before && storage::setNumber("demands", now))
+		demands.saved = now;
+	demands.before = now;
+}
 
 void take(const sniffer::Capture &capture) {
 	const hru::Bytes bytes(capture.bytes, capture.size);
@@ -127,10 +178,22 @@ void run(void *) {
 void begin() {
 	mutex = xSemaphoreCreateMutex();
 	client = new hru::Client(host);
-	client->allowZoneRepairs(false);
 	control = storage::number("control").value_or(0) == 1;
 	client->allowWrites(control);
-	if (const auto reason = esp_reset_reason(); reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT)
+	demandLimit = std::min(storage::number("demand_limit").value_or(0), kMaxDemandLimit);
+	client->setDemandLimit(demandLimit * hru::kMinute);
+	demands.saved = storage::number("demands").value_or(Demands::kNone);
+	demands.restored = demands.saved == Demands::kNone;
+	const auto reason = esp_reset_reason();
+	const bool powerCut = reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT;
+	demands.restoreAt = powerCut ? kAfterPowerCut : kAfterRestart;
+	esp_timer_create_args_t args = {};
+	args.callback = keepDemands;
+	args.name = "demands";
+	esp_timer_handle_t timer;
+	if (esp_timer_create(&args, &timer) == ESP_OK)
+		esp_timer_start_periodic(timer, kSaveInterval);
+	if (powerCut)
 		client->waitForFan(kFanStart);
 	if (auto *memory = new (std::nothrow) uint8_t[kFirstMessages])
 		first = new MessageBuffer(memory, kFirstMessages);
@@ -189,6 +252,33 @@ uint32_t releaseOverrides() {
 	return command([] { return client->releaseOverrides(); });
 }
 
+uint32_t setMode(uint8_t node, hru::ModeCode mode) {
+	return command([&] { return client->setMode(node, mode); });
+}
+
+uint32_t setTimer(uint8_t node, uint8_t minutes) {
+	return command([&] { return client->setTimer(node, minutes); });
+}
+
+uint32_t setDemand(uint8_t node, std::optional<uint8_t> percent) {
+	return command([&] {
+		if (hru::node::isZone(node) && control && client->state().duoZone) // else the client refuses it
+			demands.touched[node - hru::node::kHouse] = true;
+		return client->setDemand(node, percent);
+	});
+}
+
+bool setDemandLimit(uint32_t minutes) {
+	if (!client || minutes > kMaxDemandLimit)
+		return false;
+	{
+		const Lock lock;
+		demandLimit = minutes;
+		client->setDemandLimit(minutes * hru::kMinute);
+	}
+	return storage::setNumber("demand_limit", minutes);
+}
+
 std::vector<hru::Result> takeResults() {
 	if (!client)
 		return {};
@@ -217,12 +307,12 @@ std::unique_ptr<hru::State> state() {
 std::string diagnostics() {
 	const sniffer::Counters in = ready ? sniffer::counters() : sniffer::Counters{};
 	const sender::Counters out = sender::counters();
-	char text[480];
+	char text[520];
 	snprintf(text, sizeof text,
-		"{\"board\":\"0x%02X\",\"ready\":%s,\"reading\":%s,\"control\":%s,\"valid\":%" PRIu32 ",\"damaged\":%" PRIu32 ",\"timeouts\":%" PRIu32
+		"{\"board\":\"0x%02X\",\"ready\":%s,\"reading\":%s,\"control\":%s,\"demand_limit\":%" PRIu32 ",\"valid\":%" PRIu32 ",\"damaged\":%" PRIu32 ",\"timeouts\":%" PRIu32
 		",\"overruns\":%" PRIu32 ",\"longest_us\":%" PRIu32 ",\"sent\":%" PRIu32 ",\"busy\":%" PRIu32 ",\"collisions\":%" PRIu32
 		",\"no_answer\":%" PRIu32 ",\"send_timeouts\":%" PRIu32 "}",
-		boardId.load(), ready ? "true" : "false", reading ? "true" : "false", control ? "true" : "false", valid, damaged, in.timeouts, in.overruns, in.longest,
+		boardId.load(), ready ? "true" : "false", reading ? "true" : "false", control ? "true" : "false", demandLimit, valid, damaged, in.timeouts, in.overruns, in.longest,
 		out.sent, out.busy, out.collisions, out.noAnswer, out.timeouts);
 	return text;
 }

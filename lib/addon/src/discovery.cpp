@@ -2,6 +2,7 @@
 #include "discovery.h"
 
 #include <cmath>
+#include <commands.h>
 #include <json.h>
 
 namespace discovery {
@@ -15,6 +16,7 @@ enum : uint8_t {
 	kHidden = 2,     // Home Assistant doesn't add it until the user switches it on
 	kTotal = 4,      // only goes up, until a reset
 	kText = 8,       // not a number
+	kConfig = 16,    // something to set, but not one of the main controls
 };
 
 struct Sensor {
@@ -146,11 +148,11 @@ struct Writer {
 	}
 
 	// An entity that changes the unit.
-	void control(const char *component, const std::string &key, const std::string &name, const std::string &fields, bool hidden) const {
+	void control(const char *component, const std::string &key, const std::string &name, const std::string &topicName, const std::string &fields, uint8_t flags) const {
 		if (!addOn.control)
 			return publish(topic(component, key), "");
-		send(component, key, "\"name\":" + quoted(name) + ",\"command_topic\":\"~/overrides/set\",\"entity_category\":\"config\"" +
-			(hidden ? ",\"enabled_by_default\":false," : ",") + fields, device());
+		send(component, key, "\"name\":" + quoted(name) + ",\"command_topic\":" + quoted("~/" + topicName + "/set") +
+			(flags & kConfig ? ",\"entity_category\":\"config\"" : "") + (flags & kHidden ? ",\"enabled_by_default\":false," : ",") + fields, device());
 	}
 
 	static std::string category(uint8_t flags) {
@@ -181,6 +183,20 @@ void zones(const hru::State &state, const Writer &w) {
 			add(kZoneCo2);
 		if (zone.valveOpen)
 			add(kZoneValve);
+
+		const std::string topic = std::string("zone/") + z.key, state = "\"state_topic\":" + quoted("~/" + topic);
+		std::string modes;
+		for (const hru::ModeCode mode : commands::modesOf(z.node))
+			modes += (modes.empty() ? "" : ",") + quoted(key(mode));
+		// The state can also be a mode that nobody can choose, such as timer.
+		w.control("select", std::string(z.key) + "_mode", std::string(z.name) + " mode", topic, state + ",\"options\":[" + modes + "],\"value_template\":" +
+			quoted("{% set m = value_json.get('mode') %}{{ m if m in [" + modes + "] else none }}") + ",\"command_template\":" + quoted("{\"mode\": \"{{ value }}\"}"), 0);
+		w.control("number", std::string(z.key) + "_demand", std::string(z.name) + " demand", topic, state +
+			",\"value_template\":\"{{ value_json.get('demand') }}\",\"min\":0,\"max\":100,\"step\":1,\"unit_of_measurement\":\"%\",\"command_template\":" +
+			quoted("{\"demand\": {{ value }}}"), 0);
+		for (const char *minutes : {"10", "20", "30"})
+			w.control("button", std::string(z.key) + "_timer_" + minutes, std::string(z.name) + " timer " + minutes + " min", topic,
+				"\"payload_press\":" + quoted(std::string("{\"timer\": ") + minutes + "}"), kHidden);
 	}
 }
 
@@ -225,11 +241,11 @@ void overrides(const hru::State &state, const Writer &w) {
 		std::string name = o.name;
 		if (name[1] >= 'a')
 			name[0] = static_cast<char>(name[0] - 'A' + 'a');
-		w.control("number", "override_" + key, "Override " + name,
+		w.control("number", "override_" + key, "Override " + name, "overrides",
 			"\"state_topic\":\"~/overrides\",\"value_template\":" + quoted("{% set v = (value_json.get('" + key + "') or {}).get('value') %}{{ v if v is none else v | round(1) }}") +
-			",\"command_template\":" + quoted("{\"" + key + "\": {{ value }}}") + ",\"mode\":\"box\",\"unit_of_measurement\":" + quoted(o.unit) + "," + range, true);
+			",\"command_template\":" + quoted("{\"" + key + "\": {{ value }}}") + ",\"mode\":\"box\",\"unit_of_measurement\":" + quoted(o.unit) + "," + range, kConfig | kHidden);
 	}
-	w.control("button", "release_overrides", "Release overrides", "\"payload_press\":\"release\"", false);
+	w.control("button", "release_overrides", "Release overrides", "overrides", "\"payload_press\":\"release\"", kConfig);
 }
 
 } // namespace

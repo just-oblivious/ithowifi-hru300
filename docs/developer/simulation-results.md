@@ -2,7 +2,7 @@
 
 The protocol library ran in a simulation of the unit. The simulation and the test program aren't in this repository.
 
-Run of 2026-12-24: 540 checks, no failures.
+Run of 2026-12-24: 548 checks, no failures.
 
 ## Setup
 
@@ -46,10 +46,27 @@ Commands that the unit confirmed took 2.7 s on the perfect bus and 4.5 s on the 
 - An override of a valve that hasn't finished its calibration after a start cancels that calibration. The fan then has the wrong position for that valve.
 - The fan returns negative override temperatures as 32-bit numbers, whatever was written.
 - The fan doesn't confirm a mode. It writes another mode to the bridge if it refuses one.
+- Auto for the house puts both zones in auto only if the house had another mode before.
+- During its start, the fan writes medium and then auto to the bridge. A client that sends the medium back stops the zones from going to auto.
+
+## The firmware with the simulated fan
+
+The whole firmware of the add-on also ran in QEMU, connected to the simulated fan, an MQTT broker, and Home Assistant. These are the results for the zones:
+
+| case | result |
+|---|---|
+| Low, medium, high, auto, and auto-night over MQTT, and high and auto from Home Assistant | The fan and the state had the mode. |
+| A demand of 60 % for the living zone | The fan ran faster. |
+| A timer for the sleeping zone, ended by a remote | The state showed both changes. |
+| A time limit of one minute | Both demands ended. |
+| Commands with a wrong value, and commands before the user allows changes | The add-on refused them, and nothing but queries left it. |
+| A power cut of the fan, the display, and the add-on | The add-on sent the demand again after 91 s. |
+| A restart of the fan only | The add-on sent the demand again after 42 s. |
+| A sensor's first report of 0 after a start | The demand of the add-on stayed. |
 
 ## What still needs the real unit
 
 - The behavior of the real bridge, including its timing and its zone timers.
-- The modes that the fan and the bridge have after a restart of the fan. The simulated fan wrote medium to the bridge during its start.
+- Demands after a restart of the fan. The simulated fan puts the zones in auto 9 s after the power is on, and the real fan takes 29 s.
 - The registers of most remotes. The simulated bridge has the data of one CO₂ sensor and little of the others.
 - The I2C hardware of the add-on, and collisions on the bus.

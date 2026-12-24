@@ -13,7 +13,7 @@ constexpr size_t kMaxCommands = 16;
 constexpr Time kWindowLimit = 5 * kSecond; // the fan visits all its nodes in about 1.8 s
 constexpr Time kEchoLimit = 200 * kMillisecond;
 constexpr Time kRestartOnce = 30 * kSecond;  // several signs of one restart come within this time
-constexpr Time kRestoreDelay = 20 * kSecond; // the fan has to set up its nodes first
+constexpr Time kRestoreDelay = 35 * kSecond; // the fan sets up its nodes, and puts them in auto after 23 s
 constexpr Time kZonesFollow = 20 * kSecond;  // a change to one zone reaches the other one within this time
 constexpr uint8_t kMaxTimer = 30;
 constexpr Time kPollAgain = 15 * kSecond;     // after a poll without a reply
@@ -290,8 +290,10 @@ void Client::decodeTunnel(const Frame &frame, const Rtu &rtu) {
 			state_.pairing = *pairing == 0;
 			changed(Part::Device);
 		}
-		if (const auto word = value(reg::kMode))
+		if (const auto word = value(reg::kMode)) {
+			own(rtu.node).fanWord = word;
 			adoptMode(rtu.node, *word);
+		}
 		return;
 	}
 	if (!rtu.is(Function::Report) || rtu.body.empty() || rtu.body.size() != 1u + 4u * rtu.body[0])
@@ -301,8 +303,14 @@ void Client::decodeTunnel(const Frame &frame, const Rtu &rtu) {
 		if (node::isZone(rtu.node)) {
 			Zone &zone = state_.zone(rtu.node);
 			switch (number) {
-			case reg::kMode: adoptMode(rtu.node, value); break;
+			case reg::kMode: adoptMode(rtu.node, value, true); break; // the bridge only reports what a remote sent
 			case reg::kDemand: // the last one counts, so this ends a demand from the add-on
+				// After a start, each sensor reports 0 when the bridge first hears it. That isn't a new wish.
+				if (value == 0 && own(rtu.node).demand && !own(rtu.node).bridgeDemand.value_or(0)) {
+					own(rtu.node).bridgeDemand = 0;
+					sendDemand(rtu.node, *own(rtu.node).demand);
+					break;
+				}
 				own(rtu.node).demand.reset();
 				own(rtu.node).bridgeDemand = value <= 100 ? std::optional<uint8_t>(value) : std::nullopt;
 				zone.demand = own(rtu.node).bridgeDemand;
@@ -343,7 +351,7 @@ void Client::decodeTunnel(const Frame &frame, const Rtu &rtu) {
 // ---- zones ----
 
 // The fan or the bridge has a mode word that may be new.
-void Client::adoptMode(uint8_t node, uint16_t word) {
+void Client::adoptMode(uint8_t node, uint16_t word, bool fromRemote) {
 	Zone &zone = state_.zone(node);
 	Own &mine = own(node);
 	if (zone.modeWord == word)
@@ -357,7 +365,7 @@ void Client::adoptMode(uint8_t node, uint16_t word) {
 	for (uint8_t other = node::kHouse; other <= node::kSleeping; other++)
 		follows |= other != node && own(other).modeAt && now_ - own(other).modeAt < kZonesFollow;
 	const auto mode = zone.mode();
-	follows = follows && (mode == ModeCode::Auto || mode == ModeCode::AutoNight);
+	follows = follows && !fromRemote && (mode == ModeCode::Auto || mode == ModeCode::AutoNight);
 	zone.source = first ? zone.source : follows ? Source::AddOn : Source::Remote;
 	zone.confirmed = true;
 	if (mode != ModeCode::Timer) {
@@ -374,7 +382,7 @@ void Client::onZoneRead(uint8_t node, Bytes registers) {
 
 	const uint16_t raw = at(reg::kDemand);
 	const std::optional<uint8_t> demand = raw <= 100 ? std::optional<uint8_t>(raw) : std::nullopt;
-	if (demand != mine.bridgeDemand && zone.modeWord) // a remote or a sensor changed it, and the add-on missed the message
+	if (demand.value_or(0) != mine.bridgeDemand.value_or(0) && zone.modeWord) // a remote or a sensor changed it, and the add-on missed the message
 		mine.demand.reset();
 	mine.bridgeDemand = demand;
 	if (!mine.demand)
@@ -401,7 +409,9 @@ void Client::onZoneRead(uint8_t node, Bytes registers) {
 		}
 		// The fan ignores a word that it already has. A mode of the house also changes the zones, so an old one stays away.
 		const bool repair = node != node::kHouse && (changedHere || now_ - mine.repairedAt >= periods_.repair || !mine.repairedAt);
-		if (repair || mine.forwards) {
+		// The fan knows a word that came from itself, and may have moved on since. Its first ones have the number 0.
+		const bool fromFan = mine.fanWord == word || word >> 8 == 0;
+		if (!fromFan && (repair || mine.forwards)) {
 			mine.repairedAt = now_;
 			mine.forwards -= mine.forwards > 0;
 			forwardMode(node, word);
@@ -413,7 +423,7 @@ void Client::onZoneRead(uint8_t node, Bytes registers) {
 void Client::forwardMode(uint8_t node, uint16_t word) {
 	const uint8_t code = static_cast<uint8_t>(word);
 	const bool startsHouseTimer = node == node::kHouse && code == static_cast<uint8_t>(ModeCode::Timer);
-	if (!writesAllowed_ || !repairsZones_ || !state_.device || !state_.device->isSupported() || state_.inSetup() || !isSafeMode(code) || startsHouseTimer)
+	if (!writesAllowed_ || !state_.device || !state_.device->isSupported() || state_.inSetup() || !isSafeMode(code) || startsHouseTimer)
 		return;
 	enqueue(jobs::forwardMode(node, word));
 }
@@ -468,7 +478,7 @@ void Client::watchTimers() {
 		if (!left)
 			house.timerEnd = 0;
 	}
-	if (!demandLimit_)
+	if (!demandLimit_ || !writesAllowed_)
 		return;
 	for (uint8_t node = node::kHouse; node <= node::kSleeping; node++)
 		if (own(node).demand && now_ - own(node).demandAt >= demandLimit_) {
@@ -496,17 +506,23 @@ void Client::onFanRestart() {
 // The fan forgets modes and demands when it restarts. The next zone reads bring back the modes of both zones.
 void Client::restoreAfterRestart() {
 	restoreAt_ = 0;
-	if (!writesAllowed_ || !repairsZones_)
+	if (!writesAllowed_)
 		return;
 	const Zone &house = state_.zone(node::kHouse);
 	if (house.modeWord && (house.mode() == ModeCode::Low || house.mode() == ModeCode::High))
 		forwardMode(node::kHouse, *house.modeWord);
 	for (uint8_t node = node::kHouse; node <= node::kSleeping; node++)
 		if (const auto demand = own(node).demand ? own(node).demand : own(node).bridgeDemand)
-			if (!state_.inSetup() && *demand) {
-				const Register r[] = {{reg::kDemand, *demand}};
-				enqueue(jobs::send(reportRegisters(node, r)));
-			}
+			if (*demand)
+				sendDemand(node, *demand);
+}
+
+// Gives the fan a demand that it has lost.
+void Client::sendDemand(uint8_t node, uint8_t percent) {
+	if (!writesAllowed_ || !state_.device || !state_.device->isSupported() || state_.inSetup())
+		return;
+	const Register r[] = {{reg::kDemand, percent}};
+	enqueue(jobs::send(reportRegisters(node, r)));
 }
 
 // ---- running jobs ----

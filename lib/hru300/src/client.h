@@ -118,8 +118,6 @@ public:
 
 	// Off until the user has confirmed the unit. The client only reads until then.
 	void allowWrites(bool allowed) { writesAllowed_ = allowed; }
-	// On by default. When off, the client sends the fan no modes or demands by itself, only what a command asks for.
-	void allowZoneRepairs(bool allowed) { repairsZones_ = allowed; }
 	// Stops the client's own messages, for debugging. Commands wait, except inject().
 	void pause(bool paused) { paused_ = paused; }
 	// After a power cut, the fan and the display first have to find each other. Sends nothing until the fan asks the display
@@ -153,6 +151,7 @@ public:
 	void onModeSent(uint8_t node, uint16_t word, uint16_t before, bool confirmed);
 	void onDemandSent(uint8_t node, std::optional<uint8_t> percent);
 	void onHouseTimer(uint8_t minutes);
+	std::optional<uint8_t> ownDemand(uint8_t node) const { return own(node).demand; } // set by the add-on and still valid
 	std::optional<uint8_t> bridgeDemand(uint8_t node) const { return own(node).bridgeDemand; }
 	uint8_t polledNode() const { return bus_.polledNode(); }
 
@@ -170,6 +169,7 @@ private:
 		std::optional<uint8_t> bridgeDemand; // from a remote or a sensor
 		std::optional<uint16_t> wanted;      // a mode word that the bridge hasn't confirmed
 		uint16_t before = 0;                 // what the bridge had then
+		std::optional<uint16_t> fanWord;     // the last mode word that the fan gave the bridge
 		Time modeAt = 0;                     // the add-on's last mode
 		Time repairedAt = 0;
 		uint8_t forwards = 0; // how many more times to send the mode to the fan, which doesn't confirm it
@@ -189,8 +189,9 @@ private:
 	bool transmit(const Frame &frame);
 	void decode(const Frame &frame);
 	void decodeTunnel(const Frame &frame, const Rtu &rtu);
-	void adoptMode(uint8_t node, uint16_t word);
+	void adoptMode(uint8_t node, uint16_t word, bool fromRemote = false);
 	void forwardMode(uint8_t node, uint16_t word);
+	void sendDemand(uint8_t node, uint8_t percent);
 	void onFanRestart();
 	void watchTimers();
 	void restoreAfterRestart();
@@ -207,7 +208,6 @@ private:
 	Time now_ = 0;
 	bool started_ = false;
 	bool writesAllowed_ = false;
-	bool repairsZones_ = true;
 	bool paused_ = false;
 	Time waitUntil_ = 0;
 	Time demandLimit_ = 0;

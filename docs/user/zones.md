@@ -1,0 +1,43 @@
+# Set the mode, the demand, or a timer
+
+You can set these for the living zone, the sleeping zone, and the whole house. First [connect the add-on to MQTT and allow changes](mqtt.md#allow-changes).
+
+## Use Home Assistant
+
+The device **HRU 300** has these controls for each zone and for the house:
+
+- **Living mode** sets the mode. It is "unknown" during a timer, and when a remote has set the house to medium.
+- **Living demand** sets how much air the zone asks for in auto and auto-night.
+- **Living timer 10 min** runs the zone on high for 10 minutes. There are also buttons for 20 and 30 minutes. Home Assistant hides them at first.
+
+The names of the other controls start with **Sleeping** and **House**.
+
+## Use MQTT
+
+Send a JSON object to `hru300/zone/living/set`, `hru300/zone/sleeping/set`, or `hru300/zone/house/set`:
+
+| Message | Effect |
+|---|---|
+| `{"mode": "high"}` | sets the mode |
+| `{"mode": "auto", "demand": 45}` | sets the mode to auto, with a demand of 45 % |
+| `{"demand": null}` | ends the demand of the add-on and goes back to that of the zone's sensor |
+| `{"timer": 20}` | runs the zone on high for 20 minutes |
+
+[MQTT topics](mqtt-topics.md#zone) lists the modes. The outcome of the command arrives on `hru300/result`.
+
+## Modes that affect both zones
+
+- If you set one zone to auto-night, the other one follows. If you then set one zone to another mode, the other one goes to auto.
+- If you set the house to auto, both zones go to auto. This has no effect when the house is already in auto. To end auto-night, set one of the zones to auto.
+- The unit accepts auto-night only if it knows a CO₂ sensor. Otherwise the outcome is `not_confirmed`.
+
+## How long a demand lasts
+
+The last demand counts, whether it came from you or from the zone's sensor. Without a new one, a demand stays until you change it.
+
+If an automation sets the demand, set a limit, so that the unit doesn't keep the last demand when the automation stops:
+
+1. Make the automation send the demand again every few minutes, also when it hasn't changed.
+2. On the add-on's page, enter the number of minutes after which a demand ends, and click **Store**. Choose at least twice the time between two messages.
+
+The unit forgets a demand when it loses power. The add-on sends the demand again within two minutes after the power is back, but only if the demand was at least 30 seconds old. A limit starts again at that moment. The add-on doesn't send a mode again. The unit starts in auto.

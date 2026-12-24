@@ -4,15 +4,7 @@ An override replaces the value of a sensor, or sets the fan speed or a valve. Th
 
 **Warning:** The unit uses the outside air temperature for its frost protection. If you override it with a temperature that is too warm, the heat exchanger can freeze.
 
-## Allow changes
-
-The add-on only reads until you allow it to change the unit.
-
-1. [Connect the add-on to MQTT](mqtt.md).
-2. On the add-on's page, click **Allow changes**.
-3. Confirm that the add-on is in an HRU ECO 300.
-
-The add-on remembers this after a restart. To go back to reading only, click **Stop allowing changes**. Overrides that are on then end after their hold time.
+First [connect the add-on to MQTT and allow changes](mqtt.md#allow-changes).
 
 ## Use Home Assistant
 

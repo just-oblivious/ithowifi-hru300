@@ -204,6 +204,9 @@ static void test_discovery() {
 	const auto zones = findEntities(s);
 	TEST_ASSERT_TRUE(zones.contains("homeassistant/sensor/hru300_0a0b0c/living_co2/config"));
 	TEST_ASSERT_FALSE(zones.contains("homeassistant/sensor/hru300_0a0b0c/sleeping_co2/config"));
+	const auto controls = findEntities(s, true);
+	TEST_ASSERT_EQUAL(zones.size() + 3 * 5, controls.size()); // mode, demand and three timers for each zone
+	TEST_ASSERT_TRUE(controls.contains("homeassistant/select/hru300_0a0b0c/living_mode/config"));
 	hru::Remote remote;
 	s.remotes.push_back(remote); // the bridge hasn't told its identity yet
 	remote.rfId = 0x34560012;
@@ -227,6 +230,33 @@ static void test_override_entities() {
 	TEST_ASSERT_EQUAL(1, findEntities(s).size());
 }
 
+static void test_zone_commands() {
+	using Kind = commands::Field::Kind;
+	using hru::ModeCode;
+	namespace node = hru::node;
+	commands::Zone z;
+	const auto parse = [&](std::vector<commands::Field> fields, uint8_t zone) {
+		z = {};
+		return commands::parse(fields, zone, z).empty();
+	};
+	TEST_ASSERT_TRUE(parse({{"mode", Kind::Text, 0, "auto_night"}}, node::kSleeping));
+	TEST_ASSERT_TRUE(z.mode == ModeCode::AutoNight && !z.changesDemand && !z.timer);
+	TEST_ASSERT_TRUE(parse({{"mode", Kind::Text, 0, "auto"}, {"demand", Kind::Number, 45}}, node::kHouse));
+	TEST_ASSERT_TRUE(z.mode == ModeCode::Auto && z.demand == 45);
+	TEST_ASSERT_TRUE(parse({{"demand", Kind::Null}}, node::kLiving));
+	TEST_ASSERT_TRUE(z.changesDemand && !z.demand);
+	TEST_ASSERT_TRUE(parse({{"timer", Kind::Number, 20}}, node::kHouse));
+	TEST_ASSERT_TRUE(z.timer == 20);
+	for (const std::vector<commands::Field> &bad : std::vector<std::vector<commands::Field>>{
+			{}, {{"mode", Kind::Text, 0, "timer"}}, {{"mode", Kind::Text, 0, "off"}}, {{"mode", Kind::Number, 3}}, {{"mode", Kind::Null}},
+			{{"demand", Kind::Number, 101}}, {{"demand", Kind::Number, -1}}, {{"demand", Kind::Number, NAN}}, {{"demand", Kind::Text, 0, "45"}},
+			{{"timer", Kind::Number, 15}}, {{"timer", Kind::Null}}, {{"timer", Kind::Number, 10}, {"demand", Kind::Number, 10}}, {{"speed", Kind::Number, 1}}})
+		TEST_ASSERT_FALSE(parse(bad, node::kLiving));
+	TEST_ASSERT_FALSE(parse({{"mode", Kind::Text, 0, "medium"}}, node::kHouse));
+	TEST_ASSERT_TRUE(commands::findZone("living") == node::kLiving);
+	TEST_ASSERT_FALSE(commands::findZone("attic").has_value());
+}
+
 static void test_override_commands() {
 	using Kind = commands::Field::Kind;
 	const auto parse = [](std::vector<commands::Field> fields, commands::Overrides &out) {
@@ -244,7 +274,7 @@ static void test_override_commands() {
 	TEST_ASSERT_EQUAL_STRING("", parse({{"intake_temperature", Kind::Null}, {"supply_temperature", Kind::Null}}, o).c_str());
 	TEST_ASSERT_EQUAL(2, o.release.size());
 	for (const std::vector<commands::Field> &bad : std::vector<std::vector<commands::Field>>{
-			{}, {{"hold_time", Kind::Number, 600}}, {{"cec", Kind::Number, 1}}, {{"intake_temperature", Kind::Other}},
+			{}, {{"hold_time", Kind::Number, 600}}, {{"cec", Kind::Number, 1}}, {{"intake_temperature", Kind::Other}}, {{"intake_temperature", Kind::Text, 0, "5"}},
 			{{"intake_temperature", Kind::Number, 5}, {"bypass_open", Kind::Null}},
 			{{"hold_time", Kind::Number, 0}, {"intake_temperature", Kind::Number, 5}},
 			{{"hold_time", Kind::Null}, {"intake_temperature", Kind::Number, 5}},
@@ -265,5 +295,6 @@ int main() {
 	RUN_TEST(test_discovery);
 	RUN_TEST(test_override_entities);
 	RUN_TEST(test_override_commands);
+	RUN_TEST(test_zone_commands);
 	return UNITY_END();
 }

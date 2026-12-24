@@ -11,7 +11,16 @@ In Home Assistant, the unit appears as the device **HRU 300** under **Settings >
 
 Home Assistant hides the values that few people need. To see one, open the device, select the entity, and enable it.
 
-To change something in the unit, see [Override a sensor or a valve](overrides.md).
+## Allow changes
+
+The add-on only reads until you allow it to change the unit.
+
+1. On the add-on's page, click **Allow changes**.
+2. Confirm that the add-on is in an HRU ECO 300.
+
+You can then [set the mode, the demand, or a timer](zones.md) and [override a sensor or a valve](overrides.md). The add-on remembers your choice after a restart.
+
+To go back to reading only, click **Stop allowing changes**. Overrides that are on then end after their hold time. Modes and demands stay as they are.
 
 ## If it doesn't connect
 

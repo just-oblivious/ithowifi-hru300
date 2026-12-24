@@ -274,7 +274,7 @@ static void test_fan_restart() {
 	u.run(10);
 	TEST_ASSERT_FALSE(u.client.state().overrides[18].on);
 	expect(Outcome::Refused, u.outcome(u.client.setOverrides({{18, 100}}))); // the valves are calibrating
-	u.run(20);
+	u.run(35);
 	const Register demand[] = {{reg::kDemand, 45}};
 	TEST_ASSERT_EQUAL(1, u.countSent(reportRegisters(node::kLiving, demand)));
 }
@@ -385,17 +385,47 @@ static void test_refusals() {
 	}
 }
 
-static void test_no_zone_repairs() {
+static void test_mode_of_the_fan_is_not_sent_back() {
 	Unit u;
-	u.client.allowZoneRepairs(false);
 	u.start();
-	expect(Outcome::Done, u.outcome(u.client.setOverrides({{5, 5}})));
-	u.sent.clear();
-	u.run(330);
-	for (const Frame &f : u.sent) {
-		const auto rtu = Rtu::parse(f);
-		TEST_ASSERT_TRUE_MESSAGE(f.type() == 4 || (rtu && rtu->is(Function::Read)), hex(f).c_str());
+	u.run(5);
+	for (const uint16_t word : {0x0002, 0x0502}) {
+		u.registers[{node::kLiving, reg::kMode}] = word;
+		u.later(tunnel(kDisplay, kFan, {node::kLiving, 0x10, 0xA0, 0x2E, 0, 1, 2, static_cast<uint8_t>(word >> 8), static_cast<uint8_t>(word)}));
+		u.sent.clear();
+		u.run(330);
+		TEST_ASSERT_TRUE(u.client.state().zone(node::kLiving).mode() == ModeCode::Medium);
+		const Register mode[] = {{reg::kMode, word}};
+		TEST_ASSERT_EQUAL(0, u.countSent(reportRegisters(node::kLiving, mode)));
 	}
+}
+
+static void test_remote_after_a_mode_of_the_add_on() {
+	Unit u;
+	u.start();
+	expect(Outcome::Done, u.outcome(u.client.setMode(node::kLiving, ModeCode::High)));
+	u.remote(node::kSleeping, reg::kMode, 0x7318);
+	u.run(1);
+	TEST_ASSERT_TRUE(u.client.state().zone(node::kSleeping).mode() == ModeCode::Auto);
+	TEST_ASSERT_TRUE(u.client.state().zone(node::kSleeping).source == Source::Remote);
+}
+
+static void test_first_report_of_a_sensor_keeps_the_demand() {
+	Unit u;
+	u.start();
+	expect(Outcome::Sent, u.outcome(u.client.setDemand(node::kLiving, 45)));
+	const Register mine[] = {{reg::kDemand, 45}}, none[] = {{reg::kDemand, 0}}, twenty[] = {{reg::kDemand, 20}};
+	u.sent.clear();
+	u.later(reportRegisters(node::kLiving, none));
+	u.run(5);
+	TEST_ASSERT_EQUAL(1, u.countSent(reportRegisters(node::kLiving, mine)));
+	TEST_ASSERT_EQUAL(45, u.client.state().zone(node::kLiving).demand.value());
+	u.later(reportRegisters(node::kLiving, twenty)); // now the sensor does want something
+	u.run(1);
+	u.later(reportRegisters(node::kLiving, none));
+	u.run(5);
+	TEST_ASSERT_EQUAL(1, u.countSent(reportRegisters(node::kLiving, mine)));
+	TEST_ASSERT_FALSE(u.client.ownDemand(node::kLiving).has_value());
 }
 
 int main() {
@@ -410,7 +440,9 @@ int main() {
 	RUN_TEST(test_end_of_overrides_is_read_at_once);
 	RUN_TEST(test_override_without_countdown_is_released);
 	RUN_TEST(test_lost_replies);
-	RUN_TEST(test_no_zone_repairs);
+	RUN_TEST(test_mode_of_the_fan_is_not_sent_back);
+	RUN_TEST(test_remote_after_a_mode_of_the_add_on);
+	RUN_TEST(test_first_report_of_a_sensor_keeps_the_demand);
 	RUN_TEST(test_polls_without_a_reply_come_back);
 	RUN_TEST(test_refusals);
 	return UNITY_END();

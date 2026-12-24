@@ -39,7 +39,7 @@ Commands such as `setMode` return an id. `onResult` reports one of these outcome
 | `refused` | The library sent no change to the unit. |
 | `not_confirmed` | The library got no confirmation, or the unit kept its old value. The command may still have had an effect. |
 
-The client only reads until the firmware calls `allowWrites(true)`. It refuses commands for any fan firmware other than v3.11.2. With changes allowed, the client also corrects the modes and demands of the zones by itself. `allowZoneRepairs(false)` switches that off.
+The client only reads until the firmware calls `allowWrites(true)`. It refuses commands for any fan firmware other than v3.11.2. With changes allowed, the client also corrects the modes and demands of the zones by itself.
 
 ## Timing
 
@@ -59,7 +59,9 @@ The add-on shares address `0x80` with the display, so frames for the display arr
 
 If the bridge doesn't confirm the mode, the fan still gets it, the outcome is `not_confirmed`, and the client writes it to the bridge again after each reading of the zone. The client stops when a remote has set another mode.
 
-**Demands.** The bridge refuses to store a demand, so only the fan gets it. The last demand counts, whether it came from the add-on, a remote, or a sensor.
+**Demands.** The bridge refuses to store a demand, so only the fan gets it. The last demand counts, whether it came from the add-on, a remote, or a sensor. There is one exception. After a start, each sensor reports a demand of 0 when the bridge first hears it, and the client then sends the add-on's demand again.
+
+**Restart of the fan.** The fan forgets its demands. The real fan puts the zones in auto about 23 s after its first request, so the client sends the demands of the add-on 35 s after the restart. It never sends the fan a mode word that the fan itself gave the bridge, because the fan can have moved on since.
 
 **Overrides.** The fan counts the messages that switch an override on or off, and stops the hold time when a release brings that count to 0. A wrong count can leave an override on forever. After a start the count is -2. The client therefore releases everything before the first override, reads an override before it repeats a write, and checks at the end that the hold time counts down. If the hold time stands still, the client releases every override.
 

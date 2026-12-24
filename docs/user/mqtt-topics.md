@@ -16,11 +16,14 @@ The add-on retains every message except those on `hru300/result`, so a new subsc
 | `hru300/settings` | the value and the range of each setting |
 | `hru300/result` | the outcome of a command |
 
-The add-on listens to one topic:
+The add-on listens to these topics:
 
 | Topic | Content |
 |---|---|
+| `hru300/zone/house/set`, `hru300/zone/living/set`, `hru300/zone/sleeping/set` | [sets a mode, a demand, or a timer](#zone) |
 | `hru300/overrides/set` | [sets or releases overrides](#overrides) |
+
+Each takes a message of at most 512 bytes. The add-on refuses a retained command, because it can't tell how old it is.
 
 Every message from the add-on except `availability` is a JSON object, and `remotes` is a JSON list. A value that the unit doesn't have is `null`.
 
@@ -35,6 +38,14 @@ Every message from the add-on except `availability` is a JSON object, and `remot
 | `valve_open` | 0 to 100 %. Only a patched version of the fan's firmware reports it. |
 | `source` | `remote` when a remote made the last change, `addon` when the add-on did |
 | `confirmed` | `false` when the unit hasn't confirmed a change by the add-on |
+
+The `set` topic of a zone takes a JSON object with one or more of these keys:
+
+| Key | Values |
+|---|---|
+| `mode` | For a zone: `low`, `medium`, `high`, `auto`, or `auto_night`. For the house: `low`, `high`, or `auto`. |
+| `demand` | 0 to 100 %, or `null` to end the demand of the add-on. The fan uses it in auto and auto-night only. |
+| `timer` | 10, 20, or 30 minutes. It can't go together with another key. |
 
 ## Overrides
 
@@ -52,17 +63,15 @@ Every message from the add-on except `availability` is a JSON object, and `remot
 | `fan_speed` | 300 rpm to the `high_speed_max` setting |
 | `frost_valve_open`, `bypass_open`, `sleeping_valve_open`, `living_valve_open` | 0 to 100 % |
 
-`hru300/overrides/set` takes a JSON object with the same keys, of at most 512 bytes. A number sets an override, and `null` releases it. One message can't do both. `hold_time` is optional, 60 to 3600 seconds, and 600 by default. The plain text `release` releases all overrides.
-
-The add-on refuses a retained command, because it can't tell how old it is.
+`hru300/overrides/set` takes a JSON object with the same keys. A number sets an override, and `null` releases it. One message can't do both. `hold_time` is optional, 60 to 3600 seconds, and 600 by default. The plain text `release` releases all overrides.
 
 ## Result
 
 | Key | Values |
 |---|---|
-| `command` | `overrides` |
+| `command` | `overrides`, `zone/house`, `zone/living`, or `zone/sleeping` |
 | `payload` | the message that the add-on received, or empty if it was too long |
-| `outcome` | `done` when the fan confirmed it, `refused` when the add-on didn't send it, or `not_confirmed` |
+| `outcome` | `done` when the unit confirmed it, `sent` for a demand, which the unit can't confirm, `refused` when the add-on didn't send it, or `not_confirmed` |
 | `reason` | a text for people, or `null` |
 
 ## Fault
