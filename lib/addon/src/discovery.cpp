@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "discovery.h"
 
+#include <cmath>
 #include <json.h>
 
 namespace discovery {
@@ -109,10 +110,14 @@ struct Writer {
 			",\"manufacturer\":\"Itho Daalderop\",\"via_device\":" + quoted("hru300_" + addOn.id) + "}";
 	}
 
+	std::string topic(const char *component, const std::string &key) const {
+		return addOn.prefix + "/" + component + "/hru300_" + addOn.id + "/" + key + "/config";
+	}
+
 	void send(const char *component, const std::string &key, const std::string &fields, const std::string &deviceJson) const {
 		std::string out = "{\"~\":" + quoted(addOn.base) + ",\"unique_id\":" + quoted(entity(key)) + ",\"availability_topic\":\"~/availability\"," + fields;
 		out += ",\"device\":" + deviceJson + ",\"origin\":{\"name\":\"ithowifi-hru300\",\"sw\":" + quoted(addOn.version) + "}}";
-		publish(addOn.prefix + "/" + component + "/hru300_" + addOn.id + "/" + key + "/config", out);
+		publish(topic(component, key), out);
 	}
 
 	void sensor(const Sensor &s, const std::string &topic, const std::string &key, const std::string &name, const std::string &deviceJson,
@@ -138,6 +143,14 @@ struct Writer {
 		if (deviceClass)
 			out += ",\"device_class\":" + quoted(deviceClass);
 		send("binary_sensor", key, out + category(flags), device());
+	}
+
+	// An entity that changes the unit.
+	void control(const char *component, const std::string &key, const std::string &name, const std::string &fields, bool hidden) const {
+		if (!addOn.control)
+			return publish(topic(component, key), "");
+		send(component, key, "\"name\":" + quoted(name) + ",\"command_topic\":\"~/overrides/set\",\"entity_category\":\"config\"" +
+			(hidden ? ",\"enabled_by_default\":false," : ",") + fields, device());
 	}
 
 	static std::string category(uint8_t flags) {
@@ -194,6 +207,31 @@ void remotes(const hru::State &state, const Writer &w) {
 	}
 }
 
+void overrides(const hru::State &state, const Writer &w) {
+	using hru::OverrideKind;
+	for (const hru::OverrideInfo &o : hru::overrideList()) {
+		std::string range;
+		switch (o.kind) {
+		case OverrideKind::Temperature: range = "\"min\":" + std::to_string(std::lround(hru::kMinTemperature)) + ",\"max\":" + std::to_string(std::lround(hru::kMaxTemperature)) + ",\"step\":0.1,\"device_class\":\"temperature\""; break;
+		case OverrideKind::Speed:
+			if (!state.settings[hru::kSpeedLimitSetting].known)
+				continue;
+			range = "\"min\":" + std::to_string(std::lround(hru::kMinSpeed)) + ",\"max\":" + std::to_string(std::lround(state.settings[hru::kSpeedLimitSetting].value)) + ",\"step\":1";
+			break;
+		case OverrideKind::FrostValve:
+		case OverrideKind::Valve: range = "\"min\":0,\"max\":100,\"step\":1"; break;
+		}
+		const std::string key = o.key;
+		std::string name = o.name;
+		if (name[1] >= 'a')
+			name[0] = static_cast<char>(name[0] - 'A' + 'a');
+		w.control("number", "override_" + key, "Override " + name,
+			"\"state_topic\":\"~/overrides\",\"value_template\":" + quoted("{% set v = (value_json.get('" + key + "') or {}).get('value') %}{{ v if v is none else v | round(1) }}") +
+			",\"command_template\":" + quoted("{\"" + key + "\": {{ value }}}") + ",\"mode\":\"box\",\"unit_of_measurement\":" + quoted(o.unit) + "," + range, true);
+	}
+	w.control("button", "release_overrides", "Release overrides", "\"payload_press\":\"release\"", false);
+}
+
 } // namespace
 
 void forEach(const hru::State &state, const AddOn &addOn, const std::function<void(const std::string &, const std::string &)> &publish) {
@@ -214,8 +252,10 @@ void forEach(const hru::State &state, const AddOn &addOn, const std::function<vo
 	}
 	if (state.duoZone)
 		zones(state, w);
-	if (state.holdTime)
+	if (state.holdTime) {
 		w.sensor({"hold_time", "Override time left", "s", kDuration, kDiagnostic}, "overrides", "hold_time", "Override time left", w.device());
+		overrides(state, w);
+	}
 	remotes(state, w);
 }
 

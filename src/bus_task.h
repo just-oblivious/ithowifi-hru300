@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Connects the protocol library to the I2C bus.
 //
-// This version only reads. Nothing that changes the unit can leave the add-on.
+// The only changes that can leave the add-on are overrides, and only after the user has allowed them.
 #pragma once
 
 #include <cstdint>
@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include <client.h>
 #include <message_buffer.h>
 #include <state.h>
 
@@ -26,6 +27,17 @@ void begin();
 // Pauses the add-on's own queries, or goes on with them. The add-on always starts with queries.
 void setReading(bool reading);
 bool isReading();
+
+// Whether the add-on may change the unit. Off until the user has confirmed on the page that it is the right one. The
+// choice survives a restart. False when the unit isn't one that this firmware knows.
+bool allowControl(bool allowed);
+bool isControlAllowed();
+
+// Commands. Each returns the id of its result, or 0 when the bus is not in use, and then no result comes.
+uint32_t setOverrides(std::vector<hru::OverrideValue> values, uint32_t holdSeconds);
+uint32_t releaseOverride(uint8_t item);
+uint32_t releaseOverrides();
+std::vector<hru::Result> takeResults();
 
 // What has changed since the last call, one bit for each hru::Part.
 uint32_t takeChanges();

@@ -2,7 +2,7 @@
 
 `hru300` is the base topic. You can change it on the add-on's page.
 
-The add-on retains every message, so a new subscriber gets the latest values at once. It publishes a topic when a value in it changes, with at least one second between two messages.
+The add-on retains every message except those on `hru300/result`, so a new subscriber gets the latest values at once. It publishes a topic when a value in it changes, with at least one second between two messages.
 
 | Topic | Content |
 |---|---|
@@ -14,8 +14,15 @@ The add-on retains every message, so a new subscriber gets the latest values at 
 | `hru300/overrides` | the time left, and the value of each override, or `null` when it is off |
 | `hru300/remotes` | a list of the remotes and sensors that the unit knows, updated every 5 minutes |
 | `hru300/settings` | the value and the range of each setting |
+| `hru300/result` | the outcome of a command |
 
-Every message except `availability` is a JSON object, and `remotes` is a JSON list. A value that the unit doesn't have is `null`.
+The add-on listens to one topic:
+
+| Topic | Content |
+|---|---|
+| `hru300/overrides/set` | [sets or releases overrides](#overrides) |
+
+Every message from the add-on except `availability` is a JSON object, and `remotes` is a JSON list. A value that the unit doesn't have is `null`.
 
 ## Zone
 
@@ -28,6 +35,35 @@ Every message except `availability` is a JSON object, and `remotes` is a JSON li
 | `valve_open` | 0 to 100 %. Only a patched version of the fan's firmware reports it. |
 | `source` | `remote` when a remote made the last change, `addon` when the add-on did |
 | `confirmed` | `false` when the unit hasn't confirmed a change by the add-on |
+
+## Overrides
+
+`hru300/overrides` has these keys. Each override is `null` when it is off, and an object with its `value` when it is on. `hold_time` is the number of seconds left.
+
+| Key | Range |
+|---|---|
+| `extract_temperature` | -20 to 70 °C |
+| `outside_temperature` | -20 to 70 °C. This is the separate outside sensor. |
+| `supply_temperature` | -20 to 70 °C |
+| `intake_temperature` | -20 to 70 °C. This is the outside air that enters the unit. |
+| `supply_probe_heated` | -20 to 70 °C |
+| `exhaust_temperature` | -20 to 70 °C |
+| `extract_probe_heated` | -20 to 70 °C |
+| `fan_speed` | 300 rpm to the `high_speed_max` setting |
+| `frost_valve_open`, `bypass_open`, `sleeping_valve_open`, `living_valve_open` | 0 to 100 % |
+
+`hru300/overrides/set` takes a JSON object with the same keys, of at most 512 bytes. A number sets an override, and `null` releases it. One message can't do both. `hold_time` is optional, 60 to 3600 seconds, and 600 by default. The plain text `release` releases all overrides.
+
+The add-on refuses a retained command, because it can't tell how old it is.
+
+## Result
+
+| Key | Values |
+|---|---|
+| `command` | `overrides` |
+| `payload` | the message that the add-on received, or empty if it was too long |
+| `outcome` | `done` when the fan confirmed it, `refused` when the add-on didn't send it, or `not_confirmed` |
+| `reason` | a text for people, or `null` |
 
 ## Fault
 

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <commands.h>
 #include <discovery.h>
 #include <i2c_decoder.h>
 #include <json.h>
 #include <message_buffer.h>
 #include <mqtt_settings.h>
 #include <origin.h>
+#include <cmath>
 #include <set>
 #include <unity.h>
 #include <utility>
@@ -174,12 +176,15 @@ static void test_mqtt_settings() {
 		TEST_ASSERT_FALSE_MESSAGE(isFine([&](MqttSettings &s) { s.base = topic; }), topic);
 }
 
-static std::set<std::string> findEntities(const hru::State &state) {
-	std::set<std::string> topics;
-	discovery::forEach(state, {"0a0b0c", "hru300", "homeassistant", "1", ""}, [&](const std::string &topic, const std::string &payload) {
-		TEST_ASSERT_TRUE_MESSAGE(topics.insert(topic).second, topic.c_str()); // every entity once
+static std::set<std::string> findEntities(const hru::State &state, bool control = false) {
+	std::set<std::string> topics, removed;
+	discovery::forEach(state, {"0a0b0c", "hru300", "homeassistant", "1", "", control}, [&](const std::string &topic, const std::string &payload) {
+		TEST_ASSERT_TRUE_MESSAGE((payload.empty() ? removed : topics).insert(topic).second, topic.c_str()); // every entity once
+		if (payload.empty())
+			return;
 		TEST_ASSERT_TRUE(payload.starts_with("{\"~\":\"hru300\"") && payload.ends_with("}"));
 	});
+	TEST_ASSERT_TRUE(!control || removed.empty());
 	return topics;
 }
 
@@ -208,6 +213,45 @@ static void test_discovery() {
 	TEST_ASSERT_TRUE(findEntities(s).contains("homeassistant/sensor/hru300_0a0b0c/remote_34560012_signal/config"));
 }
 
+static void test_override_entities() {
+	hru::State s;
+	s.device = {7, 1, 11, 10};
+	s.holdTime = 0;
+	const std::string speed = "homeassistant/number/hru300_0a0b0c/override_fan_speed/config";
+	TEST_ASSERT_EQUAL(1, findEntities(s).size()); // the time left
+	TEST_ASSERT_FALSE(findEntities(s, true).contains(speed)); // its range is a setting
+	s.settings[53].known = true;
+	s.settings[53].value = 2250;
+	TEST_ASSERT_EQUAL(1 + hru::overrideList().size() + 1, findEntities(s, true).size());
+	TEST_ASSERT_TRUE(findEntities(s, true).contains(speed));
+	TEST_ASSERT_EQUAL(1, findEntities(s).size());
+}
+
+static void test_override_commands() {
+	using Kind = commands::Field::Kind;
+	const auto parse = [](std::vector<commands::Field> fields, commands::Overrides &out) {
+		out = {};
+		return commands::parse(fields, out);
+	};
+	commands::Overrides o;
+	TEST_ASSERT_EQUAL_STRING("", parse({{"intake_temperature", Kind::Number, 5.5}, {"bypass_open", Kind::Number, 100}}, o).c_str());
+	TEST_ASSERT_EQUAL(2, o.set.size());
+	TEST_ASSERT_EQUAL(5, o.set[0].item);
+	TEST_ASSERT_EQUAL_DOUBLE(5.5, o.set[0].value);
+	TEST_ASSERT_EQUAL(600, o.hold);
+	TEST_ASSERT_EQUAL_STRING("", parse({{"hold_time", Kind::Number, 90}, {"intake_temperature", Kind::Number, 5}}, o).c_str());
+	TEST_ASSERT_EQUAL(90, o.hold);
+	TEST_ASSERT_EQUAL_STRING("", parse({{"intake_temperature", Kind::Null}, {"supply_temperature", Kind::Null}}, o).c_str());
+	TEST_ASSERT_EQUAL(2, o.release.size());
+	for (const std::vector<commands::Field> &bad : std::vector<std::vector<commands::Field>>{
+			{}, {{"hold_time", Kind::Number, 600}}, {{"cec", Kind::Number, 1}}, {{"intake_temperature", Kind::Other}},
+			{{"intake_temperature", Kind::Number, 5}, {"bypass_open", Kind::Null}},
+			{{"hold_time", Kind::Number, 0}, {"intake_temperature", Kind::Number, 5}},
+			{{"hold_time", Kind::Null}, {"intake_temperature", Kind::Number, 5}},
+			{{"hold_time", Kind::Number, NAN}, {"intake_temperature", Kind::Number, 5}}})
+		TEST_ASSERT_TRUE(!parse(bad, o).empty());
+}
+
 int main() {
 	UNITY_BEGIN();
 	RUN_TEST(test_a_message);
@@ -219,5 +263,7 @@ int main() {
 	RUN_TEST(test_json);
 	RUN_TEST(test_mqtt_settings);
 	RUN_TEST(test_discovery);
+	RUN_TEST(test_override_entities);
+	RUN_TEST(test_override_commands);
 	return UNITY_END();
 }

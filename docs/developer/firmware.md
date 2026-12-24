@@ -1,6 +1,6 @@
 # How the firmware works
 
-This version only reads. It shows the state of the unit, the log, and every message on the I2C bus, and it publishes the state to an MQTT broker.
+This version shows the state of the unit, the log, and every message on the I2C bus, and it publishes the state to an MQTT broker. Overrides are the only thing that it can change in the unit.
 
 ## The order of the start
 
@@ -52,6 +52,10 @@ xtensa-esp32-elf-addr2line -pfiaC -e firmware.elf <addresses>
 
 When the user changes the broker, the base topic, or the discovery prefix, the add-on first removes its old messages from the broker.
 
+The MQTT client's own task has little stack, so it only puts a command in a queue. `publish` parses the command, gives it to the library, and reports the result when the library is done. `lib/addon/src/commands.cpp` checks the keys, and the library checks the values.
+
+cJSON calls itself for each level of nesting, and its default limit of 1000 levels takes more stack than any task has. `CMakeLists.txt` therefore sets `CJSON_NESTING_LIMIT` to 8.
+
 ## ithowifi's data stays intact
 
 The partition table is the same as ithowifi's. The firmware reads the WiFi settings from `wifi.json` in ithowifi's file system, which it opens read-only. Its own values are in the NVS namespace `hru300`.
@@ -70,7 +74,9 @@ The board has two extra pins for that. `sniffer` gets an interrupt at a start co
 
 `sender` drives the I2C peripheral itself. The driver of ESP-IDF 5.5 sends clock pulses when it finds the bus busy, and those would damage a message between the fan and the display. `sender` never sends while the bus is busy. After a collision it resets only its own peripheral.
 
-`bus_task` gives every message to the [protocol library](protocol-library.md). Two locks keep this version from changing the unit. The library refuses changes until `allowWrites(true)`, which nothing calls, and `Bus::send()` lets only queries pass.
+`bus_task` gives every message to the [protocol library](protocol-library.md). Two locks keep the add-on from changing the unit. The library refuses commands until `allowWrites(true)`, which `bus::allowControl()` calls when the user has allowed changes on the page. `Bus::send()` lets only queries and reads pass, and overrides if the user has allowed changes.
+
+The library can also send the modes of the zones to the fan again by itself. This version switches that off with `allowZoneRepairs(false)`.
 
 The add-on only listens until you click **Start reading**. It remembers that choice after a restart.
 

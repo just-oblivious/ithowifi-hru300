@@ -10,6 +10,9 @@ inline constexpr uint8_t kHoldItem = 0;
 inline constexpr uint32_t kMinHold = 60; // seconds
 inline constexpr uint32_t kMaxHold = 3600;
 inline constexpr uint32_t kDefaultHold = 600;
+inline constexpr double kMinTemperature = -20, kMaxTemperature = 70;
+inline constexpr double kMinSpeed = 300;
+inline constexpr uint8_t kSpeedLimitSetting = 53; // the highest fan speed
 
 enum class OverrideKind : uint8_t { Temperature, Speed, FrostValve, Valve };
 

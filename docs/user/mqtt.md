@@ -11,6 +11,8 @@ In Home Assistant, the unit appears as the device **HRU 300** under **Settings >
 
 Home Assistant hides the values that few people need. To see one, open the device, select the entity, and enable it.
 
+To change something in the unit, see [Override a sensor or a valve](overrides.md).
+
 ## If it doesn't connect
 
 The status on the page tells what is wrong.

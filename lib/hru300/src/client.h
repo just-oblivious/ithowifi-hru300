@@ -118,6 +118,8 @@ public:
 
 	// Off until the user has confirmed the unit. The client only reads until then.
 	void allowWrites(bool allowed) { writesAllowed_ = allowed; }
+	// On by default. When off, the client sends the fan no modes or demands by itself, only what a command asks for.
+	void allowZoneRepairs(bool allowed) { repairsZones_ = allowed; }
 	// Stops the client's own messages, for debugging. Commands wait, except inject().
 	void pause(bool paused) { paused_ = paused; }
 	// After a power cut, the fan and the display first have to find each other. Sends nothing until the fan asks the display
@@ -205,6 +207,7 @@ private:
 	Time now_ = 0;
 	bool started_ = false;
 	bool writesAllowed_ = false;
+	bool repairsZones_ = true;
 	bool paused_ = false;
 	Time waitUntil_ = 0;
 	Time demandLimit_ = 0;

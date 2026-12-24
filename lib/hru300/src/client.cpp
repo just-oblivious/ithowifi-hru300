@@ -250,8 +250,13 @@ void Client::decode(const Frame &frame) {
 	case cls::kOverride:
 		if (d.size() == 19 && d[0] < state_.overrides.size()) {
 			state_.overrides[d[0]] = {true, d[18] != 0, u32(d, 1)};
-			if (d[0] == kHoldItem)
+			if (d[0] == kHoldItem) {
 				state_.holdTime = u32(d, 1);
+				if (d[18] && *state_.holdTime) { // read it again as soon as the overrides have ended
+					Time &due = due_[static_cast<size_t>(Poll::Hold)];
+					due = std::min(due, now_ + (*state_.holdTime + 1) * kSecond);
+				}
+			}
 			changed(Part::Overrides);
 		}
 		break;
@@ -408,7 +413,7 @@ void Client::onZoneRead(uint8_t node, Bytes registers) {
 void Client::forwardMode(uint8_t node, uint16_t word) {
 	const uint8_t code = static_cast<uint8_t>(word);
 	const bool startsHouseTimer = node == node::kHouse && code == static_cast<uint8_t>(ModeCode::Timer);
-	if (!writesAllowed_ || !state_.device || !state_.device->isSupported() || state_.inSetup() || !isSafeMode(code) || startsHouseTimer)
+	if (!writesAllowed_ || !repairsZones_ || !state_.device || !state_.device->isSupported() || state_.inSetup() || !isSafeMode(code) || startsHouseTimer)
 		return;
 	enqueue(jobs::forwardMode(node, word));
 }
@@ -491,7 +496,7 @@ void Client::onFanRestart() {
 // The fan forgets modes and demands when it restarts. The next zone reads bring back the modes of both zones.
 void Client::restoreAfterRestart() {
 	restoreAt_ = 0;
-	if (!writesAllowed_)
+	if (!writesAllowed_ || !repairsZones_)
 		return;
 	const Zone &house = state_.zone(node::kHouse);
 	if (house.modeWord && (house.mode() == ModeCode::Low || house.mode() == ModeCode::High))

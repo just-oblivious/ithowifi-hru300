@@ -175,9 +175,15 @@ esp_err_t postBus(httpd_req_t *request) {
 	const auto json = readJson(request);
 	if (!json)
 		return ESP_OK;
+	if (const cJSON *control = cJSON_GetObjectItem(json.get(), "control"); cJSON_IsBool(control)) {
+		const bool allowed = cJSON_IsTrue(control);
+		if (!bus::allowControl(allowed))
+			return reply(request, "409 Conflict", "The add-on hasn't found an HRU ECO 300 with a firmware that it knows.");
+		return reply(request, "200 OK", allowed ? "The add-on can now change the unit." : "The add-on only reads now. Overrides that are on end after their hold time.");
+	}
 	const cJSON *reading = cJSON_GetObjectItem(json.get(), "reading");
 	if (!cJSON_IsBool(reading))
-		return reply(request, "400 Bad Request", "\"reading\" has to be true or false.");
+		return reply(request, "400 Bad Request", "\"reading\" or \"control\" has to be true or false.");
 	bus::setReading(cJSON_IsTrue(reading));
 	return reply(request, "200 OK", "");
 }

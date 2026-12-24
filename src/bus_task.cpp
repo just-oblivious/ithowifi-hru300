@@ -5,6 +5,7 @@
 #include <cinttypes>
 #include <deque>
 #include <new>
+#include <utility>
 
 #include <client.h>
 #include <esp_log.h>
@@ -17,6 +18,7 @@
 #include "hardware.h"
 #include "sender.h"
 #include "sniffer.h"
+#include "storage.h"
 
 namespace bus {
 
@@ -29,10 +31,12 @@ constexpr int64_t kSilence = 60 * 1000000;
 constexpr hru::Time kFanStart = 15 * hru::kSecond; // the fan calls the display after 6 s
 constexpr UBaseType_t kPriority = 15; // above the web server, below the WiFi task
 
+std::atomic<bool> control{false};
+
 // The library refuses changes until allowWrites(). This is a second lock that doesn't depend on it.
-bool isReadOnly(const hru::Frame &frame) {
+bool mayLeave(const hru::Frame &frame) {
 	if (frame.dest() == hru::kFan)
-		return frame.type() == static_cast<uint8_t>(hru::Type::Query);
+		return frame.type() == static_cast<uint8_t>(hru::Type::Query) || (control && frame.is(hru::cls::kOverride, hru::Type::Change));
 	const auto rtu = hru::Rtu::parse(frame);
 	return rtu && rtu->is(hru::Function::Read);
 }
@@ -42,7 +46,7 @@ std::atomic<uint32_t> changes{0};
 class Bus : public hru::Host {
 public:
 	bool send(const hru::Frame &frame) override {
-		if (!isReadOnly(frame)) {
+		if (!mayLeave(frame)) {
 			ESP_LOGE(kTag, "refused to send a change");
 			return false;
 		}
@@ -51,7 +55,8 @@ public:
 			ESP_LOGD(kTag, "class %04X: %s", static_cast<unsigned>(frame.messageClass()), sender::text(result));
 		return result == sender::Result::Sent;
 	}
-	void onResult(const hru::Result &) override {}
+	void onResult(const hru::Result &result) override { results.push_back(result); }
+	std::vector<hru::Result> results; // under the mutex, like the client
 	void onChange(hru::Part part) override { changes |= 1u << static_cast<unsigned>(part); }
 };
 
@@ -122,6 +127,9 @@ void run(void *) {
 void begin() {
 	mutex = xSemaphoreCreateMutex();
 	client = new hru::Client(host);
+	client->allowZoneRepairs(false);
+	control = storage::number("control").value_or(0) == 1;
+	client->allowWrites(control);
 	if (const auto reason = esp_reset_reason(); reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT)
 		client->waitForFan(kFanStart);
 	if (auto *memory = new (std::nothrow) uint8_t[kFirstMessages])
@@ -139,6 +147,54 @@ void setReading(bool on) {
 }
 
 bool isReading() { return reading; }
+
+bool allowControl(bool allowed) {
+	if (!client)
+		return false;
+	{
+		const Lock lock;
+		if (allowed && !(client->state().device && client->state().device->isSupported()))
+			return false;
+		control = allowed;
+		client->allowWrites(allowed);
+	}
+	storage::setNumber("control", allowed);
+	ESP_LOGW(kTag, "changes to the unit are %s", allowed ? "allowed" : "off");
+	return true;
+}
+
+bool isControlAllowed() { return control; }
+
+namespace {
+
+// Without queries, the client would keep a command until reading goes on, and then the user no longer expects it.
+template <typename Action> uint32_t command(Action action) {
+	if (!client || !ready || !reading)
+		return 0;
+	const Lock lock;
+	return action();
+}
+
+} // namespace
+
+uint32_t setOverrides(std::vector<hru::OverrideValue> values, uint32_t holdSeconds) {
+	return command([&] { return client->setOverrides(std::move(values), holdSeconds); });
+}
+
+uint32_t releaseOverride(uint8_t item) {
+	return command([&] { return client->releaseOverride(item); });
+}
+
+uint32_t releaseOverrides() {
+	return command([] { return client->releaseOverrides(); });
+}
+
+std::vector<hru::Result> takeResults() {
+	if (!client)
+		return {};
+	const Lock lock;
+	return std::exchange(host.results, {});
+}
 
 uint32_t takeChanges() { return changes.exchange(0); }
 
@@ -161,12 +217,12 @@ std::unique_ptr<hru::State> state() {
 std::string diagnostics() {
 	const sniffer::Counters in = ready ? sniffer::counters() : sniffer::Counters{};
 	const sender::Counters out = sender::counters();
-	char text[400];
+	char text[480];
 	snprintf(text, sizeof text,
-		"{\"board\":\"0x%02X\",\"ready\":%s,\"reading\":%s,\"valid\":%" PRIu32 ",\"damaged\":%" PRIu32 ",\"timeouts\":%" PRIu32
+		"{\"board\":\"0x%02X\",\"ready\":%s,\"reading\":%s,\"control\":%s,\"valid\":%" PRIu32 ",\"damaged\":%" PRIu32 ",\"timeouts\":%" PRIu32
 		",\"overruns\":%" PRIu32 ",\"longest_us\":%" PRIu32 ",\"sent\":%" PRIu32 ",\"busy\":%" PRIu32 ",\"collisions\":%" PRIu32
 		",\"no_answer\":%" PRIu32 ",\"send_timeouts\":%" PRIu32 "}",
-		boardId.load(), ready ? "true" : "false", reading ? "true" : "false", valid, damaged, in.timeouts, in.overruns, in.longest,
+		boardId.load(), ready ? "true" : "false", reading ? "true" : "false", control ? "true" : "false", valid, damaged, in.timeouts, in.overruns, in.longest,
 		out.sent, out.busy, out.collisions, out.noAnswer, out.timeouts);
 	return text;
 }

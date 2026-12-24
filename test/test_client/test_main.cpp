@@ -315,6 +315,19 @@ static void test_override_count_stays_right() {
 	TEST_ASSERT_EQUAL(0, u.count);
 }
 
+static void test_end_of_overrides_is_read_at_once() {
+	Unit u;
+	u.start();
+	expect(Outcome::Done, u.outcome(u.client.setOverrides({{5, 5}}, 65)));
+	u.run(20);
+	u.reply(cls::kOverride, {0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}); // 3 s left
+	u.overrides[5].second = false;
+	u.run(3);
+	TEST_ASSERT_TRUE(u.client.state().overrides[5].on);
+	u.run(3);
+	TEST_ASSERT_FALSE(u.client.state().overrides[5].on);
+}
+
 static void test_override_without_countdown_is_released() {
 	Unit u;
 	u.start();
@@ -372,6 +385,19 @@ static void test_refusals() {
 	}
 }
 
+static void test_no_zone_repairs() {
+	Unit u;
+	u.client.allowZoneRepairs(false);
+	u.start();
+	expect(Outcome::Done, u.outcome(u.client.setOverrides({{5, 5}})));
+	u.sent.clear();
+	u.run(330);
+	for (const Frame &f : u.sent) {
+		const auto rtu = Rtu::parse(f);
+		TEST_ASSERT_TRUE_MESSAGE(f.type() == 4 || (rtu && rtu->is(Function::Read)), hex(f).c_str());
+	}
+}
+
 int main() {
 	UNITY_BEGIN();
 	RUN_TEST(test_mode_goes_to_bridge_and_fan);
@@ -381,8 +407,10 @@ int main() {
 	RUN_TEST(test_fan_restart);
 	RUN_TEST(test_waits_for_the_fan_after_a_power_cut);
 	RUN_TEST(test_override_count_stays_right);
+	RUN_TEST(test_end_of_overrides_is_read_at_once);
 	RUN_TEST(test_override_without_countdown_is_released);
 	RUN_TEST(test_lost_replies);
+	RUN_TEST(test_no_zone_repairs);
 	RUN_TEST(test_polls_without_a_reply_come_back);
 	RUN_TEST(test_refusals);
 	return UNITY_END();

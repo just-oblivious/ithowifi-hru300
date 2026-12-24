@@ -21,7 +21,7 @@ pio test -e native -f test_client
 | `test/test_messages` | Building and decoding messages. The frames come from a real unit or from simulation. |
 | `test/test_guard` | The check on every outgoing frame. |
 | `test/test_client` | Commands, retries, and restarts, against a small scripted unit. |
-| `test/test_addon` | The I2C decoder, the check on the `Origin` header, the JSON output, the MQTT settings, and the entities for Home Assistant. |
+| `test/test_addon` | The I2C decoder, the check on the `Origin` header, the JSON output, the MQTT settings and commands, and the entities for Home Assistant. |
 
 ## Build the firmware
 

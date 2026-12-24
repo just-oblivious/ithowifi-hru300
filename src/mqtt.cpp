@@ -3,11 +3,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cJSON.h>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <vector>
 
 #include <client.h>
+#include <commands.h>
 #include <discovery.h>
 #include <esp_app_desc.h>
 #include <esp_log.h>
@@ -44,6 +47,26 @@ public:
 	~Lock() { xSemaphoreGive(mutex); }
 };
 
+constexpr const char *kOverrides = "overrides";
+constexpr int kMaxCommandSize = 512;
+constexpr size_t kMaxInbox = 8;
+
+// A message on one of our topics, and a problem that already keeps it from being carried out.
+struct Message {
+	std::string topic, payload;
+	const char *problem = nullptr;
+};
+std::deque<Message> inbox; // under the mutex
+
+// A command that waits for its results. One message can need several commands.
+struct Pending {
+	const char *command;
+	std::string payload;
+	std::vector<uint32_t> ids;
+	hru::Result result;
+};
+std::vector<Pending> pending; // used by the task only
+
 constexpr uint32_t bit(hru::Part part) { return 1u << static_cast<unsigned>(part); }
 
 struct Topic {
@@ -61,6 +84,7 @@ template <uint8_t Node> std::string zone(const hru::State &s) {
 }
 
 using hru::Part;
+using hru::json::quoted;
 
 Topic topics[] = {
 	{"device", bit(Part::Device) | bit(Part::Status), kSecond, [](const hru::State &s) { return s.device ? hru::json::device(s) : ""; }},
@@ -93,6 +117,30 @@ const char *describe(const esp_mqtt_error_codes_t &error) {
 	}
 }
 
+// Runs in the client's task, which has little stack and has to go on. publish() does the rest.
+void onMessage(const esp_mqtt_event_t &event) {
+	// Skips the rest of a message that is too long, and empty messages, which only remove a retained one.
+	if (event.current_data_offset || !event.total_data_len)
+		return;
+	Message m;
+	m.topic.assign(event.topic, static_cast<size_t>(event.topic_len));
+	if (event.total_data_len > kMaxCommandSize || event.data_len != event.total_data_len)
+		m.problem = "the message is too long";
+	else
+		m.payload.assign(event.data, static_cast<size_t>(event.data_len));
+	if (event.retain)
+		m.problem = "the message is retained, so it may be old";
+	{
+		const Lock lock;
+		if (inbox.size() >= kMaxInbox) {
+			ESP_LOGE(kTag, "too many commands at once, dropped one");
+			return;
+		}
+		inbox.push_back(std::move(m));
+	}
+	xTaskNotifyGive(task);
+}
+
 void onEvent(void *, esp_event_base_t, int32_t id, void *data) {
 	const auto *event = static_cast<const esp_mqtt_event_t *>(data);
 	switch (id) {
@@ -105,14 +153,15 @@ void onEvent(void *, esp_event_base_t, int32_t id, void *data) {
 		if (connected.exchange(false))
 			setText("lost the connection to the broker");
 		break;
+	case MQTT_EVENT_DATA: onMessage(*event); break;
 	case MQTT_EVENT_ERROR: setText(describe(*event->error_handle)); break;
 	default: break;
 	}
 }
 
 // Retained, so that Home Assistant has every value right after its own restart.
-bool publish(const std::string &topic, const std::string &payload) {
-	return esp_mqtt_client_publish(client, topic.c_str(), payload.data(), static_cast<int>(payload.size()), 0, true) >= 0;
+bool publish(const std::string &topic, const std::string &payload, bool retain = true) {
+	return esp_mqtt_client_publish(client, topic.c_str(), payload.data(), static_cast<int>(payload.size()), 0, retain) >= 0;
 }
 
 std::string addOnId() {
@@ -172,6 +221,75 @@ void stop(const MqttSettings &old, const MqttSettings &next) {
 	connected = newSession = false;
 }
 
+void report(const std::string &base, const char *command, const std::string &payload, const char *outcome, const std::string &reason) {
+	// Something may send the same command every minute, so only a problem is worth a line in the log.
+	if (!reason.empty())
+		ESP_LOGW(kTag, "%s %s: %s, %s", command, payload.c_str(), outcome, reason.c_str());
+	publish(base + "/result", std::string("{\"command\":\"") + command + "\",\"payload\":" + quoted(payload) + ",\"outcome\":\"" + outcome +
+		"\",\"reason\":" + (reason.empty() ? "null" : quoted(reason)) + "}", false);
+}
+
+// Starts the commands of a message. Empty when that worked, else why not.
+std::string startOverrides(const std::string &payload, std::vector<uint32_t> &ids) {
+	if (payload == "release") {
+		ids.push_back(bus::releaseOverrides());
+	} else {
+		const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> json(cJSON_ParseWithLength(payload.data(), payload.size()), cJSON_Delete);
+		if (!cJSON_IsObject(json.get()))
+			return "the message isn't a JSON object";
+		std::vector<commands::Field> fields;
+		const cJSON *item;
+		cJSON_ArrayForEach(item, json.get()) {
+			using Kind = commands::Field::Kind;
+			fields.push_back({item->string, cJSON_IsNumber(item) ? Kind::Number : cJSON_IsNull(item) ? Kind::Null : Kind::Other, item->valuedouble});
+		}
+		commands::Overrides wanted;
+		if (std::string problem = commands::parse(fields, wanted); !problem.empty())
+			return problem;
+		if (!wanted.set.empty())
+			ids.push_back(bus::setOverrides(std::move(wanted.set), wanted.hold));
+		for (const uint8_t i : wanted.release)
+			ids.push_back(bus::releaseOverride(i));
+	}
+	if (std::ranges::find(ids, 0u) != ids.end())
+		return "the add-on isn't reading the unit";
+	return "";
+}
+
+void takeCommands(const std::string &base) {
+	while (true) {
+		Message m;
+		{
+			const Lock lock;
+			if (inbox.empty())
+				return;
+			m = std::move(inbox.front());
+			inbox.pop_front();
+		}
+		if (m.topic != base + "/" + kOverrides + "/set")
+			continue;
+		Pending p{kOverrides, std::move(m.payload), {}, {}};
+		const std::string problem = m.problem ? m.problem : startOverrides(p.payload, p.ids);
+		if (problem.empty())
+			pending.push_back(std::move(p));
+		else
+			report(base, p.command, p.payload, key(hru::Outcome::Refused), problem);
+	}
+}
+
+void reportResults(const std::string &base) {
+	for (const hru::Result &r : bus::takeResults())
+		for (Pending &p : pending)
+			if (std::erase(p.ids, r.id) && r.outcome > p.result.outcome) // the worst one counts
+				p.result = r;
+	std::erase_if(pending, [&](const Pending &p) {
+		if (!p.ids.empty())
+			return false;
+		report(base, p.command, p.payload, key(p.result.outcome), hru::text(p.result.reason));
+		return true;
+	});
+}
+
 void run(void *) {
 	MqttSettings s;
 	std::vector<size_t> found; // the entities that this session has published
@@ -197,6 +315,7 @@ void run(void *) {
 
 		const int64_t now = esp_timer_get_time();
 		if (newSession.exchange(false)) { // the broker may have lost everything
+			esp_mqtt_client_subscribe_single(client, (s.base + "/" + kOverrides + "/set").c_str(), 0);
 			availability.clear();
 			found.clear();
 			discoveryAt = now;
@@ -206,6 +325,8 @@ void run(void *) {
 				t.sentAt = 0;
 			}
 		}
+		takeCommands(s.base);
+		reportResults(s.base);
 		const uint32_t changes = bus::takeChanges();
 		bool any = now >= discoveryAt;
 		for (Topic &t : topics) {
@@ -235,7 +356,7 @@ void run(void *) {
 			}
 		}
 		if (now >= discoveryAt && !s.discoveryPrefix.empty()) {
-			const discovery::AddOn addOn = {addOnId(), s.base, s.discoveryPrefix, esp_app_get_description()->version, network::info().address};
+			const discovery::AddOn addOn = {addOnId(), s.base, s.discoveryPrefix, esp_app_get_description()->version, network::info().address, bus::isControlAllowed()};
 			discovery::forEach(*state, addOn, [&](const std::string &topic, const std::string &payload) {
 				const size_t hash = std::hash<std::string>{}(topic + payload);
 				if (!connected || std::ranges::find(found, hash) != found.end())

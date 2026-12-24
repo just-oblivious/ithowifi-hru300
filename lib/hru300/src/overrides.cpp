@@ -26,11 +26,9 @@ constexpr OverrideInfo kOverrides[] = {
 };
 
 constexpr Datatype kTemperature{0x91};
-constexpr double kMinTemperature = -20, kMaxTemperature = 70;
-constexpr double kMinSpeed = 300;
 constexpr uint32_t kFullTravel = 200; // valves, in half percent
 constexpr double kFrostSteps = 1900;  // the frost valve's full travel
-constexpr size_t kFrostClosed = 13, kSpeedLimit = 53;
+constexpr size_t kFrostClosed = 13;
 
 } // namespace
 
@@ -89,7 +87,7 @@ bool overrideInRange(const OverrideInfo &info, uint32_t raw, const Settings &set
 		const double t = kTemperature.decode(raw);
 		return raw <= 0xFFFF && t >= kMinTemperature && t <= kMaxTemperature;
 	}
-	case Speed: return raw >= kMinSpeed && settings[kSpeedLimit].known && raw <= settings[kSpeedLimit].value;
+	case Speed: return raw >= kMinSpeed && settings[kSpeedLimitSetting].known && raw <= settings[kSpeedLimitSetting].value;
 	case FrostValve:
 	case Valve: return raw <= kFullTravel;
 	}
