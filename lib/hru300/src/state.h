@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Everything that the library knows about the unit, and the decoding of the fan's replies.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "modbus.h"
+#include "overrides.h"
+
+namespace hru {
+
+using Time = uint64_t; // microseconds, from any starting point
+
+inline constexpr Time kMillisecond = 1000;
+inline constexpr Time kSecond = 1000 * kMillisecond;
+inline constexpr Time kMinute = 60 * kSecond;
+
+enum class OperatingMode : uint8_t {
+	Standby,
+	Error,
+	Pairing,
+	Setup,
+	HeatRecovery,
+	HeatRecoveryBalanced,
+	FrostProtection,
+	FrostProtectionReduced,
+	ColdRecovery,
+	SummerBypass,
+};
+
+const char *key(OperatingMode mode);
+
+struct DeviceType {
+	uint8_t group = 0, id = 0, hardware = 0, firmware = 0;
+
+	bool isHru300() const { return group == 7 && id == 1; }
+	// The only fan firmware whose settings and messages are known: v3.11.2.
+	bool isSupported() const { return isHru300() && firmware == 10; }
+};
+
+struct Status {
+	uint8_t fault = 0;
+	OperatingMode mode = OperatingMode::Standby;
+	float outsideTemperature = 0;
+	float intakeTemperature = 0; // T_blend
+	float supplyFlow = 0;
+	float supplyTemperature = 0;
+	float extractTemperature = 0;
+	float exhaustTemperature = 0;
+	float extractFlow = 0;
+	float fanSpeedRelative = 0;
+	float fanSpeedAbsolute = 0;
+	uint8_t controlHysteresis = 0;
+	uint8_t coolingTimer = 0;
+	uint8_t heatingTimer = 0;
+	float supplyMassFlow = 0;
+	float extractMassFlow = 0;
+	float bypassOpen = 0;
+	uint8_t supplySetpoint = 0;
+	float frostHysteresis = 0;
+	uint16_t frostValveSteps = 0;
+	uint16_t frostHours = 0;
+	uint16_t frostSpeedReduction = 0;
+	uint16_t frostSampleTimer = 0;
+	uint16_t fanSpeed = 0;
+	float extractProbeHeated = 0;
+	float supplyProbeHeated = 0;
+	uint16_t flowSetpoint = 0;
+	bool adjusting = false;
+	uint16_t fanCurrentRaw = 0; // the service tool calls it a current in mA, but the values are too high for that
+	uint16_t fanCurrentSetpointRaw = 0;
+	std::optional<float> humidity;
+	std::optional<uint16_t> co2;
+};
+
+struct Counters {
+	uint32_t runTime = 0; // hours
+	uint16_t filterDays = 0;
+	uint16_t filterCleanings = 0;
+	uint16_t lifespan = 0; // hours
+};
+
+using FaultCounts = std::array<uint8_t, 6>; // B01 to B05 and E01
+
+struct FaultRecord {
+	uint8_t code = 0;
+	uint32_t seconds = 0; // run time of the unit at that moment
+};
+
+struct DisplayContent {
+	enum class Icon : uint8_t { Off, On, Blinking };
+	static constexpr size_t kIcons = 14;
+	static const char *iconKey(size_t icon);
+
+	std::array<Icon, kIcons> icons{};
+	uint8_t ledColour = 0;
+	uint8_t ledPattern = 0;
+	double value = 0;
+	std::array<char, 6> text{};
+};
+
+struct OverrideState {
+	bool known = false;
+	bool on = false;
+	uint32_t raw = 0;
+};
+
+enum class ModeCode : uint8_t { Low = 0x01, Medium = 0x02, High = 0x03, Timer = 0x0D, Auto = 0x18, AutoNight = 0x19 };
+
+const char *key(ModeCode mode); // null for a code that the add-on never sends
+
+enum class Source : uint8_t { Unknown, AddOn, Remote };
+
+struct Zone {
+	std::optional<uint16_t> modeWord; // the mode code, with a sequence number in the high byte
+	std::optional<uint8_t> demand;    // the demand that the fan has
+	std::optional<uint16_t> co2;
+	uint8_t timer = 0; // minutes left
+	Source source = Source::Unknown;
+	bool confirmed = false; // the bridge has the last mode that the add-on sent
+	std::optional<float> valveOpen;
+
+	std::optional<ModeCode> mode() const;
+};
+
+struct Remote {
+	uint8_t node = 0;
+	uint32_t rfId = 0;
+	uint16_t version = 0;
+	std::string name;
+	std::optional<uint16_t> lastHeard; // seconds
+	std::optional<int16_t> signal;     // dBm
+	std::optional<uint16_t> co2;
+	std::optional<uint8_t> demand;
+	std::optional<uint8_t> button;
+};
+
+struct State {
+	std::optional<DeviceType> device;
+	bool statusFormatKnown = false; // the status has the layout that decodeStatus() expects
+	std::optional<Status> status;
+	std::optional<Counters> counters;
+	std::optional<FaultCounts> faultCounts;
+	std::optional<std::vector<FaultRecord>> faultHistory;
+	std::optional<DisplayContent> display;
+	Settings settings;
+	std::array<OverrideState, 33> overrides; // by item
+	std::optional<uint32_t> holdTime;        // seconds left, or the hold time when no countdown runs
+	std::array<Zone, 3> zones;               // house, living, sleeping
+	bool pairing = false;
+	bool duoZone = false;   // the fan polls the nodes of both zones
+	std::optional<bool> liveValves; // the patched fan firmware that reports the valve positions
+	std::vector<Remote> remotes;
+
+	Zone &zone(uint8_t node) { return zones[node - node::kHouse]; }
+	const Zone &zone(uint8_t node) const { return zones[node - node::kHouse]; }
+	bool inSetup() const { return pairing || (status && status->mode == OperatingMode::Setup); }
+};
+
+// Each returns empty when the data doesn't have the expected length.
+std::optional<DeviceType> decodeDeviceType(Bytes data);
+bool isKnownStatusFormat(Bytes data);
+std::optional<Status> decodeStatus(Bytes data);
+std::optional<Counters> decodeCounters(Bytes data);
+std::optional<FaultCounts> decodeFaultCounts(Bytes data);
+std::optional<std::vector<FaultRecord>> decodeFaultHistory(Bytes data);
+std::optional<DisplayContent> decodeDisplay(Bytes data);
+// The setting in a reply, with its index.
+std::optional<std::pair<uint8_t, Setting>> decodeSetting(Bytes data);
+
+// The text on the display for a fault code, for example W01. Null for a code that is not known.
+const char *faultText(uint8_t code);
+
+} // namespace hru

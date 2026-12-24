@@ -1,0 +1,8 @@
+{
+	"name": "hru300",
+	"version": "0.1.0",
+	"description": "Protocol library for the Itho Daalderop HRU ECO 300 Duo Zone. It has no ESP32 dependencies.",
+	"license": "GPL-3.0-or-later",
+	"frameworks": "*",
+	"platforms": "*"
+}

@@ -1,0 +1,766 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "jobs.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace hru::jobs {
+
+namespace {
+
+constexpr Time kRepeatAfter = 1 * kSecond; // messages that the fan doesn't confirm are sent twice
+constexpr uint8_t kFirstRemote = 5, kLastRemote = 30;
+
+Step ask(Frame frame, uint8_t tries = 10) {
+	Exchange e;
+	e.frame = frame;
+	e.tries = tries;
+	return Step::send(e);
+}
+
+Step tell(Frame frame) {
+	Exchange e;
+	e.frame = frame;
+	e.expectsReply = false;
+	return Step::send(e);
+}
+
+Step askBridge(Frame frame, Window window = Window::Bridge, uint8_t tries = 8) {
+	Exchange e;
+	e.frame = frame;
+	e.window = window;
+	e.tries = tries;
+	return Step::send(e);
+}
+
+constexpr uint16_t kZoneRegisters = reg::kTimer - reg::kDemand + 1;
+
+Step askZone(uint8_t node) { return askBridge(readRegisters(node, reg::kDemand, kZoneRegisters), Window::ZoneNode); }
+
+// The registers in the bridge's answer to a read. Empty for an exception or no answer.
+Bytes registersIn(const Frame *reply) {
+	if (!reply)
+		return {};
+	const auto rtu = Rtu::parse(*reply);
+	return rtu && rtu->is(Function::Read) ? rtu->body.subspan(1) : Bytes();
+}
+
+bool isAccepted(const Frame *reply) {
+	if (!reply)
+		return false;
+	const auto rtu = Rtu::parse(*reply);
+	return rtu && rtu->is(Function::Write);
+}
+
+Step noReply() { return Step::finish(Outcome::NotConfirmed, Reason::NoReply); }
+
+class Read : public Job {
+public:
+	explicit Read(Frame query) : query_(query) {}
+	Step next(Client &, const Frame *reply) override {
+		if (asked_)
+			return reply ? Step::finish() : noReply();
+		asked_ = true;
+		return ask(query_);
+	}
+
+private:
+	Frame query_;
+	bool asked_ = false;
+};
+
+class Send : public Job {
+public:
+	explicit Send(Frame frame) : frame_(frame) {}
+	Step next(Client &, const Frame *) override {
+		if (sent_)
+			return Step::finish(Outcome::Sent);
+		sent_ = true;
+		return tell(frame_);
+	}
+
+private:
+	Frame frame_;
+	bool sent_ = false;
+};
+
+class ForwardMode : public Job {
+public:
+	ForwardMode(uint8_t node, uint16_t word) : node_(node), word_(word) {}
+	Step next(Client &client, const Frame *) override {
+		if (sent_ || client.state().zone(node_).modeWord != word_ || client.state().inSetup())
+			return Step::finish(Outcome::Sent);
+		sent_ = true;
+		const Register mode[] = {{reg::kMode, word_}};
+		return tell(reportRegisters(node_, mode));
+	}
+
+private:
+	uint8_t node_;
+	uint16_t word_;
+	bool sent_ = false;
+};
+
+class ReadZone : public Job {
+public:
+	explicit ReadZone(uint8_t node) : node_(node) {}
+	Step next(Client &client, const Frame *reply) override {
+		if (!asked_) {
+			asked_ = true;
+			return askZone(node_);
+		}
+		const Bytes registers = registersIn(reply);
+		if (registers.empty())
+			return noReply();
+		client.onZoneRead(node_, registers);
+		return Step::finish();
+	}
+
+private:
+	uint8_t node_;
+	bool asked_ = false;
+};
+
+// Tries again to give the bridge a mode that the fan already has.
+class RepeatBridgeMode : public Job {
+public:
+	RepeatBridgeMode(uint8_t node, uint16_t word, uint16_t before) : node_(node), word_(word), before_(before) {}
+	Step next(Client &client, const Frame *reply) override {
+		const Zone &zone = client.state().zone(node_);
+		if (zone.modeWord != word_ || zone.confirmed || client.state().inSetup())
+			return Step::finish();
+		if (!asked_) {
+			asked_ = true;
+			return askBridge(writeRegister(node_, reg::kMode, word_));
+		}
+		if (!isAccepted(reply))
+			return noReply();
+		client.onModeSent(node_, word_, before_, true);
+		return Step::finish();
+	}
+
+private:
+	uint8_t node_;
+	uint16_t word_, before_;
+	bool asked_ = false;
+};
+
+// The bridge gets a new mode first, because the fan and the bridge compare notes. The fan gets the same word.
+class SetMode : public Job {
+public:
+	SetMode(uint8_t node, ModeCode mode, uint8_t minutes) : node_(node), mode_(mode), minutes_(minutes) {}
+
+	Step next(Client &client, const Frame *reply) override {
+		switch (stage_) {
+		case Stage::Start:
+			stage_ = Stage::Read;
+			return askZone(node_);
+		case Stage::Read: {
+			const Bytes registers = registersIn(reply);
+			if (registers.empty())
+				return noReply();
+			before_ = u16(registers, 2 * (reg::kMode - reg::kDemand));
+			const uint16_t oldTimer = u16(registers, 2 * (reg::kTimer - reg::kDemand));
+			word_ = static_cast<uint16_t>(((before_ >> 8) + 1) << 8 | static_cast<uint8_t>(mode_));
+			// The bridge may lack the last mode that the add-on sent. The fan ignores a word that it already has.
+			if (client.state().zone(node_).modeWord == word_)
+				word_ = static_cast<uint16_t>(word_ + 0x100);
+			seen_ = client.state().zone(node_).modeWord;
+			if (node_ != node::kHouse && oldTimer != minutes_) {
+				stage_ = Stage::Timer;
+				return askBridge(writeRegister(node_, reg::kTimer, minutes_));
+			}
+			return writeMode();
+		}
+		case Stage::Timer:
+			if (!isAccepted(reply) && minutes_)
+				return noReply();
+			return writeMode();
+		case Stage::Mode:
+			confirmed_ = isAccepted(reply);
+			if (client.state().zone(node_).modeWord != seen_ || client.state().inSetup())
+				return Step::finish(Outcome::NotConfirmed, Reason::Unchanged); // a remote was faster
+			client.onModeSent(node_, word_, before_, confirmed_);
+			stage_ = Stage::Sent;
+			return tellFan();
+		case Stage::Sent:
+			if (minutes_) {
+				if (node_ == node::kHouse)
+					client.onHouseTimer(minutes_);
+				else
+					client.edit().zone(node_).timer = minutes_;
+				client.changed(Part::Zones);
+			}
+			stage_ = Stage::Again;
+			return Step::wait(kRepeatAfter);
+		case Stage::Again:
+			stage_ = Stage::End;
+			if (client.state().zone(node_).modeWord == word_)
+				return tellFan();
+			[[fallthrough]];
+		case Stage::End: break;
+		}
+		return confirmed_ ? Step::finish() : noReply();
+	}
+
+private:
+	enum class Stage : uint8_t { Start, Read, Timer, Mode, Sent, Again, End };
+
+	Step writeMode() {
+		stage_ = Stage::Mode;
+		return askBridge(writeRegister(node_, reg::kMode, word_));
+	}
+
+	Step tellFan() {
+		const Register registers[] = {{reg::kMode, word_}, {reg::kTimer, minutes_}};
+		const bool withTimer = node_ == node::kHouse && minutes_;
+		return tell(reportRegisters(node_, std::span(registers).first(withTimer ? 2 : 1)));
+	}
+
+	uint8_t node_;
+	ModeCode mode_;
+	uint8_t minutes_;
+	Stage stage_ = Stage::Start;
+	uint16_t before_ = 0, word_ = 0;
+	std::optional<uint16_t> seen_;
+	bool confirmed_ = false;
+};
+
+// Only the fan takes a demand. The bridge refuses to store one.
+class SetDemand : public Job {
+public:
+	SetDemand(uint8_t node, std::optional<uint8_t> percent) : node_(node), percent_(percent) {}
+	Step next(Client &client, const Frame *) override {
+		switch (stage_++) {
+		case 0:
+			value_ = percent_ ? *percent_ : client.bridgeDemand(node_).value_or(0);
+			return tellFan();
+		case 1:
+			client.onDemandSent(node_, percent_);
+			seen_ = client.state().zone(node_).demand;
+			return Step::wait(kRepeatAfter);
+		case 2:
+			if (client.state().zone(node_).demand == seen_) // else a remote or a sensor was faster
+				return tellFan();
+			break;
+		default: break;
+		}
+		return Step::finish(Outcome::Sent);
+	}
+
+private:
+	Step tellFan() const {
+		const Register demand[] = {{reg::kDemand, value_}};
+		return tell(reportRegisters(node_, demand));
+	}
+
+	uint8_t node_;
+	std::optional<uint8_t> percent_, seen_;
+	uint16_t value_ = 0;
+	int stage_ = 0;
+};
+
+// ---- overrides ----
+
+bool anyOverrideOn(const State &state) {
+	return std::ranges::any_of(overrideList(), [&](const OverrideInfo &o) { return state.overrides[o.item].on; });
+}
+
+// Reads item 0 and then, if the fan says that an override is on, all the others.
+class ReadOverrides : public Job {
+public:
+	Step next(Client &client, const Frame *reply) override {
+		if (!asked_) {
+			asked_ = true;
+			return ask(overrideQuery(kHoldItem));
+		}
+		if (at_ == 0) {
+			if (!reply)
+				return noReply();
+			if (!client.state().overrides[kHoldItem].on) {
+				bool cleared = false;
+				for (const OverrideInfo &o : overrideList()) {
+					OverrideState &item = client.edit().overrides[o.item];
+					cleared |= !item.known || item.on;
+					item = {true, false, item.raw};
+				}
+				if (cleared)
+					client.changed(Part::Overrides);
+				return Step::finish();
+			}
+		}
+		if (at_ == overrideList().size())
+			return Step::finish();
+		return ask(overrideQuery(overrideList()[at_++].item));
+	}
+
+private:
+	bool asked_ = false;
+	size_t at_ = 0;
+};
+
+// The fan keeps one count for all overrides together. Each write that switches an item on adds 1, and each that
+// switches one off subtracts 1, whatever the item's state is. If a release brings the count to 0, the countdown stops,
+// and another override can stay on forever. After a start the count is wrong until everything is released once. So:
+// start with a release of everything if nothing is on, and never repeat a write without reading the item first.
+class SetOverrides : public Job {
+public:
+	SetOverrides(std::vector<OverrideValue> values, uint32_t hold) : values_(std::move(values)), hold_(hold) {}
+
+	Step next(Client &client, const Frame *reply) override {
+		const State &state = client.state();
+		switch (stage_) {
+		case Stage::Start:
+			stage_ = Stage::ReadAll;
+			return ask(overrideQuery(kHoldItem));
+		case Stage::ReadAll:
+			if (!reply)
+				return noReply();
+			if (at_ < overrideList().size())
+				return ask(overrideQuery(overrideList()[at_++].item));
+			// On without a countdown can't be right either.
+			if (anyOverrideOn(state) == state.overrides[kHoldItem].on)
+				return writeHold();
+			stage_ = Stage::Clear;
+			return ask(overrideWrite(kHoldItem, 0, false));
+		case Stage::Clear:
+			if (!reply)
+				return noReply();
+			return writeHold();
+		case Stage::Hold:
+			if (!reply)
+				return noReply();
+			at_ = 0;
+			return readItem();
+		case Stage::Item: {
+			if (!reply)
+				return noReply();
+			const OverrideState &item = state.overrides[values_[at_].item];
+			const auto raw = encodeOverride(*findOverride(values_[at_].item), values_[at_].value, state.settings);
+			if (!raw)
+				return Step::finish(Outcome::Refused, Reason::Invalid);
+			if (!item.on || item.raw != *raw) {
+				if (++writes_ > kMaxWrites)
+					return Step::finish(Outcome::NotConfirmed, Reason::Unchanged);
+				stage_ = Stage::Written;
+				return ask(overrideWrite(values_[at_].item, *raw, true), 1);
+			}
+			writes_ = 0;
+			if (++at_ < values_.size())
+				return readItem();
+			stage_ = Stage::Check;
+			return ask(overrideQuery(kHoldItem));
+		}
+		case Stage::Written: return readItem(); // with or without a reply
+		case Stage::Check: {
+			if (!reply)
+				return noReply();
+			const OverrideState &hold = state.overrides[kHoldItem];
+			return hold.on && hold.raw > 0 && hold.raw <= hold_ ? Step::finish() : Step::finish(Outcome::NotConfirmed, Reason::Unchanged);
+		}
+		}
+		return noReply();
+	}
+
+private:
+	enum class Stage : uint8_t { Start, ReadAll, Clear, Hold, Item, Written, Check };
+	static constexpr int kMaxWrites = 5;
+
+	Step writeHold() {
+		stage_ = Stage::Hold;
+		return ask(overrideWrite(kHoldItem, hold_, true));
+	}
+
+	Step readItem() {
+		stage_ = Stage::Item;
+		return ask(overrideQuery(values_[at_].item));
+	}
+
+	std::vector<OverrideValue> values_;
+	uint32_t hold_;
+	Stage stage_ = Stage::Start;
+	size_t at_ = 0;
+	int writes_ = 0;
+};
+
+class ReleaseOverrides : public Job {
+public:
+	Step next(Client &client, const Frame *reply) override {
+		if (!asked_) {
+			asked_ = true;
+			return ask(overrideWrite(kHoldItem, 0, false));
+		}
+		if (!reply)
+			return noReply();
+		if (client.state().overrides[kHoldItem].on)
+			return Step::finish(Outcome::NotConfirmed, Reason::Unchanged);
+		client.enqueue(readOverrides());
+		return Step::finish();
+	}
+
+private:
+	bool asked_ = false;
+};
+
+class ReleaseOverride : public Job {
+public:
+	explicit ReleaseOverride(uint8_t item) : item_(item) {}
+	Step next(Client &client, const Frame *reply) override {
+		const State &state = client.state();
+		switch (stage_) {
+		case Stage::Start: return readItem();
+		case Stage::Item:
+			if (!reply)
+				return noReply();
+			if (state.overrides[item_].on) {
+				if (++writes_ > kMaxWrites)
+					return Step::finish(Outcome::NotConfirmed, Reason::Unchanged);
+				stage_ = Stage::Written;
+				return ask(overrideWrite(item_, state.overrides[item_].raw, false), 1);
+			}
+			stage_ = Stage::Others;
+			return ask(overrideQuery(kHoldItem));
+		case Stage::Written: return readItem();
+		case Stage::Others:
+			if (!reply)
+				return noReply();
+			if (state.overrides[kHoldItem].on)
+				return Step::finish();
+			// The countdown has stopped. If another override is still on, it would stay on forever.
+			if (at_ < overrideList().size())
+				return ask(overrideQuery(overrideList()[at_++].item));
+			if (anyOverrideOn(state)) {
+				stage_ = Stage::Clear;
+				return ask(overrideWrite(kHoldItem, 0, false));
+			}
+			return Step::finish();
+		case Stage::Clear:
+			if (!reply)
+				return noReply();
+			client.enqueue(readOverrides());
+			return Step::finish();
+		}
+		return noReply();
+	}
+
+private:
+	enum class Stage : uint8_t { Start, Item, Written, Others, Clear };
+	static constexpr int kMaxWrites = 5;
+
+	Step readItem() {
+		stage_ = Stage::Item;
+		return ask(overrideQuery(item_));
+	}
+
+	uint8_t item_;
+	Stage stage_ = Stage::Start;
+	size_t at_ = 0;
+	int writes_ = 0;
+};
+
+// ---- valves ----
+
+// Only a patched fan firmware reports valve positions in items 21 to 24. The original one returns the values of old
+// overrides. The status has the positions of two of the valves, and those show which firmware it is.
+class ReadValves : public Job {
+public:
+	Step next(Client &client, const Frame *reply) override {
+		if (at_ > 0 && !reply)
+			return noReply();
+		if (at_ < std::size(kItems))
+			return ask(at_++ == 0 ? query(cls::kStatus) : overrideQuery(kItems[at_ - 1]));
+		State &state = client.edit();
+		const auto steps = [&](uint8_t item) { return static_cast<double>(state.overrides[item].raw); };
+		const double bypass = (100 - state.status->bypassOpen) * kBypassTravel / 100;
+		const bool live = std::abs(steps(kFrost) - state.status->frostValveSteps) <= kTolerance &&
+						  std::abs(steps(kBypass) - bypass) <= kTolerance;
+		state.liveValves = live;
+		const auto open = [&](uint8_t item) {
+			return live ? std::optional(static_cast<float>(std::clamp(100 - steps(item) * 100 / kZoneTravel, 0.0, 100.0))) : std::nullopt;
+		};
+		state.zone(node::kSleeping).valveOpen = open(kSleepingValve);
+		state.zone(node::kLiving).valveOpen = open(kLivingValve);
+		client.changed(Part::Zones);
+		return Step::finish();
+	}
+
+private:
+	static constexpr uint8_t kFrost = 21, kBypass = 22, kSleepingValve = 23, kLivingValve = 24;
+	static constexpr uint8_t kItems[] = {0, kFrost, kBypass, kSleepingValve, kLivingValve}; // the first is the status
+	static constexpr double kBypassTravel = 2750, kZoneTravel = 1020, kTolerance = 60;
+	size_t at_ = 0;
+};
+
+// ---- remotes ----
+
+class ReadRemotes : public Job {
+public:
+	Step next(Client &client, const Frame *reply) override {
+		const Bytes r = registersIn(reply);
+		if (stage_ == Stage::Start) {
+			stage_ = Stage::Count;
+			return askBridge(readRegisters(node::kBridge, reg::kNodeCount, 1 + kMaxNodes));
+		}
+		if (stage_ == Stage::Count) {
+			if (r.empty())
+				return noReply();
+			for (size_t i = 1; i <= std::min<size_t>(u16(r, 0), kMaxNodes); i++)
+				if (const uint16_t n = u16(r, 2 * i); n >= kFirstRemote && n <= kLastRemote)
+					nodes_.push_back(static_cast<uint8_t>(n));
+			std::erase_if(client.edit().remotes, [&](const Remote &x) { return std::ranges::find(nodes_, x.node) == nodes_.end(); });
+			stage_ = Stage::Node;
+			return askNode(client);
+		}
+		// A device doesn't have every register, so go on without an answer.
+		if (!r.empty())
+			store(entry(client), r);
+		if (++part_ == std::size(kParts)) {
+			part_ = 0;
+			at_++;
+		}
+		return askNode(client);
+	}
+
+private:
+	enum class Stage : uint8_t { Start, Count, Node };
+	struct Range {
+		uint16_t first, count;
+	};
+	static constexpr uint16_t kMaxNodes = 12;
+	static constexpr Range kParts[] = {
+		{reg::kIdentity, 16}, {reg::kLastHeard, 1}, {reg::kSignal, 1}, {reg::kSensorCo2, 1}, {reg::kDemand, 1}, {reg::kButton, 1},
+	};
+
+	Step askNode(Client &client) {
+		if (at_ == nodes_.size()) {
+			client.changed(Part::Remotes);
+			return Step::finish();
+		}
+		if (part_ == 0 && !entry(client).name.empty()) // these don't change
+			part_ = 1;
+		return askBridge(readRegisters(nodes_[at_], kParts[part_].first, kParts[part_].count), Window::Bridge, 5);
+	}
+
+	Remote &entry(Client &client) const {
+		auto &remotes = client.edit().remotes;
+		const auto it = std::ranges::lower_bound(remotes, nodes_[at_], {}, &Remote::node);
+		if (it != remotes.end() && it->node == nodes_[at_])
+			return *it;
+		Remote remote;
+		remote.node = nodes_[at_];
+		return *remotes.insert(it, remote);
+	}
+
+	void store(Remote &remote, Bytes r) const {
+		const uint16_t value = u16(r, 0);
+		const std::optional<uint16_t> some = value == kNone ? std::nullopt : std::optional(value);
+		switch (kParts[part_].first) {
+		case reg::kIdentity:
+			remote.rfId = u32(r, 0);
+			remote.version = u16(r, 2 * 4);
+			remote.name.clear();
+			for (const uint8_t c : r.subspan(2 * 11, 10))
+				if (c > ' ' && c < 0x7F)
+					remote.name.push_back(static_cast<char>(c));
+			break;
+		case reg::kLastHeard: remote.lastHeard = some; break;
+		case reg::kSignal: remote.signal = value ? std::optional(static_cast<int16_t>(value)) : std::nullopt; break;
+		case reg::kSensorCo2: remote.co2 = some; break;
+		case reg::kDemand: remote.demand = value <= 100 ? std::optional<uint8_t>(value) : std::nullopt; break;
+		case reg::kButton: remote.button = static_cast<uint8_t>(value); break;
+		default: break;
+		}
+	}
+
+	std::vector<uint8_t> nodes_;
+	Stage stage_ = Stage::Start;
+	size_t at_ = 0, part_ = 0;
+};
+
+// ---- settings, filter and faults ----
+
+class WriteSetting : public Job {
+public:
+	WriteSetting(uint8_t index, double value) : index_(index), value_(value) {}
+	Step next(Client &client, const Frame *reply) override {
+		const Setting &setting = client.state().settings[index_];
+		switch (stage_) {
+		case Stage::Start: return read();
+		case Stage::Read: {
+			if (!reply)
+				return noReply();
+			const auto raw = setting.datatype.encode(value_);
+			if (!raw || check(settingWrite(index_, *raw), client.state().settings) != Refusal::None)
+				return Step::finish(Outcome::Refused, Reason::Invalid);
+			if (setting.datatype.encode(setting.value) == raw)
+				return Step::finish();
+			if (++writes_ > kMaxWrites)
+				return Step::finish(Outcome::NotConfirmed, Reason::Unchanged);
+			stage_ = Stage::Written;
+			return ask(settingWrite(index_, *raw), 1);
+		}
+		case Stage::Written: return read(); // the fan doesn't always reply to a write
+		}
+		return noReply();
+	}
+
+private:
+	enum class Stage : uint8_t { Start, Read, Written };
+	static constexpr int kMaxWrites = 4;
+
+	Step read() {
+		stage_ = Stage::Read;
+		return ask(settingQuery(index_));
+	}
+
+	uint8_t index_;
+	double value_;
+	Stage stage_ = Stage::Start;
+	int writes_ = 0;
+};
+
+// Each message that arrives counts as a cleaning, so read the counters before sending another one.
+class ResetFilter : public Job {
+public:
+	explicit ResetFilter(FilterAction action) : action_(action) {}
+	Step next(Client &client, const Frame *reply) override {
+		switch (stage_) {
+		case Stage::Start: return read();
+		case Stage::Read: {
+			if (!reply || !client.state().counters)
+				return noReply();
+			const Counters now = *client.state().counters;
+			if (!writes_)
+				before_ = now;
+			else if (now.filterDays != before_.filterDays || now.filterCleanings != before_.filterCleanings)
+				return Step::finish();
+			const bool visible = action_ == FilterAction::Cleaned || before_.filterDays || before_.filterCleanings;
+			if (writes_ == (visible ? kMaxWrites : 1))
+				return visible ? Step::finish(Outcome::NotConfirmed, Reason::Unchanged) : Step::finish(Outcome::Sent);
+			writes_++;
+			stage_ = Stage::Written;
+			return ask(filterReset(action_), 1);
+		}
+		case Stage::Written: return read();
+		}
+		return noReply();
+	}
+
+private:
+	enum class Stage : uint8_t { Start, Read, Written };
+	static constexpr int kMaxWrites = 4;
+
+	Step read() {
+		stage_ = Stage::Read;
+		return ask(query(cls::kCounters));
+	}
+
+	FilterAction action_;
+	Counters before_;
+	Stage stage_ = Stage::Start;
+	int writes_ = 0;
+};
+
+class ClearFaultCounts : public Job {
+public:
+	Step next(Client &client, const Frame *reply) override {
+		static constexpr uint8_t kAll[] = {6, 1, 1, 1, 1, 1, 1};
+		switch (stage_++) {
+		case 0: return ask(*Frame::build(kFan, cls::kFaultCounts, Type::Change, kAll));
+		case 1: return reply ? ask(query(cls::kFaultCounts)) : noReply();
+		default: break;
+		}
+		if (!reply || !client.state().faultCounts)
+			return noReply();
+		const bool clear = std::ranges::all_of(*client.state().faultCounts, [](uint8_t n) { return n == 0; });
+		return clear ? Step::finish() : Step::finish(Outcome::NotConfirmed, Reason::Unchanged);
+	}
+
+private:
+	int stage_ = 0;
+};
+
+class ClearFaultHistory : public Job {
+public:
+	Step next(Client &client, const Frame *reply) override {
+		static constexpr uint8_t kFirst[] = {0, 5};
+		switch (stage_++) {
+		case 0: return ask(*Frame::build(kFan, cls::kFaultHistory, Type::Change, {}));
+		case 1: return reply ? ask(query(cls::kFaultHistory, kFirst)) : noReply();
+		default: break;
+		}
+		if (!reply || !client.state().faultHistory)
+			return noReply();
+		return client.state().faultHistory->empty() ? Step::finish() : Step::finish(Outcome::NotConfirmed, Reason::Unchanged);
+	}
+
+private:
+	int stage_ = 0;
+};
+
+constexpr size_t kLongData = 19;
+
+void put(std::array<uint8_t, kLongData> &data, size_t at, uint32_t value) {
+	for (int shift = 24; shift >= 0; shift -= 8)
+		data[at++] = static_cast<uint8_t>(value >> shift);
+}
+
+} // namespace
+
+Frame query(uint16_t messageClass, Bytes data) { return *Frame::build(kFan, messageClass, Type::Query, data); }
+
+Frame settingQuery(uint8_t index) {
+	std::array<uint8_t, kLongData> data{};
+	data[17] = index;
+	return query(cls::kSetting, data);
+}
+
+Frame settingWrite(uint8_t index, uint32_t raw) {
+	std::array<uint8_t, kLongData> data{};
+	put(data, 0, raw);
+	data[17] = index;
+	return *Frame::build(kFan, cls::kSetting, Type::Change, data);
+}
+
+Frame overrideQuery(uint8_t item) {
+	const uint8_t data[] = {item};
+	return query(cls::kOverride, data);
+}
+
+Frame overrideWrite(uint8_t item, uint32_t raw, bool on) {
+	std::array<uint8_t, kLongData> data{};
+	data[0] = item;
+	put(data, 1, on ? raw : 0);
+	data[18] = on;
+	return *Frame::build(kFan, cls::kOverride, Type::Change, data);
+}
+
+Frame filterReset(FilterAction action) {
+	// Menu 4 with item 0 or 1: value 1, minimum 0, maximum 1, step 1, datatype 0x0C, and the item's name.
+	std::array<uint8_t, 29> data{4, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0x0C};
+	const bool replaced = action == FilterAction::Replaced;
+	data[1] = replaced;
+	const char *name = replaced ? "NEW       " : "CLEAN     ";
+	std::copy_n(name, 10, data.begin() + 19);
+	return *Frame::build(kFan, cls::kMenu, Type::Change, data);
+}
+
+std::unique_ptr<Job> read(Frame query) { return std::make_unique<Read>(query); }
+std::unique_ptr<Job> send(Frame frame) { return std::make_unique<Send>(frame); }
+std::unique_ptr<Job> readZone(uint8_t node) { return std::make_unique<ReadZone>(node); }
+std::unique_ptr<Job> readOverrides() { return std::make_unique<ReadOverrides>(); }
+std::unique_ptr<Job> readValves() { return std::make_unique<ReadValves>(); }
+std::unique_ptr<Job> readRemotes() { return std::make_unique<ReadRemotes>(); }
+std::unique_ptr<Job> setMode(uint8_t node, ModeCode mode, uint8_t minutes) { return std::make_unique<SetMode>(node, mode, minutes); }
+std::unique_ptr<Job> forwardMode(uint8_t node, uint16_t word) { return std::make_unique<ForwardMode>(node, word); }
+std::unique_ptr<Job> repeatBridgeMode(uint8_t node, uint16_t word, uint16_t before) { return std::make_unique<RepeatBridgeMode>(node, word, before); }
+std::unique_ptr<Job> setDemand(uint8_t node, std::optional<uint8_t> percent) { return std::make_unique<SetDemand>(node, percent); }
+std::unique_ptr<Job> setOverrides(std::vector<OverrideValue> values, uint32_t hold) { return std::make_unique<SetOverrides>(std::move(values), hold); }
+std::unique_ptr<Job> releaseOverride(uint8_t item) { return std::make_unique<ReleaseOverride>(item); }
+std::unique_ptr<Job> releaseOverrides() { return std::make_unique<ReleaseOverrides>(); }
+std::unique_ptr<Job> writeSetting(uint8_t index, double value) { return std::make_unique<WriteSetting>(index, value); }
+std::unique_ptr<Job> resetFilter(FilterAction action) { return std::make_unique<ResetFilter>(action); }
+std::unique_ptr<Job> clearFaultCounts() { return std::make_unique<ClearFaultCounts>(); }
+std::unique_ptr<Job> clearFaultHistory() { return std::make_unique<ClearFaultHistory>(); }
+
+} // namespace hru::jobs

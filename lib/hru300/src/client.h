@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Reads the unit and carries out commands. It does no I/O of its own: the firmware or a test hands it every frame on the
+// bus and the time, and sends the frames that it asks for.
+#pragma once
+
+#include <deque>
+#include <memory>
+
+#include "bus.h"
+#include "guard.h"
+
+namespace hru {
+
+enum class Outcome : uint8_t {
+	Done,         // confirmed by the fan or the bridge
+	Sent,         // sent, but the fan has no way to confirm it
+	Refused,      // nothing was sent
+	NotConfirmed, // sent, or tried, without a confirmation
+};
+
+enum class Reason : uint8_t {
+	None,
+	NotReady,      // the unit hasn't been identified, or writing is switched off
+	Unsupported,   // another unit or another fan firmware
+	Setup,         // the unit is in zone set-up
+	Invalid,       // unknown item, or a value out of range
+	Busy,          // too many commands are waiting
+	NoReply,
+	Unchanged,     // the fan or the bridge still has the old value
+};
+
+const char *key(Outcome outcome);
+const char *text(Reason reason);
+
+struct Result {
+	uint32_t id = 0;
+	Outcome outcome = Outcome::Done;
+	Reason reason = Reason::None;
+};
+
+enum class Part : uint8_t { Device, Status, Counters, Faults, Display, Settings, Overrides, Zones, Remotes };
+
+// What the client needs from its surroundings.
+class Host {
+public:
+	virtual ~Host() = default;
+	// Puts a frame on the bus. False when that failed.
+	virtual bool send(const Frame &frame) = 0;
+	virtual void onResult(const Result &result) = 0;
+	virtual void onChange(Part part) = 0;
+};
+
+enum class FilterAction : uint8_t { Cleaned, Replaced };
+
+struct OverrideValue {
+	uint8_t item;
+	double value;
+};
+
+class Client;
+
+// A message with its answer, retries included.
+struct Exchange {
+	Frame frame;
+	Window window = Window::Fan;
+	uint8_t tries = 10;
+	Time timeout = 500 * kMillisecond;
+	Time pause = 300 * kMillisecond; // between tries
+	bool expectsReply = true;
+};
+
+struct Step {
+	enum class Kind : uint8_t { Send, Pause, Finish };
+	Kind kind = Kind::Finish;
+	Exchange exchange;
+	Time pause = 0;
+	Outcome outcome = Outcome::Done;
+	Reason reason = Reason::None;
+
+	static Step send(Exchange e);
+	static Step wait(Time time);
+	static Step finish(Outcome outcome = Outcome::Done, Reason reason = Reason::None);
+};
+
+// A job is a series of steps. next() gets the answer to the message of the step before, or null when none came.
+class Job {
+public:
+	virtual ~Job() = default;
+	virtual Step next(Client &client, const Frame *reply) = 0;
+	uint32_t id = 0; // 0 for the client's own jobs, which report no result
+};
+
+struct Periods {
+	Time status = 10 * kSecond;
+	Time display = 5 * kSecond;
+	Time overrides = 30 * kSecond;
+	Time zones = 30 * kSecond;
+	Time valves = 30 * kSecond;
+	Time counters = 15 * kMinute;
+	Time faults = 15 * kMinute;
+	Time remotes = 5 * kMinute;
+	Time settings = 6 * 60 * kMinute;
+	Time device = 60 * kMinute;
+	Time repair = 5 * kMinute; // sends the bridge's mode to the fan again, in case the fan missed it
+};
+
+class Client {
+public:
+	explicit Client(Host &host, Periods periods = {});
+
+	// Every frame on the bus, those from the add-on itself included.
+	void onFrame(const Frame &frame, Time at);
+	// At least every 2 ms, because the moments to send are short.
+	void tick(Time now);
+
+	const State &state() const { return state_; }
+
+	// Off until the user has confirmed the unit. The client only reads until then.
+	void allowWrites(bool allowed) { writesAllowed_ = allowed; }
+	// Stops the client's own messages, for debugging. Commands wait, except inject().
+	void pause(bool paused) { paused_ = paused; }
+	// Ends a demand from the add-on that hasn't been sent again for this long. 0 switches it off.
+	void setDemandLimit(Time limit) { demandLimit_ = limit; }
+
+	// Commands. Each returns an id, and Host::onResult() reports the result later.
+	uint32_t setMode(uint8_t node, ModeCode mode);
+	uint32_t setTimer(uint8_t node, uint8_t minutes);                 // 10, 20 or 30
+	uint32_t setDemand(uint8_t node, std::optional<uint8_t> percent); // empty: end the add-on's demand
+	uint32_t setOverrides(std::vector<OverrideValue> values, uint32_t holdSeconds = kDefaultHold);
+	uint32_t releaseOverride(uint8_t item);
+	uint32_t releaseOverrides();
+	uint32_t writeSetting(uint8_t index, double value);
+	uint32_t resetFilter(FilterAction action);
+	uint32_t clearFaultCounts();
+	uint32_t clearFaultHistory();
+
+	// Sends a frame as it is. It passes the same check as every other frame.
+	Refusal inject(const Frame &frame);
+
+	// The rest is for the jobs.
+	State &edit() { return state_; }
+	void changed(Part part) { host_.onChange(part); }
+	Time now() const { return now_; }
+	void enqueue(std::unique_ptr<Job> job);    // before the next poll
+	void enqueueLow(std::unique_ptr<Job> job); // when nothing else has to be done
+	void onZoneRead(uint8_t node, Bytes registers);
+	void onModeSent(uint8_t node, uint16_t word, uint16_t before, bool confirmed);
+	void onDemandSent(uint8_t node, std::optional<uint8_t> percent);
+	void onHouseTimer(uint8_t minutes);
+	std::optional<uint8_t> bridgeDemand(uint8_t node) const { return own(node).bridgeDemand; }
+	uint8_t polledNode() const { return bus_.polledNode(); }
+
+private:
+	enum class Phase : uint8_t { Idle, Window, Reply, Pause };
+	enum class Poll : uint8_t {
+		Device, StatusFormat, Status, Display, Hold, Counters, FaultCounts, FaultHistory,
+		House, Living, Sleeping, Valves, Remotes, Settings, Count
+	};
+
+	// What the client remembers about a zone besides its state.
+	struct Own {
+		std::optional<uint8_t> demand;       // set by the add-on
+		Time demandAt = 0;
+		std::optional<uint8_t> bridgeDemand; // from a remote or a sensor
+		std::optional<uint16_t> wanted;      // a mode word that the bridge hasn't confirmed
+		uint16_t before = 0;                 // what the bridge had then
+		Time modeAt = 0;                     // the add-on's last mode
+		Time repairedAt = 0;
+		Time timerEnd = 0; // the house only
+	};
+
+	Own &own(uint8_t node) { return own_[node - node::kHouse]; }
+	const Own &own(uint8_t node) const { return own_[node - node::kHouse]; }
+
+	uint32_t command(std::unique_ptr<Job> job, bool setupMatters = false);
+	uint32_t refuse(Reason reason);
+	void advance(const Frame *reply);
+	void attempt();
+	void failedTry();
+	bool isReply(const Frame &frame) const;
+	bool isEcho(const Frame &frame, Time at);
+	bool transmit(const Frame &frame);
+	void decode(const Frame &frame);
+	void decodeTunnel(const Frame &frame, const Rtu &rtu);
+	void adoptMode(uint8_t node, uint16_t word);
+	void forwardMode(uint8_t node, uint16_t word);
+	void onFanRestart();
+	void watchTimers();
+	void restoreAfterRestart();
+	void pickPoll();
+	std::unique_ptr<Job> makePoll(Poll poll);
+	Time period(Poll poll) const;
+
+	Host &host_;
+	Periods periods_;
+	State state_;
+	BusTracker bus_;
+	std::array<Own, 3> own_{};
+
+	Time now_ = 0;
+	bool started_ = false;
+	bool writesAllowed_ = false;
+	bool paused_ = false;
+	Time demandLimit_ = 0;
+	bool wasPolling_ = false;
+	bool fanWasSilent_ = false;
+	Time restartedAt_ = 0;
+	Time restoreAt_ = 0; // when to give the fan its modes and demands back, 0 for never
+	bool seenLiving_ = false, seenSleeping_ = false;
+
+	std::deque<std::unique_ptr<Job>> commands_;
+	std::deque<std::unique_ptr<Job>> low_;
+	std::deque<Result> results_; // reported from tick(), after the caller has got its id
+	std::unique_ptr<Job> job_;
+	Exchange exchange_;
+	Phase phase_ = Phase::Idle;
+	unsigned try_ = 0;
+	Time phaseEnd_ = 0;
+
+	std::array<Time, static_cast<size_t>(Poll::Count)> due_{};
+
+	struct Echo {
+		Frame frame;
+		Time until;
+	};
+	std::deque<Echo> echoes_;
+	uint32_t lastId_ = 0;
+};
+
+} // namespace hru

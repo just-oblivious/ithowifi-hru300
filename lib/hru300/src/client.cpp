@@ -1,0 +1,643 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "client.h"
+
+#include <algorithm>
+
+#include "jobs.h"
+
+namespace hru {
+
+namespace {
+
+constexpr size_t kMaxCommands = 16;
+constexpr Time kWindowLimit = 5 * kSecond; // the fan visits all its nodes in about 1.8 s
+constexpr Time kEchoLimit = 200 * kMillisecond;
+constexpr Time kRestartOnce = 30 * kSecond;  // several signs of one restart come within this time
+constexpr Time kRestoreDelay = 20 * kSecond; // the fan has to set up its nodes first
+constexpr Time kZonesFollow = 20 * kSecond;  // a change to one zone reaches the other one within this time
+constexpr uint8_t kMaxTimer = 30;
+
+} // namespace
+
+const char *key(Outcome outcome) {
+	switch (outcome) {
+	case Outcome::Done: return "done";
+	case Outcome::Sent: return "sent";
+	case Outcome::Refused: return "refused";
+	case Outcome::NotConfirmed: return "not_confirmed";
+	}
+	return "";
+}
+
+const char *text(Reason reason) {
+	switch (reason) {
+	case Reason::None: return "";
+	case Reason::NotReady: return "the unit is not ready, or changes are switched off";
+	case Reason::Unsupported: return "this unit or its firmware is not supported";
+	case Reason::Setup: return "the unit is in zone set-up";
+	case Reason::Invalid: return "unknown item, or value out of range";
+	case Reason::Busy: return "too many commands are waiting";
+	case Reason::NoReply: return "no reply";
+	case Reason::Unchanged: return "the old value is still there";
+	}
+	return "";
+}
+
+Step Step::send(Exchange e) {
+	Step s;
+	s.kind = Kind::Send;
+	s.exchange = std::move(e);
+	return s;
+}
+
+Step Step::wait(Time time) {
+	Step s;
+	s.kind = Kind::Pause;
+	s.pause = time;
+	return s;
+}
+
+Step Step::finish(Outcome outcome, Reason reason) {
+	Step s;
+	s.outcome = outcome;
+	s.reason = reason;
+	return s;
+}
+
+Client::Client(Host &host, Periods periods) : host_(host), periods_(periods) {}
+
+// ---- commands ----
+
+uint32_t Client::refuse(Reason reason) {
+	results_.push_back({++lastId_, Outcome::Refused, reason});
+	return lastId_;
+}
+
+uint32_t Client::command(std::unique_ptr<Job> job, bool setupMatters) {
+	if (!writesAllowed_ || !state_.device)
+		return refuse(Reason::NotReady);
+	if (!state_.device->isSupported())
+		return refuse(Reason::Unsupported);
+	if (setupMatters && state_.inSetup())
+		return refuse(Reason::Setup);
+	if (commands_.size() >= kMaxCommands)
+		return refuse(Reason::Busy);
+	job->id = ++lastId_;
+	commands_.push_back(std::move(job));
+	return lastId_;
+}
+
+uint32_t Client::setMode(uint8_t node, ModeCode mode) {
+	const bool forHouse = mode == ModeCode::Low || mode == ModeCode::High || mode == ModeCode::Auto;
+	if (!node::isZone(node) || mode == ModeCode::Timer || !isSafeMode(static_cast<uint8_t>(mode)) ||
+		(node == node::kHouse && !forHouse))
+		return refuse(Reason::Invalid);
+	return state_.duoZone ? command(jobs::setMode(node, mode, 0), true) : refuse(Reason::NotReady);
+}
+
+uint32_t Client::setTimer(uint8_t node, uint8_t minutes) {
+	if (!node::isZone(node) || (minutes != 10 && minutes != 20 && minutes != 30))
+		return refuse(Reason::Invalid);
+	return state_.duoZone ? command(jobs::setMode(node, ModeCode::Timer, minutes), true) : refuse(Reason::NotReady);
+}
+
+uint32_t Client::setDemand(uint8_t node, std::optional<uint8_t> percent) {
+	if (!node::isZone(node) || percent.value_or(0) > 100)
+		return refuse(Reason::Invalid);
+	return state_.duoZone ? command(jobs::setDemand(node, percent), true) : refuse(Reason::NotReady);
+}
+
+uint32_t Client::setOverrides(std::vector<OverrideValue> values, uint32_t holdSeconds) {
+	bool valid = !values.empty() && holdSeconds >= kMinHold && holdSeconds <= kMaxHold;
+	for (const OverrideValue &v : values) {
+		const OverrideInfo *info = findOverride(v.item);
+		valid = valid && info && encodeOverride(*info, v.value, state_.settings);
+	}
+	return valid ? command(jobs::setOverrides(std::move(values), holdSeconds)) : refuse(Reason::Invalid);
+}
+
+uint32_t Client::releaseOverride(uint8_t item) {
+	return findOverride(item) ? command(jobs::releaseOverride(item)) : refuse(Reason::Invalid);
+}
+
+uint32_t Client::releaseOverrides() { return command(jobs::releaseOverrides()); }
+
+uint32_t Client::writeSetting(uint8_t index, double value) {
+	const SettingInfo *info = findSetting(index);
+	return info && info->writable ? command(jobs::writeSetting(index, value)) : refuse(Reason::Invalid);
+}
+
+uint32_t Client::resetFilter(FilterAction action) { return command(jobs::resetFilter(action)); }
+uint32_t Client::clearFaultCounts() { return command(jobs::clearFaultCounts()); }
+uint32_t Client::clearFaultHistory() { return command(jobs::clearFaultHistory()); }
+
+Refusal Client::inject(const Frame &frame) {
+	const Refusal r = check(frame, state_.settings);
+	if (r == Refusal::None)
+		transmit(frame);
+	return r;
+}
+
+void Client::enqueue(std::unique_ptr<Job> job) { commands_.push_back(std::move(job)); }
+void Client::enqueueLow(std::unique_ptr<Job> job) { low_.push_back(std::move(job)); }
+
+// ---- the bus ----
+
+bool Client::transmit(const Frame &frame) {
+	if (check(frame, state_.settings) != Refusal::None)
+		return false;
+	echoes_.push_back({frame, now_ + kEchoLimit});
+	if (host_.send(frame))
+		return true;
+	echoes_.pop_back();
+	return false;
+}
+
+bool Client::isEcho(const Frame &frame, Time at) {
+	while (!echoes_.empty() && echoes_.front().until < at)
+		echoes_.pop_front();
+	const auto it = std::ranges::find(echoes_, frame, &Echo::frame);
+	if (it == echoes_.end())
+		return false;
+	echoes_.erase(it);
+	return true;
+}
+
+void Client::onFrame(const Frame &frame, Time at) {
+	if (isEcho(frame, at))
+		return;
+	bus_.onFrame(frame, at);
+	decode(frame);
+	if (phase_ == Phase::Reply && isReply(frame))
+		advance(&frame);
+}
+
+bool Client::isReply(const Frame &frame) const {
+	const Frame &sent = exchange_.frame;
+	if (sent.dest() == kFan) {
+		if (frame.source() != kFan || frame.dest() != kDisplay || !frame.is(sent.messageClass(), Type::Report))
+			return false;
+		const Bytes q = sent.data(), a = frame.data();
+		switch (sent.messageClass()) {
+		case cls::kSetting: return a.size() == q.size() && a[17] == q[17];
+		case cls::kOverride: return a.size() == 19 && a[0] == q[0];
+		case cls::kMenu: return a.size() == 29 && a[0] == q[0] && a[1] == q[1];
+		default: return true;
+		}
+	}
+	// The display sends the bridge's answer to the fan, whoever asked.
+	const auto q = Rtu::parse(sent);
+	const auto a = Rtu::parse(frame);
+	if (!q || !a || frame.source() != kDisplay || a->node != q->node)
+		return false;
+	if ((a->function & 0x7F) != q->function)
+		return false;
+	if (a->function & 0x80)
+		return bus_.polledNode() != q->node;
+	if (q->is(Function::Read))
+		return bus_.polledNode() != q->node && a->body.size() == 1u + a->body[0] && a->body[0] == 2 * u16(q->body, 2);
+	return a->body.size() == 4 && std::ranges::equal(a->body, q->body.first(4));
+}
+
+void Client::decode(const Frame &frame) {
+	if (const auto rtu = Rtu::parse(frame))
+		return decodeTunnel(frame, *rtu);
+	if (frame.source() != kFan || frame.type() != static_cast<uint8_t>(Type::Report))
+		return;
+	const Bytes d = frame.data();
+	// Stores a decoded value and reports the part that changed.
+	const auto store = [this](auto &to, auto &&value, Part part) {
+		if (value) {
+			to = std::move(value);
+			changed(part);
+		}
+	};
+	switch (frame.messageClass()) {
+	case cls::kDeviceType: store(state_.device, decodeDeviceType(d), Part::Device); break;
+	case cls::kStatusFormat: state_.statusFormatKnown = isKnownStatusFormat(d); break;
+	case cls::kStatus:
+		if (state_.statusFormatKnown)
+			store(state_.status, decodeStatus(d), Part::Status);
+		break;
+	case cls::kCounters: store(state_.counters, decodeCounters(d), Part::Counters); break;
+	case cls::kFaultCounts: store(state_.faultCounts, decodeFaultCounts(d), Part::Faults); break;
+	case cls::kFaultHistory: store(state_.faultHistory, decodeFaultHistory(d), Part::Faults); break;
+	case cls::kDisplayContent: store(state_.display, decodeDisplay(d), Part::Display); break;
+	case cls::kSetting:
+		if (const auto s = decodeSetting(d)) {
+			state_.settings[s->first] = s->second;
+			changed(Part::Settings);
+		}
+		break;
+	case cls::kOverride:
+		if (d.size() == 19 && d[0] < state_.overrides.size()) {
+			state_.overrides[d[0]] = {true, d[18] != 0, u32(d, 1)};
+			if (d[0] == kHoldItem)
+				state_.holdTime = u32(d, 1);
+			changed(Part::Overrides);
+		}
+		break;
+	default: break;
+	}
+}
+
+void Client::decodeTunnel(const Frame &frame, const Rtu &rtu) {
+	if (frame.source() == kFan) {
+		seenLiving_ |= rtu.node == node::kLiving;
+		seenSleeping_ |= rtu.node == node::kSleeping;
+		if (!state_.duoZone && seenLiving_ && seenSleeping_) {
+			state_.duoZone = true;
+			changed(Part::Device);
+		}
+		// The fan does this only while it starts.
+		if (rtu.node == node::kBridge && rtu.is(Function::Read) && rtu.body.size() == 4 && u16(rtu.body, 0) == reg::kIdentity)
+			onFanRestart();
+		if (!rtu.is(Function::Write) || !node::isZone(rtu.node) || rtu.body.size() < 5)
+			return;
+		const uint16_t first = u16(rtu.body, 0), count = u16(rtu.body, 2);
+		if (rtu.body.size() != 5u + 2u * count)
+			return;
+		const auto value = [&](uint16_t number) -> std::optional<uint16_t> {
+			if (number < first || number >= first + count)
+				return std::nullopt;
+			return u16(rtu.body, 5 + 2 * (number - first));
+		};
+		// For the house this register is always 0.
+		if (const auto pairing = value(reg::kPairing); pairing && rtu.node != node::kHouse && state_.pairing != (*pairing == 0)) {
+			state_.pairing = *pairing == 0;
+			changed(Part::Device);
+		}
+		if (const auto word = value(reg::kMode))
+			adoptMode(rtu.node, *word);
+		return;
+	}
+	if (!rtu.is(Function::Report) || rtu.body.empty() || rtu.body.size() != 1u + 4u * rtu.body[0])
+		return;
+	for (size_t at = 1; at < rtu.body.size(); at += 4) {
+		const uint16_t number = u16(rtu.body, at), value = u16(rtu.body, at + 2);
+		if (node::isZone(rtu.node)) {
+			Zone &zone = state_.zone(rtu.node);
+			switch (number) {
+			case reg::kMode: adoptMode(rtu.node, value); break;
+			case reg::kDemand: // the last one counts, so this ends a demand from the add-on
+				own(rtu.node).demand.reset();
+				own(rtu.node).bridgeDemand = value <= 100 ? std::optional<uint8_t>(value) : std::nullopt;
+				zone.demand = own(rtu.node).bridgeDemand;
+				zone.source = Source::Remote;
+				break;
+			case reg::kZoneCo2: zone.co2 = value == kNone ? std::nullopt : std::optional(value); break;
+			case reg::kTimer:
+				if (rtu.node == node::kHouse)
+					onHouseTimer(static_cast<uint8_t>(std::min<uint16_t>(value, kMaxTimer)));
+				else
+					zone.timer = static_cast<uint8_t>(std::min<uint16_t>(value, 0xFF));
+				break;
+			default: continue;
+			}
+			changed(Part::Zones);
+			continue;
+		}
+		if (rtu.node <= node::kSleeping)
+			continue;
+		auto it = std::ranges::find(state_.remotes, rtu.node, &Remote::node);
+		if (it == state_.remotes.end()) {
+			Remote remote;
+			remote.node = rtu.node;
+			it = state_.remotes.insert(it, remote);
+		}
+		switch (number) {
+		case reg::kDemand: it->demand = value <= 100 ? std::optional<uint8_t>(value) : std::nullopt; break;
+		case reg::kButton: it->button = static_cast<uint8_t>(value); break;
+		case reg::kButton + 1: onHouseTimer(static_cast<uint8_t>(std::min<uint16_t>(value, kMaxTimer))); break;
+		case reg::kSensorCo2: it->co2 = value == kNone ? std::nullopt : std::optional(value); break;
+		default: break;
+		}
+		it->lastHeard = 0;
+		changed(Part::Remotes);
+	}
+}
+
+// ---- zones ----
+
+// The fan or the bridge has a mode word that may be new.
+void Client::adoptMode(uint8_t node, uint16_t word) {
+	Zone &zone = state_.zone(node);
+	Own &mine = own(node);
+	if (zone.modeWord == word)
+		return;
+	const bool first = !zone.modeWord;
+	zone.modeWord = word;
+	mine.wanted.reset();
+	// Auto-night, and auto for the house, change the other zones too.
+	bool follows = false;
+	for (uint8_t other = node::kHouse; other <= node::kSleeping; other++)
+		follows |= other != node && own(other).modeAt && now_ - own(other).modeAt < kZonesFollow;
+	const auto mode = zone.mode();
+	follows = follows && (mode == ModeCode::Auto || mode == ModeCode::AutoNight);
+	zone.source = first ? Source::Unknown : follows ? Source::AddOn : Source::Remote;
+	zone.confirmed = true;
+	if (mode != ModeCode::Timer) {
+		zone.timer = 0;
+		mine.timerEnd = 0;
+	}
+	changed(Part::Zones);
+}
+
+void Client::onZoneRead(uint8_t node, Bytes registers) {
+	Zone &zone = state_.zone(node);
+	Own &mine = own(node);
+	const auto at = [&](uint16_t number) { return u16(registers, 2 * (number - reg::kDemand)); };
+
+	const uint16_t raw = at(reg::kDemand);
+	const std::optional<uint8_t> demand = raw <= 100 ? std::optional<uint8_t>(raw) : std::nullopt;
+	if (demand != mine.bridgeDemand && zone.modeWord) // a remote or a sensor changed it, and the add-on missed the message
+		mine.demand.reset();
+	mine.bridgeDemand = demand;
+	if (!mine.demand)
+		zone.demand = demand;
+
+	const uint16_t co2 = at(reg::kZoneCo2);
+	if (node != node::kHouse)
+		zone.co2 = co2 == kNone ? std::nullopt : std::optional(co2);
+
+	const uint16_t word = at(reg::kMode);
+	const bool changedHere = zone.modeWord && *zone.modeWord != word;
+	if (mine.wanted && word == mine.before) {
+		enqueue(jobs::repeatBridgeMode(node, *mine.wanted, mine.before));
+	} else {
+		if (mine.wanted == word) {
+			mine.wanted.reset();
+			zone.confirmed = true;
+		}
+		adoptMode(node, word);
+		if (node != node::kHouse)
+			zone.timer = static_cast<uint8_t>(std::min<uint16_t>(at(reg::kTimer), 0xFF));
+		// The fan ignores a word that it already has. It corrects the house itself, so leave that alone.
+		if (node != node::kHouse && (changedHere || now_ - mine.repairedAt >= periods_.repair || !mine.repairedAt)) {
+			mine.repairedAt = now_;
+			forwardMode(node, word);
+		}
+	}
+	changed(Part::Zones);
+}
+
+void Client::forwardMode(uint8_t node, uint16_t word) {
+	const uint8_t code = static_cast<uint8_t>(word);
+	const bool startsHouseTimer = node == node::kHouse && code == static_cast<uint8_t>(ModeCode::Timer);
+	if (!writesAllowed_ || !state_.device || !state_.device->isSupported() || state_.inSetup() || !isSafeMode(code) || startsHouseTimer)
+		return;
+	enqueue(jobs::forwardMode(node, word));
+}
+
+void Client::onModeSent(uint8_t node, uint16_t word, uint16_t before, bool confirmed) {
+	Zone &zone = state_.zone(node);
+	Own &mine = own(node);
+	zone.modeWord = word;
+	zone.source = Source::AddOn;
+	zone.confirmed = confirmed;
+	mine.wanted = confirmed ? std::nullopt : std::optional(word);
+	mine.before = before;
+	mine.modeAt = now_;
+	if (zone.mode() != ModeCode::Timer) {
+		zone.timer = 0;
+		mine.timerEnd = 0;
+	}
+	changed(Part::Zones);
+}
+
+void Client::onDemandSent(uint8_t node, std::optional<uint8_t> percent) {
+	Zone &zone = state_.zone(node);
+	Own &mine = own(node);
+	mine.demand = percent;
+	mine.demandAt = now_;
+	zone.demand = percent ? percent : mine.bridgeDemand;
+	if (percent)
+		zone.source = Source::AddOn;
+	changed(Part::Zones);
+}
+
+// The fan counts down the timer of the house itself and doesn't report it, so the client counts along.
+void Client::onHouseTimer(uint8_t minutes) {
+	if (minutes == 0)
+		return;
+	own(node::kHouse).timerEnd = now_ + minutes * kMinute;
+	state_.zone(node::kHouse).timer = minutes;
+}
+
+void Client::watchTimers() {
+	Own &house = own(node::kHouse);
+	if (house.timerEnd) {
+		const uint8_t left = house.timerEnd > now_ ? static_cast<uint8_t>((house.timerEnd - now_ + kMinute - 1) / kMinute) : 0;
+		if (left != state_.zone(node::kHouse).timer) {
+			state_.zone(node::kHouse).timer = left;
+			changed(Part::Zones);
+		}
+		if (!left)
+			house.timerEnd = 0;
+	}
+	if (!demandLimit_)
+		return;
+	for (uint8_t node = node::kHouse; node <= node::kSleeping; node++)
+		if (own(node).demand && now_ - own(node).demandAt >= demandLimit_) {
+			own(node).demand.reset(); // so that this happens once
+			enqueue(jobs::setDemand(node, std::nullopt));
+		}
+}
+
+// ---- restarts ----
+
+void Client::onFanRestart() {
+	if (restartedAt_ && now_ - restartedAt_ < kRestartOnce)
+		return;
+	restartedAt_ = now_;
+	restoreAt_ = now_ + kRestoreDelay;
+	state_.overrides.fill({});
+	state_.holdTime.reset();
+	due_.fill(now_ + 2 * kSecond);
+	for (Own &mine : own_)
+		mine.repairedAt = 0;
+	changed(Part::Overrides);
+}
+
+// The fan forgets modes and demands when it restarts. The next zone reads bring back the modes of both zones.
+void Client::restoreAfterRestart() {
+	restoreAt_ = 0;
+	if (!writesAllowed_)
+		return;
+	const Zone &house = state_.zone(node::kHouse);
+	if (house.modeWord && (house.mode() == ModeCode::Low || house.mode() == ModeCode::High))
+		forwardMode(node::kHouse, *house.modeWord);
+	for (uint8_t node = node::kHouse; node <= node::kSleeping; node++)
+		if (const auto demand = own(node).demand ? own(node).demand : own(node).bridgeDemand)
+			if (!state_.inSetup() && *demand) {
+				const Register r[] = {{reg::kDemand, *demand}};
+				enqueue(jobs::send(reportRegisters(node, r)));
+			}
+}
+
+// ---- running jobs ----
+
+void Client::tick(Time now) {
+	now_ = now;
+	if (!started_) {
+		started_ = true;
+		due_.fill(now);
+	}
+	while (!results_.empty()) {
+		const Result result = results_.front();
+		results_.pop_front();
+		host_.onResult(result);
+	}
+
+	const bool polling = bus_.isPolling(now);
+	if (wasPolling_ && !polling)
+		fanWasSilent_ = true;
+	if (polling && fanWasSilent_) {
+		fanWasSilent_ = false;
+		onFanRestart();
+	}
+	wasPolling_ = polling;
+	if (restoreAt_ && now >= restoreAt_)
+		restoreAfterRestart();
+	watchTimers();
+
+	switch (phase_) {
+	case Phase::Idle:
+		if (paused_)
+			return;
+		if (!commands_.empty()) {
+			job_ = std::move(commands_.front());
+			commands_.pop_front();
+		} else {
+			pickPoll();
+			if (!job_ && !low_.empty()) {
+				job_ = std::move(low_.front());
+				low_.pop_front();
+			}
+		}
+		if (job_)
+			advance(nullptr);
+		break;
+	case Phase::Window:
+		if (bus_.isOpen(exchange_.window, exchange_.window == Window::ZoneNode ? Rtu::parse(exchange_.frame)->node : 0, try_, now))
+			attempt();
+		else if (exchange_.window != Window::Fan && !polling)
+			advance(nullptr); // the moment won't come
+		else if (now >= phaseEnd_)
+			failedTry();
+		break;
+	case Phase::Reply:
+		if (now >= phaseEnd_)
+			failedTry();
+		break;
+	case Phase::Pause:
+		if (now >= phaseEnd_) {
+			if (exchange_.frame.bytes().empty())
+				advance(nullptr);
+			else {
+				phase_ = Phase::Window;
+				phaseEnd_ = now + kWindowLimit;
+			}
+		}
+		break;
+	}
+}
+
+void Client::attempt() {
+	if (!transmit(exchange_.frame))
+		return failedTry();
+	if (!exchange_.expectsReply) {
+		const Frame sent = exchange_.frame;
+		return advance(&sent);
+	}
+	phase_ = Phase::Reply;
+	phaseEnd_ = now_ + exchange_.timeout;
+}
+
+void Client::failedTry() {
+	if (++try_ >= exchange_.tries)
+		return advance(nullptr);
+	phase_ = Phase::Pause;
+	phaseEnd_ = now_ + exchange_.pause;
+}
+
+// Asks the job for its next step.
+void Client::advance(const Frame *reply) {
+	Step step = job_->next(*this, reply);
+	try_ = 0;
+	switch (step.kind) {
+	case Step::Kind::Send:
+		exchange_ = std::move(step.exchange);
+		phase_ = Phase::Window;
+		phaseEnd_ = now_ + kWindowLimit;
+		break;
+	case Step::Kind::Pause:
+		exchange_ = {};
+		phase_ = Phase::Pause;
+		phaseEnd_ = now_ + step.pause;
+		break;
+	case Step::Kind::Finish:
+		if (job_->id)
+			results_.push_back({job_->id, step.outcome, step.reason});
+		job_.reset();
+		phase_ = Phase::Idle;
+		break;
+	}
+}
+
+Time Client::period(Poll poll) const {
+	switch (poll) {
+	case Poll::Device:
+	case Poll::StatusFormat: return periods_.device;
+	case Poll::Status: return periods_.status;
+	case Poll::Display: return periods_.display;
+	case Poll::Hold: return periods_.overrides;
+	case Poll::Counters: return periods_.counters;
+	case Poll::FaultCounts:
+	case Poll::FaultHistory: return periods_.faults;
+	case Poll::House:
+	case Poll::Living:
+	case Poll::Sleeping: return periods_.zones;
+	case Poll::Valves: return periods_.valves;
+	case Poll::Remotes: return periods_.remotes;
+	default: return periods_.settings;
+	}
+}
+
+std::unique_ptr<Job> Client::makePoll(Poll poll) {
+	static constexpr uint8_t kLastFaults[] = {0, 5}; // the first entry, and how many
+	const bool zones = state_.duoZone && bus_.isPolling(now_);
+	switch (poll) {
+	case Poll::Device: return jobs::read(jobs::query(cls::kDeviceType));
+	case Poll::StatusFormat: return jobs::read(jobs::query(cls::kStatusFormat));
+	case Poll::Status: return jobs::read(jobs::query(cls::kStatus));
+	case Poll::Display: return jobs::read(jobs::query(cls::kDisplayContent));
+	case Poll::Hold: return jobs::readOverrides();
+	case Poll::Counters: return jobs::read(jobs::query(cls::kCounters));
+	case Poll::FaultCounts: return jobs::read(jobs::query(cls::kFaultCounts));
+	case Poll::FaultHistory: return jobs::read(jobs::query(cls::kFaultHistory, kLastFaults));
+	case Poll::House: return zones ? jobs::readZone(node::kHouse) : nullptr;
+	case Poll::Living: return zones ? jobs::readZone(node::kLiving) : nullptr;
+	case Poll::Sleeping: return zones ? jobs::readZone(node::kSleeping) : nullptr;
+	case Poll::Valves: return state_.status ? jobs::readValves() : nullptr;
+	case Poll::Remotes: return zones ? jobs::readRemotes() : nullptr;
+	case Poll::Settings:
+		if (state_.device && state_.device->isSupported())
+			for (const SettingInfo &s : settingList())
+				enqueueLow(jobs::read(jobs::settingQuery(s.index)));
+		return nullptr;
+	default: return nullptr;
+	}
+}
+
+void Client::pickPoll() {
+	const auto first = std::ranges::min_element(due_);
+	if (*first > now_)
+		return;
+	const Poll poll = static_cast<Poll>(first - due_.begin());
+	job_ = makePoll(poll);
+	const bool notYet = poll == Poll::Settings ? low_.empty() : !job_;
+	*first = now_ + (notYet ? kSecond : period(poll));
+}
+
+} // namespace hru
