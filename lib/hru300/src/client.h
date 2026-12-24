@@ -100,7 +100,7 @@ struct Periods {
 	Time counters = 15 * kMinute;
 	Time faults = 15 * kMinute;
 	Time remotes = 5 * kMinute;
-	Time settings = 6 * 60 * kMinute;
+	Time settings = 60 * kMinute; // someone can change them on the display or with a remote
 	Time device = 60 * kMinute;
 	Time repair = 5 * kMinute; // sends the bridge's mode to the fan again, in case the fan missed it
 };
@@ -151,6 +151,7 @@ public:
 	void onModeSent(uint8_t node, uint16_t word, uint16_t before, bool confirmed);
 	void onDemandSent(uint8_t node, std::optional<uint8_t> percent);
 	void onHouseTimer(uint8_t minutes);
+	void onSpeedsChanged(); // or the desired temperature, the other setting in the menus of the display
 	std::optional<uint8_t> ownDemand(uint8_t node) const { return own(node).demand; } // set by the add-on and still valid
 	std::optional<uint8_t> bridgeDemand(uint8_t node) const { return own(node).bridgeDemand; }
 	uint8_t polledNode() const { return bus_.polledNode(); }
@@ -230,6 +231,7 @@ private:
 	std::array<Time, static_cast<size_t>(Poll::Count)> due_{};
 	std::optional<Poll> polling_; // what job_ reads, if it is a poll
 	std::optional<Time> settingsReadAt_;
+	bool speedsChanged_ = false;
 
 	struct Echo {
 		Frame frame;

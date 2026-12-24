@@ -6,6 +6,7 @@
 #include <cJSON.h>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -47,7 +48,7 @@ public:
 	~Lock() { xSemaphoreGive(mutex); }
 };
 
-constexpr const char *kSubscriptions[] = {"/overrides/set", "/zone/+/set", "/filter/set", "/faults/set"};
+constexpr const char *kSubscriptions[] = {"/overrides/set", "/zone/+/set", "/filter/set", "/faults/set", "/settings/set"};
 constexpr int kMaxCommandSize = 512;
 constexpr size_t kMaxInbox = 8;
 
@@ -277,6 +278,18 @@ std::string startOverrides(const std::string &payload, std::vector<uint32_t> &id
 	return "";
 }
 
+std::string startSetting(const std::string &payload, std::vector<uint32_t> &ids) {
+	std::vector<commands::Field> fields;
+	if (!readFields(payload, fields))
+		return "the message isn't a JSON object";
+	const auto state = bus::state();
+	commands::SettingWrite wanted;
+	if (std::string problem = commands::parse(fields, state->settings, wanted); !problem.empty())
+		return problem;
+	ids.push_back(bus::writeSetting(wanted.index, wanted.value));
+	return "";
+}
+
 std::string startReset(const std::string &command, const std::string &payload, std::vector<uint32_t> &ids) {
 	const bool filter = command == "filter";
 	if (filter && payload == "cleaned")
@@ -296,6 +309,8 @@ std::string start(const std::string &command, const std::string &payload, std::v
 	std::string problem;
 	if (command == "overrides")
 		problem = startOverrides(payload, ids);
+	else if (command == "settings")
+		problem = startSetting(payload, ids);
 	else if (command == "filter" || command == "faults")
 		problem = startReset(command, payload, ids);
 	else if (const auto node = command.starts_with("zone/") ? commands::findZone(command.substr(5)) : std::nullopt)
@@ -344,7 +359,7 @@ void reportResults(const std::string &base) {
 
 void run(void *) {
 	MqttSettings s;
-	std::vector<size_t> found; // the entities that this session has published
+	std::map<size_t, size_t> found; // what this session has published for each entity: the hashes of its topic and its message
 	int64_t discoveryAt = 0;
 	std::string availability;
 	std::unique_ptr<hru::State> state;
@@ -411,11 +426,12 @@ void run(void *) {
 		if (now >= discoveryAt && !s.discoveryPrefix.empty()) {
 			const discovery::AddOn addOn = {addOnId(), s.base, s.discoveryPrefix, esp_app_get_description()->version, network::info().address, bus::isControlAllowed()};
 			discovery::forEach(*state, addOn, [&](const std::string &topic, const std::string &payload) {
-				const size_t hash = std::hash<std::string>{}(topic + payload);
-				if (!connected || std::ranges::find(found, hash) != found.end())
+				const std::hash<std::string> hash;
+				const auto before = found.find(hash(topic));
+				if (!connected || (before != found.end() && before->second == hash(payload)))
 					return;
 				if (publish(topic, payload))
-					found.push_back(hash);
+					found[hash(topic)] = hash(payload);
 				vTaskDelay(kBetweenEntities); // leaves room for the rest of the network
 			});
 		}

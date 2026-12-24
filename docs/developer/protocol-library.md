@@ -69,7 +69,7 @@ If the bridge doesn't confirm the mode, the fan still gets it, the outcome is `n
 
 **Filter resets.** The fan counts each message as a cleaning. The client reads the counters before it sends a second one.
 
-**Settings.** The fan stores most values without checking them. The client reads the setting first, compares the new value with the range that the fan reports, writes it, and reads it back.
+**Settings.** The fan stores most values without checking them. The client reads the setting first, compares the new value with the range that the fan reports, writes it, and reads it back. A value has to be on a step of the range as well. The range of a fan speed depends on other settings, so the client reads all fan speeds again after it has changed one. It does the same when the display changes a setting in its menu, and reads all settings once an hour.
 
 ## What the guard blocks
 

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace commands {
 
@@ -86,6 +87,27 @@ std::string parse(const std::vector<Field> &fields, Overrides &out) {
 		return "no override in the message";
 	if (!out.set.empty() && !out.release.empty())
 		return "set and release overrides in separate messages";
+	return "";
+}
+
+std::string parse(const std::vector<Field> &fields, const hru::Settings &settings, SettingWrite &out) {
+	if (fields.size() != 1)
+		return "send one setting in each message";
+	const Field &f = fields[0];
+	const hru::SettingInfo *info = hru::findSetting(f.key);
+	if (!info)
+		return "unknown setting";
+	if (!info->writable)
+		return f.key + " can't be changed";
+	const hru::Setting &setting = settings[info->index];
+	if (!setting.known)
+		return "the add-on hasn't read this setting yet";
+	if (f.kind != Field::Kind::Number || !setting.accepts(f.number)) {
+		char text[120];
+		snprintf(text, sizeof text, "%s has to be %g to %g in steps of %g", info->key, setting.low, setting.high, setting.step);
+		return text;
+	}
+	out = {info->index, f.number};
 	return "";
 }
 

@@ -2,12 +2,15 @@
 #include "discovery.h"
 
 #include <cmath>
+#include <cstdio>
 #include <commands.h>
 #include <json.h>
 
 namespace discovery {
 
 namespace {
+
+constexpr uint8_t kDesiredTemperature = 5, kNightBoost = 96;
 
 using hru::json::quoted;
 
@@ -248,6 +251,28 @@ void overrides(const hru::State &state, const Writer &w) {
 	w.control("button", "release_overrides", "Release overrides", "overrides", "\"payload_press\":\"release\"", kConfig);
 }
 
+// Home Assistant hides them at first, except the one that people change now and then.
+void settings(const hru::State &state, const Writer &w) {
+	for (const hru::SettingInfo &info : hru::settingList()) {
+		const hru::Setting &s = state.settings[info.index];
+		if (!info.writable || !s.known)
+			continue;
+		const std::string key = info.key, value = "(value_json.get('" + key + "') or {}).get('value')";
+		const uint8_t flags = kConfig | (info.index == kDesiredTemperature ? 0 : kHidden);
+		const std::string from = "\"state_topic\":\"~/settings\",\"value_template\":";
+		if (info.index == kNightBoost) {
+			w.control("switch", "setting_" + key, info.name, "settings", from + quoted("{% set v = " + value + " %}{{ none if v is none else 'ON' if v else 'OFF' }}") +
+				",\"payload_on\":" + quoted("{\"" + key + "\": 1}") + ",\"payload_off\":" + quoted("{\"" + key + "\": 0}") +
+				",\"state_on\":\"ON\",\"state_off\":\"OFF\"", flags);
+			continue;
+		}
+		char range[90];
+		snprintf(range, sizeof range, "\"min\":%g,\"max\":%g,\"step\":%g", s.low, s.high, s.step);
+		w.control("number", "setting_" + key, info.name, "settings", from + quoted("{{ " + value + " }}") + ",\"command_template\":" +
+			quoted("{\"" + key + "\": {{ value }}}") + ",\"mode\":\"box\"," + (*info.unit ? "\"unit_of_measurement\":" + quoted(info.unit) + "," : "") + range, flags);
+	}
+}
+
 } // namespace
 
 void forEach(const hru::State &state, const AddOn &addOn, const std::function<void(const std::string &, const std::string &)> &publish) {
@@ -276,6 +301,7 @@ void forEach(const hru::State &state, const AddOn &addOn, const std::function<vo
 		w.sensor({"hold_time", "Override time left", "s", kDuration, kDiagnostic}, "overrides", "hold_time", "Override time left", w.device());
 		overrides(state, w);
 	}
+	settings(state, w);
 	remotes(state, w);
 }
 

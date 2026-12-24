@@ -4,6 +4,8 @@
 
 #include "datatype.h"
 
+#include <string_view>
+
 namespace hru {
 
 inline constexpr size_t kSettingCount = 110;
@@ -27,6 +29,7 @@ struct SettingInfo {
 	const char *name;
 	const char *unit;
 	bool writable;
+	const char *effect; // what it influences
 };
 
 // All settings that the firmware shows, in the order of the settings screen.
@@ -34,6 +37,9 @@ std::span<const SettingInfo> settingList();
 
 // Null for a setting that the firmware leaves out.
 const SettingInfo *findSetting(uint8_t index);
+const SettingInfo *findSetting(std::string_view key);
+
+const char *name(SettingGroup group);
 
 // What the fan last said about a setting.
 struct Setting {
@@ -43,6 +49,9 @@ struct Setting {
 	double low = 0;
 	double high = 0;
 	double step = 0;
+
+	// The fan stores most values without a check. This one is within the range, and on a step.
+	bool accepts(double v) const;
 };
 
 using Settings = std::array<Setting, kSettingCount>;

@@ -16,7 +16,7 @@
 	button, input { font: inherit; margin: .15rem }
 </style>
 <h1>HRU 300</h1>
-<p>This version reads the unit. Over MQTT it can set modes, demands and overrides, and reset the filter and fault counters, but only after you allow changes.
+<p>This version reads the unit. Over MQTT it can set modes, demands, overrides and settings, and reset the filter and fault counters, but only after you allow changes.
 <section id="trial" hidden>
 	<b>This firmware is on trial.</b> The add-on goes back to <span id="previous1"></span> in <span id="left"></span>, or earlier if it keeps crashing.
 	<br><button data-firmware="keep">Keep this firmware</button>
@@ -29,7 +29,7 @@
 	<table id="bus"></table>
 </details>
 <details open><summary>Unit</summary><table id="unit"></table></details>
-<details><summary>Settings of the unit</summary><table id="settings"></table></details>
+<details id="unitsettings"><summary>Settings of the unit</summary><p>To change a setting, use Home Assistant or MQTT.</p><table id="settings"></table></details>
 <details open><summary>Log</summary><pre id="log"></pre></details>
 <details><summary>Messages on the bus</summary>
 	<button id="save">Save</button> <span id="count"></span>
@@ -101,6 +101,22 @@ async function post(path, body) {
 	refresh()
 }
 
+async function showSettings() {
+	let group
+	$('settings').replaceChildren(...(await (await fetch('/api/settings')).json()).flatMap(s => {
+		const row = document.createElement('tr'), value = s.value === undefined ? 'unknown' : `${s.value} ${s.unit}`
+		const range = s.writable && s.value !== undefined ? `${s.min} to ${s.max}, step ${s.step}` : ''
+		for (const text of [s.name, value, range, s.effect]) row.insertCell().textContent = text
+		if (s.group === group) return [row]
+		group = s.group
+		const head = document.createElement('tr'), cell = document.createElement('th')
+		cell.colSpan = 4
+		cell.textContent = group
+		head.append(cell)
+		return [head, row]
+	}))
+}
+
 async function refresh() {
 	try {
 		info = await (await fetch('/api/info')).json()
@@ -112,10 +128,10 @@ async function refresh() {
 		$('trial').hidden = !info.trial
 		$('left').textContent = Math.floor(info.trial_seconds / 60) + ' min ' + info.trial_seconds % 60 + ' s'
 		$('previous1').textContent = $('previous2').textContent = info.previous || 'nothing'
-		const {settings, zones, ...unit} = await (await fetch('/api/state')).json()
+		const {zones, ...unit} = await (await fetch('/api/state')).json()
 		table($('unit'), [...Object.entries(unit.device), ...Object.entries(unit.status), ...Object.entries(zones),
 			['overrides', unit.overrides], ...unit.remotes.map(r => ['remote ' + r.node, r])])
-		table($('settings'), Object.entries(settings))
+		if ($('unitsettings').open) await showSettings()
 		$('mqttstatus').textContent = (await (await fetch('/api/mqtt')).json()).status
 	} catch { say('The add-on doesn\'t answer.') }
 }
@@ -134,6 +150,7 @@ function connect() {
 }
 
 $('reading').onclick = () => post('/api/bus', {reading: !info.bus.reading})
+$('unitsettings').ontoggle = () => $('unitsettings').open && showSettings()
 $('limit').onsubmit = event => {
 	event.preventDefault()
 	post('/api/bus', {demand_limit: Number(event.target.minutes.value)})

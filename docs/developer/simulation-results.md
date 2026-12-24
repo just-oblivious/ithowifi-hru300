@@ -2,7 +2,7 @@
 
 The protocol library ran in a simulation of the unit. The simulation and the test program aren't in this repository.
 
-Run of 2026-12-24: 548 checks, no failures.
+Run of 2026-12-25: 572 checks, no failures.
 
 ## Setup
 
@@ -31,7 +31,8 @@ For comparison, 21 of 79 queries failed on a real unit.
 | Demands, with a time limit, and replaced by a sensor's demand | passed |
 | All 12 overrides, separately and together, their end by hold time, and their release | passed |
 | An override of another program that would never end | the library brought the hold time back |
-| All 54 writable settings, and six writes that have to be refused | passed |
+| All 54 writable settings, and seven writes that have to be refused | passed |
+| The desired temperature, changed in the menu of the display | The state had it within 10 s. |
 | Filter cleaned and filter replaced | every reset counted once |
 | Reading and clearing the fault counters and the fault history | passed |
 | Blocked messages | none reached the bus |
@@ -51,7 +52,7 @@ Commands that the unit confirmed took 2.7 s on the perfect bus and 4.5 s on the 
 
 ## The firmware with the simulated fan
 
-The whole firmware of the add-on also ran in QEMU, connected to the simulated fan, an MQTT broker, and Home Assistant. These are the results for the zones, the filter, and the faults:
+The whole firmware of the add-on also ran in QEMU, connected to the simulated fan, an MQTT broker, and Home Assistant. These are the results for the zones, the filter, the faults, and the settings:
 
 | case | result |
 |---|---|
@@ -66,6 +67,9 @@ The whole firmware of the add-on also ran in QEMU, connected to the simulated fa
 | Filter cleaned and filter replaced, over MQTT and from Home Assistant, with the warnings `W01` and `W02` | Each reset counted once, also with two messages at the same time, and the warning went away. |
 | A retained reset after a new connection | The add-on refused it. |
 | Clearing the fault counts and the fault history after `B02` | passed |
+| Writing the desired temperature, over MQTT and from Home Assistant | The fan and the state had the value. |
+| Settings with a value outside the range or between two steps, and settings that can't be changed | The add-on refused them, and nothing but queries left it. |
+| Another upper limit for the low speed | Home Assistant got the new range of the low speed. |
 
 ## What still needs the real unit
 

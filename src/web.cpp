@@ -124,6 +124,29 @@ esp_err_t getState(httpd_req_t *request) {
 		",\"settings\":" + json::settings(*state) + "}");
 }
 
+// All settings with their explanation, in the order of the page. Sent in parts, because it is long.
+esp_err_t getSettings(httpd_req_t *request) {
+	const auto state = bus::state();
+	httpd_resp_set_type(request, "application/json");
+	httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+	std::string out = "[";
+	for (const hru::SettingInfo &info : hru::settingList()) {
+		const hru::Setting &s = state->settings[info.index];
+		char value[120] = "";
+		if (s.known)
+			snprintf(value, sizeof value, ",\"value\":%g,\"min\":%g,\"max\":%g,\"step\":%g", s.value, s.low, s.high, s.step);
+		out += "{\"group\":" + quoted(name(info.group)) + ",\"key\":" + quoted(info.key) + ",\"name\":" + quoted(info.name) + ",\"unit\":" + quoted(info.unit) +
+			",\"effect\":" + quoted(info.effect) + ",\"writable\":" + (info.writable ? "true" : "false") + value + "}";
+		out += &info == &hru::settingList().back() ? "]" : ",";
+		if (out.size() < 1200 && out.back() != ']')
+			continue;
+		if (httpd_resp_send_chunk(request, out.data(), static_cast<ssize_t>(out.size())) != ESP_OK)
+			return ESP_FAIL;
+		out.clear();
+	}
+	return httpd_resp_send_chunk(request, nullptr, 0);
+}
+
 // The messages since the start, one per line: milliseconds, 1 if it is valid, and the bytes.
 esp_err_t getFirstMessages(httpd_req_t *request) {
 	httpd_resp_set_type(request, "text/tab-separated-values");
@@ -427,7 +450,7 @@ void add(const char *path, httpd_method_t method, esp_err_t (*handler)(httpd_req
 void begin() {
 	httpd_config_t config = HTTPD_DEFAULT_CONFIG();
 	config.stack_size = 10240;
-	config.max_uri_handlers = 16;
+	config.max_uri_handlers = 20;
 	config.max_open_sockets = kMaxClients + 3;
 	config.lru_purge_enable = true;
 	config.core_id = 0;
@@ -437,6 +460,7 @@ void begin() {
 	add("/api/state", HTTP_GET, getState);
 	add("/api/bus", HTTP_POST, postBus);
 	add("/api/bus/first", HTTP_GET, getFirstMessages);
+	add("/api/settings", HTTP_GET, getSettings);
 	add("/api/firmware", HTTP_POST, postFirmware);
 	add("/api/wifi", HTTP_POST, postWifi);
 	add("/api/mqtt", HTTP_GET, getMqtt);

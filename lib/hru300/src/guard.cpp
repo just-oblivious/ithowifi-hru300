@@ -39,8 +39,7 @@ Refusal checkSetting(Bytes d, const Settings &settings) {
 	if (!info || !info->writable)
 		return Refusal::Setting;
 	const Setting &s = settings[index];
-	const double value = s.datatype.decode(u32(d, 0));
-	return s.known && value >= s.low && value <= s.high ? Refusal::None : Refusal::SettingRange;
+	return s.accepts(s.datatype.decode(u32(d, 0))) ? Refusal::None : Refusal::SettingRange;
 }
 
 Refusal checkOverride(Bytes d, const Settings &settings) {
@@ -127,7 +126,7 @@ const char *text(Refusal refusal) {
 	case Refusal::Address: return "wrong address";
 	case Refusal::Message: return "message not allowed";
 	case Refusal::Setting: return "setting can't be changed";
-	case Refusal::SettingRange: return "setting out of range, or range not known yet";
+	case Refusal::SettingRange: return "setting out of range or between two steps, or range not known yet";
 	case Refusal::OverrideItem: return "unsupported override";
 	case Refusal::OverrideRange: return "override out of range";
 	case Refusal::HoldTime: return "hold time out of range";

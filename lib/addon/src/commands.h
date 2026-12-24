@@ -40,6 +40,14 @@ struct Zone {
 
 std::string parse(const std::vector<Field> &fields, uint8_t node, Zone &out);
 
+// One setting. Its range comes from the fan.
+struct SettingWrite {
+	uint8_t index = 0;
+	double value = 0;
+};
+
+std::string parse(const std::vector<Field> &fields, const hru::Settings &settings, SettingWrite &out);
+
 // From the name of a zone in topics.
 std::optional<uint8_t> findZone(std::string_view name);
 

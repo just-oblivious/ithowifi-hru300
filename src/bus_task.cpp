@@ -44,6 +44,12 @@ bool isReset(const hru::Frame &frame) {
 		frame == hru::jobs::filterReset(hru::FilterAction::Cleaned) || frame == hru::jobs::filterReset(hru::FilterAction::Replaced);
 }
 
+bool isSetting(const hru::Frame &frame) {
+	const hru::Bytes d = frame.data();
+	const auto *info = frame.is(hru::cls::kSetting, hru::Type::Change) && d.size() == 19 ? hru::findSetting(d[17]) : nullptr;
+	return info && info->writable;
+}
+
 // The library refuses changes until allowWrites(). This is a second lock that doesn't depend on it.
 bool mayLeave(const hru::Frame &frame) {
 	if (frame.messageClass() == hru::cls::kMenu) // even a query can change something here
@@ -52,7 +58,7 @@ bool mayLeave(const hru::Frame &frame) {
 	const bool forZone = rtu && hru::node::isZone(rtu->node);
 	if (frame.dest() == hru::kFan)
 		return frame.type() == static_cast<uint8_t>(hru::Type::Query) ||
-			(control && (frame.is(hru::cls::kOverride, hru::Type::Change) || isReset(frame) || (forZone && rtu->is(hru::Function::Report))));
+			(control && (frame.is(hru::cls::kOverride, hru::Type::Change) || isReset(frame) || isSetting(frame) || (forZone && rtu->is(hru::Function::Report))));
 	return rtu && (rtu->is(hru::Function::Read) || (control && forZone && rtu->is(hru::Function::Write)));
 }
 
@@ -286,6 +292,10 @@ uint32_t clearFaultCounts() {
 
 uint32_t clearFaultHistory() {
 	return command([] { return client->clearFaultHistory(); });
+}
+
+uint32_t writeSetting(uint8_t index, double value) {
+	return command([&] { return client->writeSetting(index, value); });
 }
 
 bool setDemandLimit(uint32_t minutes) {

@@ -616,10 +616,13 @@ public:
 			if (!reply)
 				return noReply();
 			const auto raw = setting.datatype.encode(value_);
-			if (!raw || check(settingWrite(index_, *raw), client.state().settings) != Refusal::None)
+			if (!raw || !setting.accepts(value_) || check(settingWrite(index_, *raw), client.state().settings) != Refusal::None)
 				return Step::finish(Outcome::Refused, Reason::Invalid);
-			if (setting.datatype.encode(setting.value) == raw)
+			if (setting.datatype.encode(setting.value) == raw) {
+				if (writes_ && findSetting(index_)->group == SettingGroup::FanSpeeds)
+					client.onSpeedsChanged();
 				return Step::finish();
+			}
 			if (++writes_ > kMaxWrites)
 				return Step::finish(Outcome::NotConfirmed, Reason::Unchanged);
 			stage_ = Stage::Written;

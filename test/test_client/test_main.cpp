@@ -352,6 +352,18 @@ static void test_lost_replies() {
 	TEST_ASSERT_EQUAL(210, u.settings[5]);
 }
 
+static void test_a_change_on_the_display_is_read() {
+	Unit u;
+	u.start();
+	u.run(10);
+	u.settings[5] = 190;
+	std::vector<uint8_t> data(29);
+	data[0] = 1;
+	u.later(*Frame::build(kFan, cls::kMenu, Type::Change, data));
+	u.run(5);
+	TEST_ASSERT_EQUAL_DOUBLE(190, u.client.state().settings[5].value);
+}
+
 static void test_polls_without_a_reply_come_back() {
 	Unit u;
 	u.dropReplies = 12; // all tries of the first three polls
@@ -443,6 +455,7 @@ int main() {
 	RUN_TEST(test_mode_of_the_fan_is_not_sent_back);
 	RUN_TEST(test_remote_after_a_mode_of_the_add_on);
 	RUN_TEST(test_first_report_of_a_sensor_keeps_the_demand);
+	RUN_TEST(test_a_change_on_the_display_is_read);
 	RUN_TEST(test_polls_without_a_reply_come_back);
 	RUN_TEST(test_refusals);
 	return UNITY_END();

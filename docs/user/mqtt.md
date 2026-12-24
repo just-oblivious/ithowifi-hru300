@@ -18,7 +18,7 @@ The add-on only reads until you allow it to change the unit.
 1. On the add-on's page, click **Allow changes**.
 2. Confirm that the add-on is in an HRU ECO 300.
 
-You can then [set the mode, the demand, or a timer](zones.md), [override a sensor or a valve](overrides.md), and [reset the filter warning and the fault history](filter-and-faults.md). The add-on remembers your choice after a restart.
+You can then [set the mode, the demand, or a timer](zones.md), [override a sensor or a valve](overrides.md), [change a setting of the unit](settings.md), and [reset the filter warning and the fault history](filter-and-faults.md). The add-on remembers your choice after a restart.
 
 To go back to reading only, click **Stop allowing changes**. Overrides that are on then end after their hold time. Modes and demands stay as they are.
 

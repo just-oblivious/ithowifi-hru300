@@ -227,7 +227,7 @@ static void test_override_entities() {
 	TEST_ASSERT_FALSE(findEntities(s, true).contains(speed)); // its range is a setting
 	s.settings[53].known = true;
 	s.settings[53].value = 2250;
-	TEST_ASSERT_EQUAL(1 + hru::overrideList().size() + 1, findEntities(s, true).size());
+	TEST_ASSERT_EQUAL(1 + hru::overrideList().size() + 2, findEntities(s, true).size()); // the release button and the setting
 	TEST_ASSERT_TRUE(findEntities(s, true).contains(speed));
 	TEST_ASSERT_EQUAL(1, findEntities(s).size());
 }
@@ -257,6 +257,42 @@ static void test_zone_commands() {
 	TEST_ASSERT_FALSE(parse({{"mode", Kind::Text, 0, "medium"}}, node::kHouse));
 	TEST_ASSERT_TRUE(commands::findZone("living") == node::kLiving);
 	TEST_ASSERT_FALSE(commands::findZone("attic").has_value());
+}
+
+static hru::Settings exampleSettings() {
+	hru::Settings s;
+	s[5] = {true, {}, 21, 12, 25.5, 0.1};
+	s[96] = {true, {}, 1, 0, 1, 1};
+	s[45] = {true, {}, 6, 1, 16, 1};
+	return s;
+}
+
+static void test_setting_commands() {
+	using Kind = commands::Field::Kind;
+	const hru::Settings settings = exampleSettings();
+	commands::SettingWrite out;
+	const auto parse = [&](std::vector<commands::Field> fields) { return commands::parse(fields, settings, out); };
+	TEST_ASSERT_EQUAL_STRING("", parse({{"desired_temperature", Kind::Number, 20.3}}).c_str());
+	TEST_ASSERT_EQUAL(5, out.index);
+	TEST_ASSERT_EQUAL_DOUBLE(20.3, out.value);
+	TEST_ASSERT_EQUAL_STRING("", parse({{"desired_temperature", Kind::Number, 25.5}}).c_str());
+	TEST_ASSERT_EQUAL_STRING("desired_temperature has to be 12 to 25.5 in steps of 0.1", parse({{"desired_temperature", Kind::Number, 25.6}}).c_str());
+	for (const std::vector<commands::Field> &bad : std::vector<std::vector<commands::Field>>{
+			{}, {{"desired_temperature", Kind::Number, 20.35}}, {{"desired_temperature", Kind::Number, NAN}}, {{"desired_temperature", Kind::Null}},
+			{{"desired_temperature", Kind::Text, 0, "21"}}, {{"desired_temperature", Kind::Number, 21}, {"night_boost", Kind::Number, 1}},
+			{{"radio_setting", Kind::Number, 6}}, {{"low_speed", Kind::Number, 1000}}, {{"calibration", Kind::Number, 1}}})
+		TEST_ASSERT_FALSE(parse(bad).empty());
+}
+
+static void test_setting_entities() {
+	hru::State s;
+	s.device = {7, 1, 11, 10};
+	s.settings = exampleSettings();
+	TEST_ASSERT_EQUAL(0, findEntities(s).size());
+	const auto entities = findEntities(s, true);
+	TEST_ASSERT_EQUAL(2, entities.size()); // nothing for a setting that can't be changed
+	TEST_ASSERT_TRUE(entities.contains("homeassistant/number/hru300_0a0b0c/setting_desired_temperature/config"));
+	TEST_ASSERT_TRUE(entities.contains("homeassistant/switch/hru300_0a0b0c/setting_night_boost/config"));
 }
 
 static void test_override_commands() {
@@ -298,5 +334,7 @@ int main() {
 	RUN_TEST(test_override_entities);
 	RUN_TEST(test_override_commands);
 	RUN_TEST(test_zone_commands);
+	RUN_TEST(test_setting_commands);
+	RUN_TEST(test_setting_entities);
 	return UNITY_END();
 }

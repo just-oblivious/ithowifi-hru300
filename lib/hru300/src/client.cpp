@@ -17,6 +17,7 @@ constexpr Time kRestoreDelay = 35 * kSecond; // the fan sets up its nodes, and p
 constexpr Time kZonesFollow = 20 * kSecond;  // a change to one zone reaches the other one within this time
 constexpr uint8_t kMaxTimer = 30;
 constexpr Time kPollAgain = 15 * kSecond;     // after a poll without a reply
+constexpr uint8_t kMenuSettings = 5;         // 0 to 2 are the speeds, and 5 is the desired temperature
 constexpr Time kSettingsCheck = 30 * kSecond; // looks for settings that are still missing
 // After a start the fan drives its valves to their end stops, one after another, in about 45 s. An override during that
 // time cancels the move, and then the fan has the wrong position until its next start.
@@ -216,6 +217,9 @@ bool Client::isReply(const Frame &frame) const {
 void Client::decode(const Frame &frame) {
 	if (const auto rtu = Rtu::parse(frame))
 		return decodeTunnel(frame, *rtu);
+	// The menus of the display change a few settings.
+	if (frame.is(cls::kMenu, Type::Change) && !frame.data().empty() && (frame.data()[0] == 1 || frame.data()[0] == 2))
+		onSpeedsChanged();
 	if (frame.source() != kFan || frame.type() != static_cast<uint8_t>(Type::Report))
 		return;
 	const Bytes d = frame.data();
@@ -525,6 +529,12 @@ void Client::sendDemand(uint8_t node, uint8_t percent) {
 	enqueue(jobs::send(reportRegisters(node, r)));
 }
 
+// Some of them are the range of others, so read all of them again.
+void Client::onSpeedsChanged() {
+	speedsChanged_ = true;
+	due_[static_cast<size_t>(Poll::Settings)] = now_ + kSecond;
+}
+
 // ---- running jobs ----
 
 void Client::tick(Time now) {
@@ -684,8 +694,9 @@ std::unique_ptr<Job> Client::makePoll(Poll poll) {
 			if (all)
 				settingsReadAt_ = now_;
 			for (const SettingInfo &s : settingList())
-				if (all || !state_.settings[s.index].known)
+				if (all || !state_.settings[s.index].known || (speedsChanged_ && s.index <= kMenuSettings))
 					enqueueLow(jobs::read(jobs::settingQuery(s.index)));
+			speedsChanged_ = false;
 		}
 		return nullptr;
 	default: return nullptr;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Connects the protocol library to the I2C bus.
 //
-// The only changes that can leave the add-on are modes, demands, overrides, and resets of the filter and the faults, and only after the user has allowed them.
+// The only changes that can leave the add-on are modes, demands, overrides, settings, and resets of the filter and the faults, and only after the user has allowed them.
 #pragma once
 
 #include <cstdint>
@@ -43,6 +43,7 @@ uint32_t setDemand(uint8_t node, std::optional<uint8_t> percent);
 uint32_t resetFilter(hru::FilterAction action);
 uint32_t clearFaultCounts();
 uint32_t clearFaultHistory();
+uint32_t writeSetting(uint8_t index, double value);
 std::vector<hru::Result> takeResults();
 
 // Ends a demand that hasn't been sent again for this many minutes. 0 switches it off. False when it is too long.
