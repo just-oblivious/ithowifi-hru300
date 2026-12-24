@@ -104,9 +104,9 @@ std::string status(const State &s) {
 	if (s.status) {
 		const Status &x = *s.status;
 		o.add("fault", x.fault).text("mode", key(x.mode));
-		o.add("outside_temperature", x.outsideTemperature).add("intake_temperature", x.intakeTemperature);
-		o.add("supply_flow", x.supplyFlow).add("supply_temperature", x.supplyTemperature);
-		o.add("extract_temperature", x.extractTemperature).add("exhaust_temperature", x.exhaustTemperature);
+		o.maybe("outside_temperature", x.outsideTemperature).maybe("intake_temperature", x.intakeTemperature);
+		o.add("supply_flow", x.supplyFlow).maybe("supply_temperature", x.supplyTemperature);
+		o.maybe("extract_temperature", x.extractTemperature).maybe("exhaust_temperature", x.exhaustTemperature);
 		o.add("extract_flow", x.extractFlow);
 		o.add("fan_speed_relative", x.fanSpeedRelative).add("fan_speed_absolute", x.fanSpeedAbsolute);
 		o.add("control_hysteresis", x.controlHysteresis).add("cooling_timer", x.coolingTimer).add("heating_timer", x.heatingTimer);
@@ -115,7 +115,7 @@ std::string status(const State &s) {
 		o.add("frost_hysteresis", x.frostHysteresis).maybe("frost_valve_open", frostValveOpen(x.frostValveSteps, s.settings));
 		o.add("frost_hours", x.frostHours).add("frost_speed_reduction", x.frostSpeedReduction);
 		o.add("frost_sample_timer", x.frostSampleTimer).add("fan_speed", x.fanSpeed);
-		o.add("extract_probe_heated", x.extractProbeHeated).add("supply_probe_heated", x.supplyProbeHeated);
+		o.maybe("extract_probe_heated", x.extractProbeHeated).maybe("supply_probe_heated", x.supplyProbeHeated);
 		o.add("flow_setpoint", x.flowSetpoint).flag("adjusting", x.adjusting);
 		o.add("fan_current_raw", x.fanCurrentRaw).add("fan_current_setpoint_raw", x.fanCurrentSetpointRaw);
 		o.maybe("humidity", x.humidity).maybe("co2", x.co2);

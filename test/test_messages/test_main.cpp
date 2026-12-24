@@ -85,8 +85,8 @@ static void test_status() {
 									"13 00 05 78 00 00 00 00 00 00 06 AE 0A 56 03 E8 00 00 00 1E 9A 00 00 FF 02 27"));
 	TEST_ASSERT_TRUE(s.has_value());
 	TEST_ASSERT_EQUAL_STRING("heat_recovery", key(s->mode));
-	TEST_ASSERT_FLOAT_WITHIN(0.001, 10.0, s->outsideTemperature);
-	TEST_ASSERT_FLOAT_WITHIN(0.001, 6.1, s->intakeTemperature);
+	TEST_ASSERT_FLOAT_WITHIN(0.001, 10.0, s->outsideTemperature.value());
+	TEST_ASSERT_FLOAT_WITHIN(0.001, 6.1, s->intakeTemperature.value());
 	TEST_ASSERT_FLOAT_WITHIN(0.01, 404.5, s->supplyFlow);
 	TEST_ASSERT_FLOAT_WITHIN(0.001, 0, s->bypassOpen);
 	TEST_ASSERT_EQUAL(19, s->supplySetpoint);
@@ -96,6 +96,10 @@ static void test_status() {
 	TEST_ASSERT_FALSE(s->humidity.has_value());
 	TEST_ASSERT_EQUAL(551, s->co2.value());
 	TEST_ASSERT_FALSE(decodeStatus(hex("00 04")).has_value());
+	const auto broken = decodeStatus(hex("34 06 03 E8 80 00 00 00 08 22 08 2E 05 50 07 21 72 91 00 00 00 00 4D 57 72 C8 "
+										 "13 00 05 78 00 00 00 00 00 00 06 AE 0A 56 03 E8 00 00 00 1E 9A 00 00 FF 02 27"));
+	TEST_ASSERT_FALSE(broken->intakeTemperature.has_value());
+	TEST_ASSERT_FLOAT_WITHIN(0.001, 20.82, broken->supplyTemperature.value());
 	TEST_ASSERT_TRUE(isKnownStatusFormat(hex("00 00 92 92 11 92 92 92 11 0F 0F 00 00 00 12 12 0F 00 01 10 10 10 10 10 92 92 10 00 10 10 0F 10")));
 	TEST_ASSERT_FALSE(isKnownStatusFormat(hex("00 00 92 92")));
 }

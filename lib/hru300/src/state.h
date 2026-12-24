@@ -42,12 +42,13 @@ struct DeviceType {
 struct Status {
 	uint8_t fault = 0;
 	OperatingMode mode = OperatingMode::Standby;
-	float outsideTemperature = 0;
-	float intakeTemperature = 0; // T_blend
+	// A temperature is empty when its sensor is broken.
+	std::optional<float> outsideTemperature;
+	std::optional<float> intakeTemperature; // T_blend
 	float supplyFlow = 0;
-	float supplyTemperature = 0;
-	float extractTemperature = 0;
-	float exhaustTemperature = 0;
+	std::optional<float> supplyTemperature;
+	std::optional<float> extractTemperature;
+	std::optional<float> exhaustTemperature;
 	float extractFlow = 0;
 	float fanSpeedRelative = 0;
 	float fanSpeedAbsolute = 0;
@@ -64,8 +65,8 @@ struct Status {
 	uint16_t frostSpeedReduction = 0;
 	uint16_t frostSampleTimer = 0;
 	uint16_t fanSpeed = 0;
-	float extractProbeHeated = 0;
-	float supplyProbeHeated = 0;
+	std::optional<float> extractProbeHeated;
+	std::optional<float> supplyProbeHeated;
 	uint16_t flowSetpoint = 0;
 	bool adjusting = false;
 	uint16_t fanCurrentRaw = 0; // the service tool calls it a current in mA, but the values are too high for that

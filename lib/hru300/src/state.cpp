@@ -16,9 +16,14 @@ public:
 		at_ += 2;
 		return u16(data_, at_ - 2);
 	}
-	float hundredths() { return static_cast<int16_t>(word()) / 100.0f; }
+	std::optional<float> temperature() {
+		const auto raw = static_cast<int16_t>(word());
+		return raw == kOpenCircuit ? std::nullopt : std::optional(raw / 100.0f);
+	}
 
 private:
+	static constexpr int16_t kOpenCircuit = -0x8000; // what the fan reports for a sensor without a connection
+
 	Bytes data_;
 	size_t at_ = 0;
 };
@@ -105,12 +110,12 @@ std::optional<Status> decodeStatus(Bytes d) {
 	Status s;
 	s.fault = r.byte();
 	s.mode = OperatingMode{r.byte()};
-	s.outsideTemperature = r.hundredths();
-	s.intakeTemperature = r.hundredths();
+	s.outsideTemperature = r.temperature();
+	s.intakeTemperature = r.temperature();
 	s.supplyFlow = r.word() / 10.0f;
-	s.supplyTemperature = r.hundredths();
-	s.extractTemperature = r.hundredths();
-	s.exhaustTemperature = r.hundredths();
+	s.supplyTemperature = r.temperature();
+	s.extractTemperature = r.temperature();
+	s.exhaustTemperature = r.temperature();
 	s.extractFlow = r.word() / 10.0f;
 	s.fanSpeedRelative = r.byte() / 2.0f;
 	s.fanSpeedAbsolute = r.byte() / 2.0f;
@@ -127,8 +132,8 @@ std::optional<Status> decodeStatus(Bytes d) {
 	s.frostSpeedReduction = r.word();
 	s.frostSampleTimer = r.word();
 	s.fanSpeed = r.word();
-	s.extractProbeHeated = r.hundredths();
-	s.supplyProbeHeated = r.hundredths();
+	s.extractProbeHeated = r.temperature();
+	s.supplyProbeHeated = r.temperature();
 	s.flowSetpoint = r.word();
 	s.adjusting = r.byte() != 0;
 	s.fanCurrentRaw = r.word();
