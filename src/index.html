@@ -150,14 +150,14 @@
 	#settinglist :disabled { opacity: .7 }
 	.setting { display: grid; grid-template-columns: 15.5rem 12.5rem 8.5rem minmax(0, 1fr); align-items: center; gap: 0 .8rem; padding: .16rem 0; border-top: 1px solid var(--line); line-height: 1.3 }
 	h2 + .setting { border-top: 0 }
-	.info { display: contents }
+	.setting .info { display: contents }
 	#nights { border-top: 1px solid var(--line); padding-top: .4rem }
 	#nights table { width: auto }
 	#nights td, #nights th { padding: .16rem 1.5rem .16rem 0; vertical-align: middle }
 	@media (max-width: 800px) {
 		.setting { grid-template-columns: minmax(0, 1fr) auto; padding: .3rem 0 }
 		.setting form { justify-content: flex-end }
-		.info { display: block; grid-column: 1 / -1; line-height: 1.25 }
+		.setting .info { display: block; grid-column: 1 / -1; line-height: 1.25 }
 		.range:not(:empty)::after { content: ' · ' }
 		#nights td, #nights th { padding-right: .5rem }
 		#nights input { width: 3.6rem }
