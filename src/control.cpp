@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "control.h"
+
+#include <algorithm>
+#include <cJSON.h>
+#include <memory>
+
+#include <client.h>
+#include <commands.h>
+#include <esp_log.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+
+#include "bus_task.h"
+
+namespace control {
+
+namespace {
+
+constexpr const char *kTag = "control";
+
+// One command of a user can need several commands to the unit.
+struct Pending {
+	Origin origin;
+	Report report;
+	std::vector<uint32_t> ids;
+	hru::Result result;
+};
+std::vector<Pending> pending; // under the mutex
+SemaphoreHandle_t mutex;
+
+class Lock {
+public:
+	Lock() { xSemaphoreTake(mutex, portMAX_DELAY); }
+	~Lock() { xSemaphoreGive(mutex); }
+};
+
+// False when the message isn't a JSON object.
+bool readFields(const std::string &payload, std::vector<commands::Field> &out) {
+	const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> json(cJSON_ParseWithLength(payload.data(), payload.size()), cJSON_Delete);
+	if (!cJSON_IsObject(json.get()))
+		return false;
+	const cJSON *item;
+	cJSON_ArrayForEach(item, json.get()) {
+		using Kind = commands::Field::Kind;
+		const Kind kind = cJSON_IsNumber(item) ? Kind::Number : cJSON_IsNull(item) ? Kind::Null : cJSON_IsString(item) ? Kind::Text : Kind::Other;
+		out.push_back({item->string, kind, item->valuedouble, kind == Kind::Text ? item->valuestring : ""});
+	}
+	return true;
+}
+
+// These start the commands of a message. Empty when that worked, else why not.
+std::string startZone(const std::string &payload, uint8_t node, std::vector<uint32_t> &ids) {
+	std::vector<commands::Field> fields;
+	if (!readFields(payload, fields))
+		return "the message isn't a JSON object";
+	commands::Zone wanted;
+	if (std::string problem = commands::parse(fields, node, wanted); !problem.empty())
+		return problem;
+	if (wanted.timer)
+		ids.push_back(bus::setTimer(node, *wanted.timer));
+	if (wanted.mode)
+		ids.push_back(bus::setMode(node, *wanted.mode));
+	if (wanted.changesDemand)
+		ids.push_back(bus::setDemand(node, wanted.demand));
+	return "";
+}
+
+std::string startOverrides(const std::string &payload, std::vector<uint32_t> &ids) {
+	if (payload == "release") {
+		ids.push_back(bus::releaseOverrides());
+	} else {
+		std::vector<commands::Field> fields;
+		if (!readFields(payload, fields))
+			return "the message isn't a JSON object";
+		commands::Overrides wanted;
+		if (std::string problem = commands::parse(fields, wanted); !problem.empty())
+			return problem;
+		if (!wanted.set.empty())
+			ids.push_back(bus::setOverrides(std::move(wanted.set), wanted.hold));
+		for (const uint8_t i : wanted.release)
+			ids.push_back(bus::releaseOverride(i));
+	}
+	return "";
+}
+
+std::string startSetting(const std::string &payload, std::vector<uint32_t> &ids) {
+	std::vector<commands::Field> fields;
+	if (!readFields(payload, fields))
+		return "the message isn't a JSON object";
+	const auto state = bus::state();
+	commands::SettingWrite wanted;
+	if (std::string problem = commands::parse(fields, state->settings, wanted); !problem.empty())
+		return problem;
+	ids.push_back(bus::writeSetting(wanted.index, wanted.value));
+	return "";
+}
+
+std::string startReset(const std::string &command, const std::string &payload, std::vector<uint32_t> &ids) {
+	const bool filter = command == "filter";
+	if (filter && payload == "cleaned")
+		ids.push_back(bus::resetFilter(hru::FilterAction::Cleaned));
+	else if (filter && payload == "replaced")
+		ids.push_back(bus::resetFilter(hru::FilterAction::Replaced));
+	else if (!filter && payload == "clear_counters")
+		ids.push_back(bus::clearFaultCounts());
+	else if (!filter && payload == "clear_history")
+		ids.push_back(bus::clearFaultHistory());
+	else
+		return filter ? "the message has to be cleaned or replaced" : "the message has to be clear_counters or clear_history";
+	return "";
+}
+
+std::string start(const std::string &command, const std::string &payload, std::vector<uint32_t> &ids) {
+	std::string problem;
+	if (command == "overrides")
+		problem = startOverrides(payload, ids);
+	else if (command == "settings")
+		problem = startSetting(payload, ids);
+	else if (command == "filter" || command == "faults")
+		problem = startReset(command, payload, ids);
+	else if (const auto node = command.starts_with("zone/") ? commands::findZone(command.substr(5)) : std::nullopt)
+		problem = startZone(payload, *node, ids);
+	else
+		problem = "unknown zone";
+	if (problem.empty() && std::ranges::find(ids, 0u) != ids.end())
+		problem = "the add-on isn't reading the unit";
+	return problem;
+}
+
+void finish(Pending &p, hru::Outcome outcome, const std::string &reason) {
+	p.report.outcome = key(outcome);
+	p.report.reason = reason;
+	// Something may send the same command every minute, so only a problem is worth a line in the log.
+	if (!reason.empty())
+		ESP_LOGW(kTag, "%s %s: %s, %s", p.report.command.c_str(), p.report.payload.c_str(), p.report.outcome, reason.c_str());
+}
+
+} // namespace
+
+void begin() { mutex = xSemaphoreCreateMutex(); }
+
+void submit(Origin origin, uint32_t id, std::string command, std::string payload) {
+	const Lock lock; // until the command is in the list, or its result could come too early
+	Pending p{origin, {std::move(command), std::move(payload), nullptr, {}, id}, {}, {}};
+	if (const std::string problem = start(p.report.command, p.report.payload, p.ids); !problem.empty()) {
+		p.ids.clear();
+		finish(p, hru::Outcome::Refused, problem);
+	}
+	pending.push_back(std::move(p));
+}
+
+std::vector<Report> takeReports(Origin origin) {
+	const Lock lock;
+	for (const hru::Result &r : bus::takeResults())
+		for (Pending &p : pending)
+			if (std::erase(p.ids, r.id)) {
+				if (r.outcome > p.result.outcome) // the worst one counts
+					p.result = r;
+				if (p.ids.empty())
+					finish(p, p.result.outcome, hru::text(p.result.reason));
+			}
+	std::vector<Report> out;
+	std::erase_if(pending, [&](Pending &p) {
+		if (p.origin != origin || !p.report.outcome)
+			return false;
+		out.push_back(std::move(p.report));
+		return true;
+	});
+	return out;
+}
+
+} // namespace control

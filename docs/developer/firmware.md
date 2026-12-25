@@ -10,8 +10,9 @@ This version shows the state of the unit, the log, and every message on the I2C 
 2. `recovery` decides whether this firmware may run.
 3. `bus_task` looks for the board and starts the sniffer. After three crashes in a row, the firmware skips this step.
 4. `network` connects to WiFi or starts the access point.
-5. `mqtt` connects to the broker. After three crashes in a row, the firmware skips this step.
-6. `web` serves the page and accepts updates.
+5. `control` gets ready for commands. MQTT and the page both use it, so the same names, messages, and checks apply to both.
+6. `mqtt` connects to the broker. After three crashes in a row, the firmware skips this step.
+7. `web` serves the page and accepts updates.
 
 The bus comes before the network because the fan and the add-on start at the same moment after a power cut. The first messages are over by the time that WiFi connects. `bus_task` keeps them in a buffer of 40 kB, which holds about a minute. `/api/bus/first` returns them.
 
@@ -78,7 +79,7 @@ The board has two extra pins for that. `sniffer` gets an interrupt at a start co
 
 The add-on gets its power from the fan, so a power cut erases the memory of both. `keepDemands()` therefore stores the demands of the add-on in the NVS number `demands`, one byte for each zone. It looks every 15 s and stores a demand that is the same twice in a row, which saves writes to the flash. After a power cut it waits 90 s before it sends the demands, because each CO₂ sensor reports a demand of 0 when the bridge first hears it. After another restart it waits 10 s.
 
-The add-on only listens until you click **Start reading**. It remembers that choice after a restart.
+The add-on starts with queries after every restart. **Pause reading** on the **Debug** screen stops them.
 
 ## The web server
 
@@ -94,8 +95,28 @@ A website that is open in your browser can send requests to the add-on. The add-
 | `/api/bus/first` | GET | the messages since the start: milliseconds, `1` if the message is valid, and the bytes |
 | `/api/firmware` | POST | `{"action": "keep"}`, `"previous"`, or `"restart"` |
 | `/api/wifi` | POST | new WiFi settings, or `{"forget": true}` |
+| `/api/mqtt` | GET, POST | the MQTT settings, without the password in the answer |
 | `/update` | POST | a firmware file as `application/octet-stream` |
-| `/ws` | websocket | new log lines and bus messages |
+| `/ws` | websocket | commands from the page, and everything that changes |
+
+### The websocket
+
+A page sends a command with the topic and the message of MQTT, and with a number of its own:
+
+```json
+{"id": 1, "command": "zone/living", "payload": "{\"mode\": \"low\"}"}
+```
+
+The add-on sends these objects:
+
+| member | content |
+|---|---|
+| `state` | the parts of the state that have changed: `device`, `status`, `zones`, `overrides`, `remotes`, and `addon`. A new page gets all of them. |
+| `results` | for each finished command its `id`, `outcome`, and `reason` |
+| `log` | new log lines. If `whole_log` is true, they replace the ones that the page has. |
+| `bus` | new bus messages: milliseconds, `1` if the message is valid, and the bytes |
+
+Every page gets the same objects, so a page ignores results with an unknown `id`.
 
 There is no password. Everyone on the network can use these paths.
 

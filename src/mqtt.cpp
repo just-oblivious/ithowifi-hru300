@@ -3,15 +3,12 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cJSON.h>
 #include <deque>
 #include <functional>
 #include <map>
 #include <memory>
 #include <vector>
 
-#include <client.h>
-#include <commands.h>
 #include <discovery.h>
 #include <esp_app_desc.h>
 #include <esp_log.h>
@@ -23,6 +20,7 @@
 #include <mqtt_client.h>
 
 #include "bus_task.h"
+#include "control.h"
 #include "network.h"
 #include "storage.h"
 
@@ -58,14 +56,6 @@ struct Message {
 	const char *problem = nullptr;
 };
 std::deque<Message> inbox; // under the mutex
-
-// A command that waits for its results. One message can need several commands.
-struct Pending {
-	std::string command, payload;
-	std::vector<uint32_t> ids;
-	hru::Result result;
-};
-std::vector<Pending> pending; // used by the task only
 
 constexpr uint32_t bit(hru::Part part) { return 1u << static_cast<unsigned>(part); }
 
@@ -221,105 +211,9 @@ void stop(const MqttSettings &old, const MqttSettings &next) {
 	connected = newSession = false;
 }
 
-void report(const std::string &base, const std::string &command, const std::string &payload, const char *outcome, const std::string &reason) {
-	// Something may send the same command every minute, so only a problem is worth a line in the log.
-	if (!reason.empty())
-		ESP_LOGW(kTag, "%s %s: %s, %s", command.c_str(), payload.c_str(), outcome, reason.c_str());
-	publish(base + "/result", "{\"command\":" + quoted(command) + ",\"payload\":" + quoted(payload) + ",\"outcome\":\"" + outcome +
-		"\",\"reason\":" + (reason.empty() ? "null" : quoted(reason)) + "}", false);
-}
-
-// False when the message isn't a JSON object.
-bool readFields(const std::string &payload, std::vector<commands::Field> &out) {
-	const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> json(cJSON_ParseWithLength(payload.data(), payload.size()), cJSON_Delete);
-	if (!cJSON_IsObject(json.get()))
-		return false;
-	const cJSON *item;
-	cJSON_ArrayForEach(item, json.get()) {
-		using Kind = commands::Field::Kind;
-		const Kind kind = cJSON_IsNumber(item) ? Kind::Number : cJSON_IsNull(item) ? Kind::Null : cJSON_IsString(item) ? Kind::Text : Kind::Other;
-		out.push_back({item->string, kind, item->valuedouble, kind == Kind::Text ? item->valuestring : ""});
-	}
-	return true;
-}
-
-// These start the commands of a message. Empty when that worked, else why not.
-std::string startZone(const std::string &payload, uint8_t node, std::vector<uint32_t> &ids) {
-	std::vector<commands::Field> fields;
-	if (!readFields(payload, fields))
-		return "the message isn't a JSON object";
-	commands::Zone wanted;
-	if (std::string problem = commands::parse(fields, node, wanted); !problem.empty())
-		return problem;
-	if (wanted.timer)
-		ids.push_back(bus::setTimer(node, *wanted.timer));
-	if (wanted.mode)
-		ids.push_back(bus::setMode(node, *wanted.mode));
-	if (wanted.changesDemand)
-		ids.push_back(bus::setDemand(node, wanted.demand));
-	return "";
-}
-
-std::string startOverrides(const std::string &payload, std::vector<uint32_t> &ids) {
-	if (payload == "release") {
-		ids.push_back(bus::releaseOverrides());
-	} else {
-		std::vector<commands::Field> fields;
-		if (!readFields(payload, fields))
-			return "the message isn't a JSON object";
-		commands::Overrides wanted;
-		if (std::string problem = commands::parse(fields, wanted); !problem.empty())
-			return problem;
-		if (!wanted.set.empty())
-			ids.push_back(bus::setOverrides(std::move(wanted.set), wanted.hold));
-		for (const uint8_t i : wanted.release)
-			ids.push_back(bus::releaseOverride(i));
-	}
-	return "";
-}
-
-std::string startSetting(const std::string &payload, std::vector<uint32_t> &ids) {
-	std::vector<commands::Field> fields;
-	if (!readFields(payload, fields))
-		return "the message isn't a JSON object";
-	const auto state = bus::state();
-	commands::SettingWrite wanted;
-	if (std::string problem = commands::parse(fields, state->settings, wanted); !problem.empty())
-		return problem;
-	ids.push_back(bus::writeSetting(wanted.index, wanted.value));
-	return "";
-}
-
-std::string startReset(const std::string &command, const std::string &payload, std::vector<uint32_t> &ids) {
-	const bool filter = command == "filter";
-	if (filter && payload == "cleaned")
-		ids.push_back(bus::resetFilter(hru::FilterAction::Cleaned));
-	else if (filter && payload == "replaced")
-		ids.push_back(bus::resetFilter(hru::FilterAction::Replaced));
-	else if (!filter && payload == "clear_counters")
-		ids.push_back(bus::clearFaultCounts());
-	else if (!filter && payload == "clear_history")
-		ids.push_back(bus::clearFaultHistory());
-	else
-		return filter ? "the message has to be cleaned or replaced" : "the message has to be clear_counters or clear_history";
-	return "";
-}
-
-std::string start(const std::string &command, const std::string &payload, std::vector<uint32_t> &ids) {
-	std::string problem;
-	if (command == "overrides")
-		problem = startOverrides(payload, ids);
-	else if (command == "settings")
-		problem = startSetting(payload, ids);
-	else if (command == "filter" || command == "faults")
-		problem = startReset(command, payload, ids);
-	else if (const auto node = command.starts_with("zone/") ? commands::findZone(command.substr(5)) : std::nullopt)
-		problem = startZone(payload, *node, ids);
-	else
-		problem = "unknown zone";
-	if (problem.empty() && std::ranges::find(ids, 0u) != ids.end())
-		problem = "the add-on isn't reading the unit";
-	return problem;
+void report(const std::string &base, const control::Report &r) {
+	publish(base + "/result", "{\"command\":" + quoted(r.command) + ",\"payload\":" + quoted(r.payload) + ",\"outcome\":\"" + r.outcome +
+		"\",\"reason\":" + (r.reason.empty() ? "null" : quoted(r.reason)) + "}", false);
 }
 
 void takeCommands(const std::string &base) {
@@ -335,26 +229,12 @@ void takeCommands(const std::string &base) {
 		constexpr std::string_view kSet = "/set";
 		if (!m.topic.starts_with(base + "/") || !m.topic.ends_with(kSet)) // sent before the base topic changed
 			continue;
-		Pending p{m.topic.substr(base.size() + 1, m.topic.size() - base.size() - 1 - kSet.size()), std::move(m.payload), {}, {}};
-		const std::string problem = m.problem ? m.problem : start(p.command, p.payload, p.ids);
-		if (problem.empty())
-			pending.push_back(std::move(p));
+		std::string command = m.topic.substr(base.size() + 1, m.topic.size() - base.size() - 1 - kSet.size());
+		if (m.problem)
+			report(base, {command, std::move(m.payload), key(hru::Outcome::Refused), m.problem});
 		else
-			report(base, p.command, p.payload, key(hru::Outcome::Refused), problem);
+			control::submit(control::Origin::Mqtt, 0, std::move(command), std::move(m.payload));
 	}
-}
-
-void reportResults(const std::string &base) {
-	for (const hru::Result &r : bus::takeResults())
-		for (Pending &p : pending)
-			if (std::erase(p.ids, r.id) && r.outcome > p.result.outcome) // the worst one counts
-				p.result = r;
-	std::erase_if(pending, [&](const Pending &p) {
-		if (!p.ids.empty())
-			return false;
-		report(base, p.command, p.payload, key(p.result.outcome), hru::text(p.result.reason));
-		return true;
-	});
 }
 
 void run(void *) {
@@ -394,7 +274,8 @@ void run(void *) {
 			}
 		}
 		takeCommands(s.base);
-		reportResults(s.base);
+		for (const control::Report &r : control::takeReports(control::Origin::Mqtt))
+			report(s.base, r);
 		const uint32_t changes = bus::takeChanges();
 		bool any = now >= discoveryAt;
 		for (Topic &t : topics) {

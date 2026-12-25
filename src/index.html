@@ -4,48 +4,163 @@
 <meta name="viewport" content="width=device-width">
 <title>HRU 300</title>
 <style>
-	:root { color-scheme: light dark }
-	body { font: 15px/1.4 system-ui, sans-serif; max-width: 1000px; margin: 1rem auto; padding: 0 1rem }
+	:root {
+		color-scheme: light dark;
+		--back: light-dark(#f2f4f6, #14171a); --card: light-dark(#fff, #1e2327); --ink: light-dark(#1b2126, #e6eaed); --soft: light-dark(#5d6870, #9aa6ae);
+		--line: light-dark(#d9dfe3, #343c42); --idle: light-dark(#bcc5cb, #4c565d); --accent: light-dark(#0b6fb8, #58aee8); --on: light-dark(#fff, #0d1a24);
+		--good: light-dark(#2f8a3d, #63bd70); --warn: light-dark(#b86200, #f2a33c); --bad: light-dark(#c62f2f, #f07070);
+	}
+	* { box-sizing: border-box }
+	[hidden] { display: none !important }
+	body { font: 15px/1.45 system-ui, sans-serif; margin: 0; background: var(--back); color: var(--ink) }
+	header { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1 }
+	header div, main { max-width: 1120px; margin: auto; padding: 0 1rem }
+	header div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem }
+	h1 { font-size: 1.15rem; margin: .6rem 0 }
+	h2 { font-size: 1rem; margin: 0 0 .6rem }
+	h3 { font-size: .85rem; margin: 1rem 0 .3rem; color: var(--soft) }
+	nav { display: flex; overflow-x: auto }
+	nav a { color: var(--soft); text-decoration: none; padding: .65rem .7rem; border-bottom: 2px solid transparent; white-space: nowrap }
+	nav a[aria-current] { color: var(--ink); border-color: var(--accent) }
+	main { padding-bottom: 3rem }
+	.screen { padding-top: 1rem }
+	#unit { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 1rem; align-items: start }
+	#unit > div { display: grid; gap: 1rem }
+	.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1rem }
+	.screen > .card + .card { margin-top: 1rem }
+	.note { color: var(--soft); font-size: .88rem; margin: .4rem 0 }
+	.alert { border-left: 4px solid var(--warn); margin-top: 1rem; padding: .7rem 1rem }
+	.alert.bad { border-color: var(--bad) }
+	.alert.info { border-color: var(--accent) }
+	.alert p { margin: .15rem 0 0 }
+	#message { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--card); border-radius: 8px; padding: .6rem 1rem; max-width: min(90vw, 40rem); z-index: 2; margin: 0 }
 	table { border-collapse: collapse; width: 100% }
-	td { border-bottom: 1px solid #8884; padding: .15rem .5rem .15rem 0; vertical-align: top; word-break: break-word }
-	pre { height: 16rem; overflow: auto; border: 1px solid #8888; padding: .5rem; margin: .3rem 0; font-size: 12px }
-	#trial { border: 2px solid #d80; padding: .8rem }
-	.bad { color: #d33 }
-	details, section { margin: 1rem 0 }
-	summary { font-size: 1.2em; font-weight: 600; cursor: pointer }
-	button, input { font: inherit; margin: .15rem }
+	td, th { border-bottom: 1px solid var(--line); padding: .3rem .6rem .3rem 0; vertical-align: top; text-align: left; overflow-wrap: anywhere }
+	th { font-weight: 600; font-size: .85rem; color: var(--soft) }
+	tr:last-child td { border-bottom: 0 }
+	.scroll { overflow-x: auto }
+	pre { height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: .5rem; margin: .5rem 0 0; font-size: 12px; background: var(--back) }
+	pre .bad { color: var(--bad) }
+	button, input, select { font: inherit; color: inherit }
+	button, select, input:not([type=range], [type=checkbox], [type=file]) { background: var(--card); border: 1px solid var(--idle); border-radius: 6px; padding: .3rem .7rem; margin: .15rem 0 }
+	button { cursor: pointer }
+	button:hover:enabled { border-color: var(--accent) }
+	button:disabled, select:disabled { opacity: .45; cursor: default }
+	:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+	input[type=range] { accent-color: var(--accent); width: 100%; min-width: 0 }
+	dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem 1rem; margin: 0 }
+	dt { color: var(--soft) }
+	dd { margin: 0; text-align: right; overflow-wrap: anywhere }
+
+	/* the unit */
+	.head { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: .3rem }
+	.head b { font-size: 1.1rem }
+	.head span { color: var(--soft); font-size: .9rem }
+	.head > :last-child { text-align: right }
+	#air { display: block; width: 100%; height: auto }
+	#air text { fill: var(--ink); font-size: 13px; font-weight: 500 }
+	#air .name { font-size: 11px; font-weight: 400; fill: var(--soft) }
+	#air .override { fill: var(--warn) }
+	.duct { fill: none; stroke: var(--idle); stroke-width: 12; stroke-linejoin: round }
+	#d-bypass { stroke-width: 8 }
+	#d-frost { stroke-width: 6 }
+	.flow { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-dasharray: 2 10; opacity: .75; animation: flow var(--flow, 4s) linear infinite }
+	@keyframes flow { to { stroke-dashoffset: -24 } }
+	.box { fill: var(--card); stroke: var(--soft); stroke-width: 1.5 }
+	.rotor { fill: var(--ink); transform-box: fill-box; transform-origin: center; animation: turn var(--turn, 2s) linear infinite }
+	@keyframes turn { to { transform: rotate(360deg) } }
+	.still .rotor { animation-play-state: paused }
+	.still .flow, .flow.off { display: none }
+	.flap { stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; transition: transform 1s }
+	.filter { fill: var(--good); stroke: var(--soft) }
+	.filter.warn { fill: var(--warn) }
+	.filter.bad { fill: var(--bad) }
+	.pleats { fill: none; stroke: var(--card) }
+	@media (prefers-reduced-motion: reduce) { .flow, .rotor, .blink, .pulse { animation: none !important } }
+
+	/* its display */
+	#glass { display: block; width: 100%; max-width: 400px; background: #0d0f10; border-radius: 9px }
+	#glass g { fill: #f4f8fa; stroke: none; opacity: .1 }
+	#glass g.on { opacity: 1 }
+	#glass g.blink { animation: blink 1s step-end infinite }
+	#glass .line { fill: none; stroke: #f4f8fa; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round }
+	@keyframes blink { 0% { opacity: 1 } 50% { opacity: .1 } }
+	.led { display: flex; align-items: center; gap: .6rem; margin-top: .6rem }
+	#led { width: 44px; height: 8px; border-radius: 4px; background: var(--idle) }
+	#led.blink { animation: blink var(--blink, 1s) step-end infinite }
+
+	/* controls */
+	.zone { padding: .8rem 0; border-top: 1px solid var(--line) }
+	.zone:first-of-type { border-top: 0; padding-top: 0 }
+	.zone .head { margin-bottom: .4rem; align-items: center }
+	.zone .head span { flex: 1; text-align: right }
+	.zone select { font-size: .9rem; padding: .15rem .3rem }
+	.zone select.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) }
+	.modes { display: flex; border: 1px solid var(--idle); border-radius: 7px; overflow: hidden }
+	.modes button { flex: 1 1 0; min-width: 0; margin: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; padding: .45rem .2rem; text-align: center }
+	.modes :first-child { border-left: 0 }
+	.modes [aria-pressed=true] { background: var(--accent); color: var(--on); opacity: 1 }
+	.modes :focus-visible { outline-offset: -2px }
+	.pulse { animation: pulse 1s ease-in-out infinite alternate }
+	@keyframes pulse { to { opacity: .35 } }
+	.demand { display: grid; grid-template-columns: auto 1fr 3.2em auto; align-items: center; gap: .6rem; margin-top: .5rem }
+	.demand output { text-align: right }
+	#remotes { white-space: nowrap }
+
+	@media (max-width: 800px) {
+		#unit { grid-template-columns: minmax(0, 1fr) }
+		#unit > div { display: contents }
+		#unit .first { order: -1 }
+	}
 </style>
-<h1>HRU 300</h1>
-<p>This version reads the unit. Over MQTT it can set modes, demands, overrides and settings, and reset the filter and fault counters, but only after you allow changes.
-<section id="trial" hidden>
-	<b>This firmware is on trial.</b> The add-on goes back to <span id="previous1"></span> in <span id="left"></span>, or earlier if it keeps crashing.
-	<br><button data-firmware="keep">Keep this firmware</button>
+
+<header><div>
+	<h1>HRU 300</h1>
+	<nav>
+		<a href="#unit">Unit</a><a href="#settings">Settings</a><a href="#mqtt">MQTT</a><a href="#wifi">WiFi</a><a href="#log">Log</a><a href="#firmware">Firmware</a><a href="#debug">Debug</a>
+	</nav>
+</div></header>
+<p id="message" role="status" hidden></p>
+<main>
+<div id="alerts" aria-live="polite"></div>
+<section id="trial" class="card alert" hidden>
+	<b>This firmware is on trial.</b>
+	<p>The add-on goes back to <span id="previous1"></span> in <span id="left"></span>, or earlier if it keeps crashing. <button data-firmware="keep">Keep this firmware</button></p>
 </section>
-<p id="message" role="status"></p>
-<details open><summary>Bus</summary>
-	<button id="reading">Pause reading</button>
-	<button id="control">Allow changes</button>
-	<form id="limit"><label>End a demand that isn't sent again within <input name="minutes" type="number" min="0" max="1440" value="0" required size="5"> minutes</label> (0: never) <button>Store</button></form>
-	<table id="bus"></table>
-</details>
-<details open><summary>Unit</summary><table id="unit"></table></details>
-<details id="unitsettings"><summary>Settings of the unit</summary><p>To change a setting, use Home Assistant or MQTT.</p><table id="settings"></table></details>
-<details open><summary>Log</summary><pre id="log"></pre></details>
-<details><summary>Messages on the bus</summary>
-	<button id="save">Save</button> <span id="count"></span>
-	<a href="/api/bus/first" download="first.tsv">Save the first messages after the start</a>
-	<pre id="traffic"></pre>
-</details>
-<details><summary>Add-on</summary><table id="info"></table></details>
-<details><summary>Firmware</summary>
-	<p>The previous firmware is <b id="previous2"></b>. An upload replaces it.
-	<p><input type="file" id="file" accept=".bin"><button id="upload">Upload</button> <progress id="progress" max="1" value="0" hidden></progress>
-	<p><button data-firmware="previous" data-ask="Start the previous firmware?">Start the previous firmware</button>
-	<button data-firmware="restart" data-ask="Restart the add-on?">Restart</button>
-</details>
-<details id="broker"><summary>MQTT</summary>
+
+<div class="screen" id="unit">
+	<div>
+		<section class="card first" aria-label="The unit">
+			<div class="head"><div><b id="mode"></b><br><span id="modenote"></span></div><div><b id="speed"></b><br><span id="speednote"></span></div></div>
+			<svg id="air" viewBox="0 -8 400 306" role="img" aria-label="The air through the unit"></svg>
+		</section>
+		<section class="card"><h2>Display of the unit</h2>
+			<svg id="glass" viewBox="0 0 448 200" role="img"></svg>
+			<div class="led"><div id="led"></div><span class="note" id="ledtext"></span></div>
+			<p class="note">This is the main screen. The add-on can't see the menus of the display.</p>
+		</section>
+		<section class="card"><h2>Remotes and sensors</h2><div class="scroll"><table id="remotes"></table></div></section>
+		<section class="card" id="overridden" hidden><h2>Overrides</h2><table id="overrides"></table><p class="note" id="hold"></p><button id="release">End all overrides</button></section>
+	</div>
+	<div>
+		<section class="card first"><h2>Ventilation</h2>
+			<div id="locked"><p class="note">The add-on only reads the unit now.</p><button class="control">Allow changes</button></div>
+			<div id="zones"></div>
+		</section>
+		<section class="card"><h2>Filter</h2><dl id="filter"></dl>
+			<p><button data-filter="cleaned">Filter cleaned</button> <button data-filter="replaced">Filter replaced</button></p>
+		</section>
+		<section class="card"><h2>Faults</h2><dl id="faults"></dl></section>
+		<section class="card"><h2>Add-on</h2><dl id="addon"></dl></section>
+	</div>
+</div>
+
+<div class="screen" id="settings" hidden><section class="card"><h2>Settings of the unit</h2><p class="note">To change a setting, use Home Assistant or MQTT.</p><div class="scroll"><table id="settinglist"></table></div></section></div>
+
+<div class="screen" id="mqtt" hidden>
+	<section class="card"><h2>MQTT</h2>
 	<p>Status: <b id="mqttstatus"></b>
-	<form id="mqtt">
+	<form id="mqttform">
 		<label>Broker <input name="host" maxlength="128" placeholder="empty: no MQTT"></label>
 		<label>Port <input name="port" type="number" min="1" max="65535" value="1883" required></label><br>
 		<label>Username <input name="username" maxlength="128" autocomplete="off"></label>
@@ -53,10 +168,14 @@
 		<label>Base topic <input name="base" maxlength="64" required></label>
 		<label>Home Assistant discovery prefix <input name="prefix" maxlength="64" placeholder="empty: no discovery"></label><br>
 		<button>Store</button>
-	</form>
-</details>
-<details><summary>WiFi</summary>
-	<form id="wifi">
+	</form></section>
+	<section class="card"><h2>Changes to the unit</h2>
+	<p id="controltext"></p><button class="control">Allow changes</button>
+	<form id="limit"><label>End a demand that isn't sent again within <input name="minutes" type="number" min="0" max="1440" value="0" required size="5"> minutes</label> (0: never) <button>Store</button></form></section>
+</div>
+
+<div class="screen" id="wifi" hidden><section class="card"><h2>WiFi</h2>
+	<form id="wifiform">
 		<label>Network <input name="ssid" required maxlength="32"></label>
 		<label>Password <input name="password" type="password" maxlength="64"></label><br>
 		<label><input name="fixed" type="checkbox"> Fixed address</label>
@@ -66,31 +185,396 @@
 		<label>DNS <input name="dns1" size="14"></label><br>
 		<button>Store and restart</button>
 		<button type="button" id="forget">Use ithowifi's WiFi settings</button>
-	</form>
-</details>
+	</form></section></div>
+
+<div class="screen" id="log" hidden><section class="card"><h2>Log</h2><pre id="lines"></pre></section></div>
+
+<div class="screen" id="firmware" hidden><section class="card"><h2>Firmware</h2>
+	<p>This is version <b id="version"></b>. The previous firmware is <b id="previous2"></b>. An upload replaces it.
+	<p><input type="file" id="file" accept=".bin"><button id="upload">Upload</button> <progress id="progress" max="1" value="0" hidden></progress>
+	<p><button data-firmware="previous" data-ask="Start the previous firmware?">Start the previous firmware</button>
+	<button data-firmware="restart" data-ask="Restart the add-on?">Restart</button></section></div>
+
+<div class="screen" id="debug" hidden>
+	<section class="card"><h2>Messages on the bus</h2>
+		<button id="reading">Pause reading</button> <button id="save">Save</button> <span id="count"></span>
+		<a href="/api/bus/first" download="first.tsv">Save the first messages after the start</a>
+		<pre id="traffic"></pre></section>
+	<section class="card"><h2>Bus</h2><table id="bus"></table></section>
+	<section class="card"><h2>Add-on</h2><table id="info"></table></section>
+	<section class="card"><h2>Unit</h2><table id="raw"></table></section>
+</div>
+</main>
+
 <script>
 const $ = id => document.getElementById(id)
-const say = text => $('message').textContent = text
 const messages = []
-let info = {}
+let info = {}, socket, unit = {}
+
+function say(text) {
+	$('message').textContent = text
+	$('message').hidden = !text
+	clearTimeout(say.timer)
+	say.timer = setTimeout(() => $('message').hidden = true, 8000)
+}
+
+function make(tag, properties = {}, ...children) {
+	const element = Object.assign(document.createElement(tag), properties)
+	element.append(...children)
+	return element
+}
+
+function draw(tag, attributes = {}, parent) {
+	const element = document.createElementNS('http://www.w3.org/2000/svg', tag)
+	for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value)
+	parent?.append(element)
+	return element
+}
+
+// ---- names
+
+const kModes = {
+	standby: ['Standby'], error: ['Error'], pairing: ['Pairing'], setup: ['Set-up'],
+	heat_recovery: ['Heat recovery', 'The extract air warms the supply air.'],
+	heat_recovery_balanced: ['Heat recovery, balanced', 'The extract air warms the supply air.'],
+	frost_protection: ['Frost protection', 'This keeps ice out of the heat exchanger.'],
+	frost_protection_reduced: ['Frost protection, reduced speed', 'This keeps ice out of the heat exchanger.'],
+	cold_recovery: ['Cold recovery', 'The extract air cools the supply air.'],
+	summer_bypass: ['Summer bypass', 'Outside air cools the house.'],
+}
+const kZoneModes = {low: 'Low', medium: 'Medium', high: 'High', auto: 'Auto', auto_night: 'Night'}
+const kZones = {house: ['House', ['low', 'high', 'auto']], living: ['Living zone', Object.keys(kZoneModes)], sleeping: ['Sleeping zone', Object.keys(kZoneModes)]}
+const kFaults = {
+	1: ['W01', 'The filter needs cleaning', 'Clean it, and then press "Filter cleaned".'],
+	2: ['W02', 'The filter needs replacing', 'Replace it, and then press "Filter replaced".'],
+	3: ['W03', 'Unknown warning', ''],
+	51: ['B01', 'The outside sensor is broken', ''],
+	52: ['B02', 'The sensor of the outside air (T_blend) is broken', 'The unit keeps running, but in frost protection. After about 24 hours it slows down to its lowest speed. An override of this temperature ends the fault.'],
+	53: ['B03', 'The exhaust sensor is broken', ''],
+	54: ['B04', 'The extract sensor is broken', ''],
+	55: ['B05', 'The supply sensor is broken', ''],
+	101: ['E01', 'The fan has a fault', ''],
+}
+const kOverrides = {
+	extract_temperature: ['Extract temperature', '°C'], outside_temperature: ['Outside sensor temperature', '°C'], supply_temperature: ['Supply temperature', '°C'],
+	intake_temperature: ['Outside air temperature (T_blend)', '°C'], exhaust_temperature: ['Exhaust temperature', '°C'],
+	supply_probe_heated: ['Supply flow probe, heated sensor', '°C'], extract_probe_heated: ['Extract flow probe, heated sensor', '°C'], fan_speed: ['Fan speed', 'rpm'],
+	frost_valve_open: ['Frost valve', '%'], bypass_open: ['Bypass', '%'], sleeping_valve_open: ['Sleeping zone valve', '%'], living_valve_open: ['Living zone valve', '%'],
+}
+
+const known = value => value !== null && value !== undefined
+const amount = (value, unit, digits = 0) => known(value) ? `${value.toFixed(digits)} ${unit}` : '–'
+const degrees = value => amount(value, '°C', 1)
+const minutes = n => `${n} minute${n === 1 ? '' : 's'}`
+
+function ago(seconds) {
+	if (!known(seconds)) return '–'
+	return seconds < 90 ? `${seconds} s ago` : seconds < 5400 ? `${Math.round(seconds / 60)} min ago` : `${Math.round(seconds / 3600)} h ago`
+}
+
+function list(element, rows) {
+	element.replaceChildren(...rows.flatMap(([name, value]) => [make('dt', {textContent: name}), make('dd', {textContent: value})]))
+}
 
 function table(element, rows) {
-	element.replaceChildren(...rows.map(([name, value]) => {
-		const row = document.createElement('tr')
-		for (const text of [name, value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value)])
-			row.insertCell().textContent = text
-		return row
-	}))
+	element.replaceChildren(...rows.map(([name, value]) =>
+		make('tr', {}, make('td', {textContent: name}), make('td', {textContent: value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value)}))))
 }
+
+// ---- commands. They have the names and messages of MQTT.
+
+const waiting = new Map()
+
+// Resolves when the unit has confirmed the command, and is false when that failed.
+function command(name, payload) {
+	if (socket?.readyState !== WebSocket.OPEN) {
+		say('The add-on doesn\'t answer.')
+		return Promise.resolve(false)
+	}
+	const id = Math.floor(Math.random() * 2 ** 31)
+	socket.send(JSON.stringify({id, command: name, payload: typeof payload === 'string' ? payload : JSON.stringify(payload)}))
+	return new Promise(resolve => waiting.set(id, resolve))
+}
+
+function finish({id, outcome, reason}) {
+	const resolve = waiting.get(id)
+	if (!resolve) return // from another page
+	waiting.delete(id)
+	const worked = outcome === 'done' || outcome === 'sent'
+	if (!worked) say(outcome === 'refused' ? `Refused: ${reason}.` : `The unit didn't confirm this${reason ? ': ' + reason : ''}.`)
+	resolve(worked)
+}
+
+async function press(element, name, payload) {
+	element.classList.add('pulse')
+	await command(name, payload)
+	element.classList.remove('pulse')
+}
+
+// ---- the drawing of the unit. Outside is on the left, and the house on the right.
+
+const kPaths = {
+	bypass: 'M290 75V44Q290 30 276 30H154Q140 30 140 44V210',
+	outside: 'M16 75H125L200 150', living: 'M302 225H336Q348 225 348 213V207Q348 195 360 195H384', sleeping: 'M302 225H336Q348 225 348 237V243Q348 255 360 255H384',
+	supply: 'M200 150L275 225H336', extract: 'M384 75H275L200 150', exhaust: 'M200 150L125 225H16', frost: 'M95 112V83',
+}
+const air = {duct: {}, flow: {}, flap: {}, label: {}}
+
+function drawUnit() {
+	const svg = $('air')
+	for (const [name, d] of Object.entries(kPaths)) air.duct[name] = draw('path', {d, class: 'duct', id: 'd-' + name}, svg)
+	for (const [name, d] of Object.entries({...kPaths, outside: 'M16 75H125L275 225H302', supply: '', extract: 'M384 75H275L125 225H16', exhaust: ''}))
+		if (d) air.flow[name] = draw('path', {d, class: 'flow'}, svg)
+	draw('path', {d: 'M200 105L245 150L200 195L155 150Z', class: 'box'}, svg)
+	draw('path', {d: 'M185 120L230 165M170 135L215 180M215 120L170 165M230 135L185 180', class: 'box', opacity: .35}, svg)
+	air.filters = [[159, 109, 45], [241, 109, -45]].map(([x, y, turn]) => {
+		const g = draw('g', {transform: `translate(${x} ${y}) rotate(${turn})`}, svg)
+		const box = draw('rect', {x: -4, y: -12, width: 8, height: 24, rx: 1.5, class: 'filter'}, g)
+		draw('path', {d: 'M-2-10L2-7.5L-2-5L2-2.5L-2 0L2 2.5L-2 5L2 7.5L-2 10', class: 'pleats'}, g)
+		return box
+	})
+	for (const [x, y] of [[44, 225], [302, 225]]) {
+		const g = draw('g', {transform: `translate(${x} ${y})`}, svg)
+		draw('circle', {r: 14, class: 'box'}, g)
+		const rotor = draw('g', {class: 'rotor'}, g)
+		draw('circle', {r: 11, fill: 'none'}, rotor) // keeps the middle in place
+		for (const turn of [0, 120, 240]) draw('path', {d: 'M0 0C-5-4-4-11 0-11C3-11 3-5 0 0Z', transform: `rotate(${turn})`}, rotor)
+	}
+	for (const [name, x, y, closed] of [['bypass', 290, 52, 0], ['frost', 95, 97, 0], ['living', 370, 195, 90], ['sleeping', 370, 255, 90]]) {
+		const g = draw('g', {transform: `translate(${x} ${y})`}, svg)
+		draw('circle', {r: 7.5, class: 'box'}, g)
+		air.flap[name] = [draw('path', {d: 'M-7 0H7', class: 'flap'}, g), closed]
+	}
+	for (const [name, title, x, y, anchor] of [['outside', 'Outside air', 16, 47, 'start'], ['extract', 'Extract air', 384, 47, 'end'], ['exhaust', 'Exhaust air', 16, 254, 'start'],
+		['supply', 'Supply air', 256, 254, 'middle'], ['living', 'Living zone', 384, 166, 'end'], ['sleeping', 'Sleeping zone', 384, 277, 'end'], ['frost', 'Frost valve', 95, 128, 'middle'], ['bypass', 'Bypass', 215, 6, 'middle']]) {
+		draw('text', {x, y, class: 'name', 'text-anchor': anchor}, svg).textContent = title
+		air.label[name] = draw('text', {x, y: y + 15, 'text-anchor': anchor}, svg)
+	}
+	air.label.supply_flow = draw('text', {x: 256, y: 284, class: 'name', 'text-anchor': 'middle'}, svg)
+	air.label.extract_flow = draw('text', {x: 384, y: 98, class: 'name', 'text-anchor': 'end'}, svg)
+}
+
+// Blue below 16 °C and red above, and deeper further away from it.
+function colour(t) {
+	if (!known(t)) return ''
+	return t < 16 ? `hsl(212 80% ${66 - Math.min(1, (16 - t) / 26) * 32}%)` : `hsl(4 78% ${68 - Math.min(1, (t - 16) / 14) * 30}%)`
+}
+
+function showUnit() {
+	const s = unit.status ?? {}, z = unit.zones, set = unit.overrides ?? {}
+	const [mode, note] = kModes[s.mode] ?? [unit.addon ? 'Reading the unit' : 'Connecting', '']
+	$('mode').textContent = mode
+	$('modenote').textContent = note ?? ''
+	$('speed').textContent = amount(s.fan_speed, 'rpm')
+	$('speednote').textContent = amount(s.fan_speed_absolute, '%').replace('–', '')
+	$('air').classList.toggle('still', !s.fan_speed)
+	$('air').style.setProperty('--turn', 1500 / Math.max(300, s.fan_speed ?? 0) + 's')
+	$('air').style.setProperty('--flow', 3500 / Math.max(300, s.fan_speed ?? 0) + 's')
+
+	const temperature = {outside: 'intake_temperature', supply: 'supply_temperature', extract: 'extract_temperature', exhaust: 'exhaust_temperature'}
+	for (const [name, key] of Object.entries(temperature)) {
+		air.duct[name].style.stroke = colour(s[key])
+		air.label[name].textContent = degrees(s[key])
+		air.label[name].classList.toggle('override', known(set[key]))
+	}
+	for (const key of ['supply_flow', 'extract_flow']) air.label[key].textContent = amount(s[key], 'm³/h')
+	const valves = {bypass: [s.bypass_open, 'bypass_open'], frost: [s.frost_valve_open, 'frost_valve_open'], living: [z?.living.valve_open, 'living_valve_open'], sleeping: [z?.sleeping.valve_open, 'sleeping_valve_open']}
+	for (const [name, [open, key]] of Object.entries(valves)) {
+		const [flap, closed] = air.flap[name], inZone = z?.[name]
+		flap.setAttribute('transform', `rotate(${closed + (open ?? 0) * .9})`)
+		flap.style.display = known(open) ? '' : 'none'
+		air.flow[name].classList.toggle('off', known(open) && open < 1)
+		air.duct[name].style.stroke = inZone ? colour(s.supply_temperature) : open >= 1 ? colour(s.extract_temperature) : ''
+		air.duct[name].style.opacity = inZone ? 1 : open >= 1 ? .35 + open / 154 : .5
+		const text = known(open) ? open < 1 ? 'closed' : Math.round(open) + ' %' : ''
+		air.label[name].textContent = inZone ? [amount(inZone.co2, 'ppm'), text].filter(x => x && x !== '–').join(' · ') || '–' : text || '–'
+		air.label[name].classList.toggle('override', known(set[key]))
+	}
+	for (const box of air.filters) box.setAttribute('class', 'filter' + (s.fault === 1 ? ' warn' : s.fault === 2 ? ' bad' : ''))
+}
+
+// ---- its display
+
+const glass = {icons: {}, digits: [], letters: []}
+// The segments of a digit: top, right side, bottom, left side, and middle. Letters have more of them.
+const kDigits = {0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgcde', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg', '-': 'g'}
+const kLetters = {
+	0: 'abcdef', 1: 'bc', 2: 'abgked', 3: 'abcdgk', 4: 'fgkbc', 5: 'afgkcd', 6: 'afgkcde', 7: 'abc', 8: 'abcdefgk', 9: 'abcdfgk', A: 'abcefgk', B: 'abcdimk', C: 'adef', D: 'abcdim', E: 'adefgk', F: 'aefgk', G: 'acdefk',
+	H: 'bcefgk', I: 'adim', J: 'bcde', K: 'efgjl', L: 'def', M: 'bcefhj', N: 'bcefhl', O: 'abcdef', P: 'abefgk', Q: 'abcdefl', R: 'abefgkl', S: 'acdfgk', T: 'aim', U: 'bcdef', V: 'efnj', W: 'bcefnl', X: 'hjnl', Y: 'hjm',
+	Z: 'ajnd', '-': 'gk', '/': 'jn', '+': 'gkim', '%': 'cfjn',
+}
+const kIcons = {
+	clock: '<path class="line" d="M30 7a18 18 0 1 0 .1 0M30 14v12l8 7"/>',
+	thermometer: '<path class="line" d="M83 11a5 5 0 0 1 10 0v15a10 10 0 1 1-10 0Z"/><circle cx="88" cy="34" r="4"/>',
+	fan: [0, 120, 240].map(turn => `<path class="line" transform="translate(146 27) rotate(${turn})" d="M0-4C-10-9-7-19 1-20 9-19 8-9 0-4Z"/>`).join(''),
+	bar_1: '<path class="line" d="M194 33v10"/>', bar_2: '<path class="line" d="M205 23v20"/>', bar_3: '<path class="line" d="M216 9v34"/>',
+	gear: '<path class="line" style="stroke-width:6" d="M263 15a10 10 0 1 0 .1 0"/>' + [0, 45, 90, 135, 180, 225, 270, 315].map(turn => `<path transform="translate(263 25) rotate(${turn})" d="M-3.6-12-2.4-19h4.8L3.6-12Z"/>`).join(''),
+	hand: '<path class="line" d="M314 44c-1-8-8-10-7-15l7 4V10a3 3 0 0 1 6 0v11l14 4c4 2 2 10 0 19M326 24v5M331 25v5"/>',
+	moon: '<path d="M40 90a17 17 0 1 1-8-31 14 14 0 0 0 8 31Z"/>',
+	sun: '<circle cx="88" cy="77" r="4"/><path class="line" d="M88 59v7M88 88v7M70 77h7M99 77h7M75 64l5 5M96 85l5 5M101 64l-5 5M80 85l-5 5"/>',
+	flame: '<path d="M146 96c-12-1-17-9-15-19 2-7 9-9 8-18 8 4 10 10 9 16 3-1 4-4 4-7 9 9 13 25-6 28Z"/>',
+	frost: '<path class="line" style="stroke-width:2.6" d="M205 58v38M186 77h38M192 64l26 26M218 64l-26 26M200 62l5 5 5-5M200 92l5-5 5 5M190 72l5 5-5 5M220 72l-5 5 5 5"/>',
+	drop: '<path d="M263 58c8 13 12 18 12 25a12 12 0 0 1-24 0c0-7 4-12 12-25Z"/>',
+	filter: '<path class="line" d="M304 77h34M329 68l9 9-9 9"/>' + [60, 68, 86, 94].map(y => `<circle cx="315" cy="${y}" r="2.6"/><circle cx="324" cy="${y}" r="2.6"/>`).join(''),
+}
+
+function drawGlass() {
+	const svg = $('glass')
+	for (const [name, shapes] of Object.entries(kIcons)) (glass.icons[name] = draw('g', {}, svg)).innerHTML = shapes
+	const segments = (x, y, w, h, width, names, gap) => {
+		const r = x + w, b = y + h, c = x + w / 2, m = y + h / 2, g = gap, d = gap * 1.8
+		const lines = {a: [x + g, y, r - g, y], b: [r, y + g, r, m - g], c: [r, m + g, r, b - g], d: [x + g, b, r - g, b], e: [x, m + g, x, b - g], f: [x, y + g, x, m - g]}
+		if (names === 7) lines.g = [x + g, m, r - g, m]
+		else Object.assign(lines, {g: [x + g, m, c - g, m], k: [c + g, m, r - g, m], h: [x + d, y + d, c - g, m - d], i: [c, y + d, c, m - d], j: [r - d, y + d, c + g, m - d], l: [c + g, m + d, r - d, b - d], m: [c, m + d, c, b - d], n: [c - g, m + d, x + d, b - d]})
+		return Object.fromEntries(Object.entries(lines).map(([name, [x1, y1, x2, y2]]) => {
+			const group = draw('g', {}, svg)
+			draw('path', {class: 'line', d: `M${x1} ${y1}L${x2} ${y2}`, style: `stroke-width:${width}`}, group)
+			return [name, group]
+		}))
+	}
+	for (let i = 0; i < 5; i++) glass.digits.push({...segments(12 + 58 * i, 121, 38, 67, 6.5, 7, 5), '.': draw('g', {}, svg)})
+	glass.digits.forEach((digit, i) => draw('circle', {cx: 59 + 58 * i, cy: 189, r: 4}, digit['.']))
+	for (let i = 0; i < 5; i++) glass.letters.push(segments(302 + 30 * i, 156, 20, 33, 3.2, 14, 2.8))
+}
+
+function showDisplay() {
+	const d = unit.status?.display
+	if (!d) return
+	for (const [name, shape] of Object.entries(glass.icons)) shape.setAttribute('class', {on: 'on', blinking: 'blink'}[d.icons[name]] ?? '')
+	const number = /^[BEW]\d\d/.test(d.text) ? '' : String(+d.value.toFixed(1)) // a code comes without a number
+	const digits = [] // each with the point that follows it
+	for (const c of number) c === '.' ? digits.push(digits.pop() + c) : digits.push(c)
+	const put = (places, characters, font) => places.forEach((place, i) => {
+		const c = characters[i] ?? ' ', on = font[c[0]] ?? ''
+		for (const [name, shape] of Object.entries(place)) shape.setAttribute('class', (name === '.' ? c[1] === '.' : on.includes(name)) ? 'on' : '')
+	})
+	put(glass.digits, [...Array(Math.max(0, 5 - digits.length)).fill(' '), ...digits], kDigits)
+	put(glass.letters, [...d.text.toUpperCase()], kLetters)
+	$('glass').setAttribute('aria-label', `${number} ${d.text}, icons: ${Object.keys(d.icons).filter(name => d.icons[name] !== 'off').join(', ')}`)
+	const lit = d.led_pattern !== 'off' && d.led_colour !== 'off'
+	$('led').style.background = lit ? {white: '#fff', red: '#e5352b', yellow: '#f5c518', blue: '#2a7de1', green: '#35b45a'}[d.led_colour] : ''
+	$('led').className = lit && d.led_pattern !== 'steady' ? 'blink' : ''
+	$('led').style.setProperty('--blink', {slow_blink: '2s', flash: '1.5s', fast_blink: '.5s'}[d.led_pattern] ?? '1s')
+	$('ledtext').textContent = lit ? `LED: ${d.led_colour}, ${d.led_pattern?.replace('_', ' ')}` : 'LED: off'
+}
+
+// ---- controls
+
+const zones = {}
+
+function drawZones() {
+	for (const [zone, [name, modes]] of Object.entries(kZones)) {
+		const z = zones[zone] = {state: make('span'), buttons: {}}
+		const row = make('div', {className: 'modes', role: 'group', ariaLabel: `Mode, ${name.toLowerCase()}`})
+		for (const mode of modes) {
+			z.buttons[mode] = make('button', {textContent: kZoneModes[mode], onclick: () => press(z.buttons[mode], 'zone/' + zone, {mode})})
+			row.append(z.buttons[mode])
+		}
+		z.timer = make('select', {ariaLabel: `Timer, ${name.toLowerCase()}`, title: 'High for some minutes, and then auto'}, make('option', {value: '', textContent: 'Timer'}), ...[10, 20, 30].map(n => make('option', {value: n, textContent: n + ' min'})))
+		z.timer.onchange = () => {
+			press(z.timer, 'zone/' + zone, {timer: Number(z.timer.value)})
+			z.timer.value = ''
+		}
+		z.slider = make('input', {type: 'range', min: 0, max: 100, step: 5, ariaLabel: `Demand, ${name.toLowerCase()}`})
+		z.demand = make('output')
+		z.end = make('button', {textContent: 'End', title: 'End the demand', onclick: () => press(z.end, 'zone/' + zone, {demand: null})})
+		z.slider.oninput = () => z.demand.textContent = z.slider.value + ' %'
+		z.slider.onchange = async () => {
+			z.busy = true
+			await press(z.demand, 'zone/' + zone, {demand: Number(z.slider.value)})
+			z.busy = false
+			showZones()
+		}
+		z.row = make('div', {className: 'demand'}, make('span', {textContent: 'Demand'}), z.slider, z.demand, z.end)
+		$('zones').append(make('div', {className: 'zone'}, make('div', {className: 'head'}, make('b', {textContent: name}), z.state, z.timer), row, z.row))
+	}
+}
+
+function showZones() {
+	const may = unit.addon?.control === true
+	$('locked').hidden = may || !unit.addon
+	for (const [zone, z] of Object.entries(zones)) {
+		const s = unit.zones?.[zone]
+		if (!s) continue
+		const automatic = s.mode === 'auto' || s.mode === 'auto_night'
+		z.state.textContent = [s.mode === 'timer' && `High, ${minutes(s.timer)} left`, s.mode === 'medium' && zone === 'house' && 'Medium', s.source === 'remote' && 'set by a remote'].filter(Boolean).join(', ')
+		for (const [mode, button] of Object.entries(z.buttons)) {
+			button.ariaPressed = s.mode === mode
+			button.disabled = !may
+		}
+		z.timer.classList.toggle('active', s.mode === 'timer')
+		z.timer.disabled = z.end.disabled = !may
+		z.slider.disabled = !may || !automatic
+		z.slider.title = automatic ? '' : 'A demand only works in auto and night.'
+		z.end.hidden = !s.demand
+		if (!z.busy && document.activeElement !== z.slider || !may) {
+			z.slider.value = s.demand ?? 0
+			z.demand.textContent = (s.demand ?? 0) + ' %'
+		}
+	}
+	for (const button of document.querySelectorAll('[data-filter], #release')) button.disabled = !may
+	for (const button of document.querySelectorAll('.control')) button.textContent = may ? 'Stop allowing changes' : 'Allow changes'
+	$('controltext').textContent = may ? 'Home Assistant, MQTT, and this page can change the unit.' : 'The add-on only reads the unit.'
+}
+
+// ---- the rest of the main screen
+
+function showAlerts() {
+	const s = unit.status ?? {}, alerts = []
+	const alert = (kind, title, text) => alerts.push(make('div', {className: 'card alert ' + kind}, make('b', {textContent: title}), text ? make('p', {textContent: text}) : ''))
+	if (unit.addon && !unit.addon.answering) alert('bad', 'The unit doesn\'t answer', 'The values below can be old or missing.')
+	if (unit.device?.type && unit.device.supported === false) alert('bad', 'The add-on doesn\'t know this unit', 'It only reads. The unit has to be an HRU ECO 300 with a firmware that the add-on knows.')
+	if (s.fault) {
+		const [code, title, text] = kFaults[s.fault] ?? [`Code ${s.fault}`, 'Unknown fault', '']
+		alert(s.fault <= 3 ? '' : 'bad', `${code}: ${title}`, text)
+	}
+	if (known(unit.overrides?.intake_temperature)) alert('info', 'The outside air temperature (T_blend) is overridden', 'If this value is warmer than the real air, the unit can\'t protect the heat exchanger from frost.')
+	$('alerts').replaceChildren(...alerts)
+}
+
+function showLists() {
+	const s = unit.status ?? {}, set = Object.entries(unit.overrides ?? {}).filter(([key, value]) => kOverrides[key] && known(value))
+	$('overridden').hidden = !set.length
+	$('overrides').replaceChildren(...set.map(([key, value]) => {
+		const end = make('button', {textContent: 'End', disabled: !unit.addon?.control, onclick: () => press(end, 'overrides', {[key]: null})})
+		return make('tr', {}, make('td', {textContent: kOverrides[key][0]}), make('td', {textContent: known(value.value) ? `${+value.value.toFixed(1)} ${kOverrides[key][1]}` : '–'}), make('td', {}, end))
+	}))
+	$('hold').textContent = `They end by themselves, at most ${minutes(Math.ceil((unit.overrides?.hold_time ?? 0) / 60))} after the last command.`
+
+	const buttons = {1: 'Low', 2: 'Medium', 3: 'High', 13: 'Timer', 24: 'Auto', 25: 'Night'}
+	const rows = (unit.remotes ?? []).map(r => [`${r.name || 'Unknown'} (${r.node})`, ago(r.last_heard), amount(r.signal, 'dBm'), amount(r.co2, 'ppm'), known(r.demand) ? r.demand + ' %' : '–', buttons[r.button] ?? '–'])
+	$('remotes').replaceChildren(...rows.length ? [['Name', 'Last heard', 'Signal', 'CO₂', 'Demand', 'Button'], ...rows].map((row, i) => make('tr', {}, ...row.map(text => make(i ? 'td' : 'th', {textContent: text})))) :
+		[make('tr', {}, make('td', {textContent: 'None found yet.'}))])
+
+	list($('filter'), [['Since the last reset', known(s.filter_days) ? `${s.filter_days} days` : '–'], ['Cleaned since the last new filter', known(s.filter_cleanings) ? `${s.filter_cleanings} ×` : '–'],
+		['Running time of the unit', known(s.run_time) ? `${s.run_time.toLocaleString('en')} hours` : '–']])
+	const names = ['B01', 'B02', 'B03', 'B04', 'B05', 'E01'], counts = (s.fault_counts ?? []).map((n, i) => [names[i], n]).filter(([, n]) => n)
+	list($('faults'), [['Now', s.fault ? kFaults[s.fault]?.[0] ?? s.fault : 'None'], ['Counted', counts.map(([name, n]) => `${name}: ${n} ×`).join(', ') || 'None'],
+		['Latest', (s.fault_history ?? []).slice(0, 5).map(f => `${f.fault} at ${f.hours.toLocaleString('en')} hours`).join(', ') || 'None']])
+}
+
+function showAddOn() {
+	const up = info.uptime ?? 0
+	list($('addon'), [['Address', info.address || '–'], ['Name', info.hostname || '–'], ['MAC address', info.mac || '–'], ['WiFi network', info.ssid || '–'], ['Signal', info.signal ? info.signal + ' dBm' : '–'],
+		['MQTT', $('mqttstatus').textContent || '–'], ['Firmware', info.version ?? '–'], ['Running for', up < 5400 ? minutes(Math.round(up / 60)) : up < 172800 ? Math.round(up / 3600) + ' hours' : Math.round(up / 86400) + ' days']])
+}
+
+function show() {
+	showUnit()
+	showDisplay()
+	showZones()
+	showAlerts()
+	showLists()
+	if ($('debug').hidden) return
+	const {addon, device = {}, status = {}, zones: z = {}, overrides = {}, remotes = []} = unit
+	table($('raw'), [...Object.entries(device), ...Object.entries(status), ...Object.entries(z), ['overrides', overrides], ...remotes.map(r => ['remote ' + r.node, r])])
+}
+
+// ---- the other screens
 
 function append(element, lines, limit = 500) {
 	const atEnd = element.scrollTop + element.clientHeight >= element.scrollHeight - 20
-	for (const [text, bad] of lines) {
-		const line = document.createElement('div')
-		line.textContent = text
-		if (bad) line.className = 'bad'
-		element.append(line)
-	}
+	element.append(...lines.map(([text, bad]) => make('div', {textContent: text, className: bad ? 'bad' : ''})))
 	while (element.childElementCount > limit) element.firstChild.remove()
 	if (atEnd) element.scrollTop = element.scrollHeight
 }
@@ -103,17 +587,12 @@ async function post(path, body) {
 
 async function showSettings() {
 	let group
-	$('settings').replaceChildren(...(await (await fetch('/api/settings')).json()).flatMap(s => {
-		const row = document.createElement('tr'), value = s.value === undefined ? 'unknown' : `${s.value} ${s.unit}`
-		const range = s.writable && s.value !== undefined ? `${s.min} to ${s.max}, step ${s.step}` : ''
-		for (const text of [s.name, value, range, s.effect]) row.insertCell().textContent = text
+	$('settinglist').replaceChildren(...(await (await fetch('/api/settings')).json()).flatMap(s => {
+		const value = known(s.value) ? `${s.value} ${s.unit}` : 'unknown', range = s.writable && known(s.value) ? `${s.min} to ${s.max}, step ${s.step}` : ''
+		const row = make('tr', {}, ...[s.name, value, range, s.effect].map(text => make('td', {textContent: text})))
 		if (s.group === group) return [row]
 		group = s.group
-		const head = document.createElement('tr'), cell = document.createElement('th')
-		cell.colSpan = 4
-		cell.textContent = group
-		head.append(cell)
-		return [head, row]
+		return [make('tr', {}, make('th', {colSpan: 4, textContent: group})), row]
 	}))
 }
 
@@ -124,47 +603,73 @@ async function refresh() {
 		table($('info'), Object.entries(rest))
 		table($('bus'), Object.entries(bus))
 		$('reading').textContent = bus.reading ? 'Pause reading' : 'Go on reading'
-		$('control').textContent = bus.control ? 'Stop allowing changes' : 'Allow changes'
 		$('trial').hidden = !info.trial
 		$('left').textContent = Math.floor(info.trial_seconds / 60) + ' min ' + info.trial_seconds % 60 + ' s'
 		$('previous1').textContent = $('previous2').textContent = info.previous || 'nothing'
-		const {zones, ...unit} = await (await fetch('/api/state')).json()
-		table($('unit'), [...Object.entries(unit.device), ...Object.entries(unit.status), ...Object.entries(zones),
-			['overrides', unit.overrides], ...unit.remotes.map(r => ['remote ' + r.node, r])])
-		if ($('unitsettings').open) await showSettings()
+		$('version').textContent = info.version
 		$('mqttstatus').textContent = (await (await fetch('/api/mqtt')).json()).status
-	} catch { say('The add-on doesn\'t answer.') }
+		showAddOn()
+	} catch { /* the lost connection shows already */ }
 }
 
 function connect() {
-	const socket = new WebSocket(`ws://${location.host}/ws`)
+	socket = new WebSocket(`ws://${location.host}/ws`)
 	socket.onmessage = event => {
-		const {log, bus} = JSON.parse(event.data)
-		append($('log'), log.map(text => [text, text.startsWith('E')]))
+		const {state, results, whole_log, log = [], bus = []} = JSON.parse(event.data)
+		if (state) {
+			Object.assign(unit, state)
+			show()
+		}
+		results?.forEach(finish)
+		if (whole_log) $('lines').replaceChildren()
+		if (log.length) append($('lines'), log.map(text => [text, text.startsWith('E')]))
+		if (!bus.length) return
 		messages.push(...bus)
 		if (messages.length > 200000) messages.splice(0, 50000)
 		$('count').textContent = messages.length + ' messages since this page was opened'
 		append($('traffic'), bus.map(([ms, valid, bytes]) => [(ms / 1000).toFixed(3) + '  ' + bytes.replace(/../g, '$& '), !valid]))
 	}
-	socket.onclose = () => setTimeout(connect, 3000)
+	socket.onopen = () => {
+		if (connect.lost) say('Connected again.')
+		connect.lost = false
+		refresh()
+	}
+	socket.onclose = () => {
+		if (!connect.lost) say('The connection to the add-on is lost. Trying again.')
+		connect.lost = true
+		for (const resolve of waiting.values()) resolve(false)
+		waiting.clear()
+		setTimeout(connect, 3000)
+	}
+}
+
+function navigate() {
+	const name = document.querySelector(`.screen[id="${CSS.escape(location.hash.slice(1))}"]`)?.id ?? 'unit'
+	for (const screen of document.querySelectorAll('.screen')) screen.hidden = screen.id !== name
+	for (const link of document.querySelectorAll('nav a')) link.hash === '#' + name ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current')
+	$('alerts').hidden = name !== 'unit'
+	if (name === 'settings') showSettings()
+	for (const id of ['lines', 'traffic']) $(id).scrollTop = $(id).scrollHeight
+	scrollTo(0, 0)
+	show()
 }
 
 $('reading').onclick = () => post('/api/bus', {reading: !info.bus.reading})
-$('unitsettings').ontoggle = () => $('unitsettings').open && showSettings()
 $('limit').onsubmit = event => {
 	event.preventDefault()
 	post('/api/bus', {demand_limit: Number(event.target.minutes.value)})
 }
-$('control').onclick = () => (info.bus.control || confirm('Is this add-on in an Itho Daalderop HRU ECO 300? Overrides can switch off its frost protection.')) &&
-	post('/api/bus', {control: !info.bus.control})
+for (const button of document.querySelectorAll('.control'))
+	button.onclick = () => (unit.addon?.control || confirm('Is this add-on in an Itho Daalderop HRU ECO 300? Overrides can switch off its frost protection.')) &&
+		post('/api/bus', {control: !unit.addon?.control})
+for (const button of document.querySelectorAll('[data-filter]'))
+	button.onclick = () => confirm(`Did you ${button.dataset.filter === 'cleaned' ? 'clean' : 'replace'} the filter? You can't undo this.`) && press(button, 'filter', button.dataset.filter)
+$('release').onclick = () => press($('release'), 'overrides', 'release')
 for (const button of document.querySelectorAll('[data-firmware]'))
 	button.onclick = () => (!button.dataset.ask || confirm(button.dataset.ask)) && post('/api/firmware', {action: button.dataset.firmware})
 $('save').onclick = () => {
 	const text = messages.map(([ms, valid, bytes]) => `${ms}\t${valid ? 'ok' : 'bad'}\t${bytes}\n`).join('')
-	const link = document.createElement('a')
-	link.href = URL.createObjectURL(new Blob([text]))
-	link.download = 'bus.tsv'
-	link.click()
+	make('a', {href: URL.createObjectURL(new Blob([text])), download: 'bus.tsv'}).click()
 }
 $('upload').onclick = () => {
 	const file = $('file').files[0]
@@ -177,12 +682,12 @@ $('upload').onclick = () => {
 	request.onloadend = () => { $('progress').hidden = true; say(request.responseText || 'The upload failed.') }
 	request.send(file)
 }
-$('wifi').onsubmit = event => {
+$('wifiform').onsubmit = event => {
 	event.preventDefault()
 	const {fixed, ...fields} = Object.fromEntries(new FormData(event.target))
 	post('/api/wifi', {...fields, dhcp: !fixed})
 }
-$('mqtt').onsubmit = async event => {
+$('mqttform').onsubmit = async event => {
 	event.preventDefault()
 	const {password, port, ...fields} = Object.fromEntries(new FormData(event.target))
 	// Without a password, the add-on keeps the old one.
@@ -192,12 +697,17 @@ $('mqtt').onsubmit = async event => {
 async function fillForms() {
 	$('limit').elements.minutes.value = (await (await fetch('/api/info')).json()).bus.demand_limit
 	const {has_password, connected, status, ...fields} = await (await fetch('/api/mqtt')).json()
-	for (const [name, value] of Object.entries(fields)) $('mqtt').elements[name].value = value
-	$('mqtt').elements.password.placeholder = has_password ? 'stored' : ''
+	for (const [name, value] of Object.entries(fields)) $('mqttform').elements[name].value = value
+	$('mqttform').elements.password.placeholder = has_password ? 'stored' : ''
 }
 $('forget').onclick = () => post('/api/wifi', {forget: true})
-refresh()
-fillForms()
-setInterval(refresh, 3000)
+
+drawUnit()
+drawGlass()
+drawZones()
+addEventListener('hashchange', navigate)
+navigate()
 connect()
+fillForms()
+setInterval(refresh, 5000)
 </script>

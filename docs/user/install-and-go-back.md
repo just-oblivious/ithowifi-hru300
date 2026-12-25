@@ -14,7 +14,7 @@ If you do nothing, the add-on goes back to ithowifi after 15 minutes. It also go
 
 ## Read the unit
 
-The add-on asks the unit for all its values. After about half a minute, the page shows them. To let the add-on only listen for a while, click **Pause reading**. After a restart it reads again.
+The add-on asks the unit for all its values. After about half a minute, the page shows them. To let the add-on only listen for a while, open **Debug** and click **Pause reading**. After a restart it reads again.
 
 ## Go back to ithowifi
 

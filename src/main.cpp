@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bus_task.h"
+#include "control.h"
 #include "emulated_bus.h"
 #include "hardware.h"
 #include "log.h"
@@ -16,6 +17,7 @@ extern "C" void app_main() {
 	// Before the network, because the first messages after a power cut are over by the time that WiFi connects.
 	if (!recovery::isSafeMode())
 		bus::begin();
+	control::begin();
 	network::begin(failSafe);
 	if (!recovery::isSafeMode())
 		mqtt::begin();

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "web.h"
 
+#include <algorithm>
+#include <atomic>
 #include <cJSON.h>
 #include <cinttypes>
 #include <cstring>
+#include <functional>
 #include <memory>
 
 #include <esp_app_desc.h>
@@ -18,6 +21,7 @@
 #include <origin.h>
 
 #include "bus_task.h"
+#include "control.h"
 #include "log.h"
 #include "mqtt.h"
 #include "network.h"
@@ -36,9 +40,11 @@ namespace {
 constexpr const char *kTag = "web";
 constexpr size_t kMaxClients = 4;
 constexpr size_t kMaxJson = 1024;
+constexpr int64_t kStateInterval = 1000000; // microseconds
 using hru::json::quoted;
 
 httpd_handle_t server = nullptr;
+std::atomic<bool> newPage{false}; // a page has connected, so it needs the whole state
 
 std::string header(httpd_req_t *request, const char *name) {
 	std::string value(httpd_req_get_hdr_value_len(request, name), '\0');
@@ -115,12 +121,16 @@ esp_err_t getInfo(httpd_req_t *request) {
 	return replyJson(request, out);
 }
 
+std::string zones(const hru::State &s) {
+	using namespace hru;
+	return "{\"house\":" + json::zone(s, node::kHouse) + ",\"living\":" + json::zone(s, node::kLiving) + ",\"sleeping\":" + json::zone(s, node::kSleeping) + "}";
+}
+
 esp_err_t getState(httpd_req_t *request) {
 	const auto state = bus::state();
 	using namespace hru;
-	return replyJson(request, "{\"device\":" + json::device(*state) + ",\"status\":" + json::status(*state) + ",\"zones\":{\"house\":" +
-		json::zone(*state, node::kHouse) + ",\"living\":" + json::zone(*state, node::kLiving) + ",\"sleeping\":" +
-		json::zone(*state, node::kSleeping) + "},\"overrides\":" + json::overrides(*state) + ",\"remotes\":" + json::remotes(*state) +
+	return replyJson(request, "{\"device\":" + json::device(*state) + ",\"status\":" + json::status(*state) + ",\"zones\":" + zones(*state) +
+		",\"overrides\":" + json::overrides(*state) + ",\"remotes\":" + json::remotes(*state) +
 		",\"settings\":" + json::settings(*state) + "}");
 }
 
@@ -356,21 +366,104 @@ esp_err_t postUpdate(httpd_req_t *request) {
 	return reply(request, "200 OK", "The update is done. The add-on restarts.");
 }
 
+// A page sends its commands with the names and messages of MQTT: {"id":1,"command":"zone/living","payload":"{\"mode\":\"low\"}"}
 esp_err_t onSocket(httpd_req_t *request) {
-	if (request->method == HTTP_GET) // the handshake is done, and an error closes the connection before anything is sent
-		return isSameOrigin(header(request, "Host"), header(request, "Origin"), network::settings().hostname) ? ESP_OK : ESP_FAIL;
-	// The page sends nothing, so read a message only to throw it away.
-	uint8_t data[128];
+	if (request->method == HTTP_GET) { // the handshake is done, and an error closes the connection before anything is sent
+		if (!isSameOrigin(header(request, "Host"), header(request, "Origin"), network::settings().hostname))
+			return ESP_FAIL;
+		newPage = true;
+		return ESP_OK;
+	}
 	httpd_ws_frame_t frame = {};
-	frame.payload = data;
-	return httpd_ws_recv_frame(request, &frame, sizeof data);
+	if (httpd_ws_recv_frame(request, &frame, 0) != ESP_OK || frame.len > kMaxJson) // only the length
+		return ESP_FAIL;
+	std::string body(frame.len, '\0');
+	frame.payload = reinterpret_cast<uint8_t *>(body.data());
+	if (!body.empty() && httpd_ws_recv_frame(request, &frame, body.size()) != ESP_OK)
+		return ESP_FAIL;
+	const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> json(cJSON_ParseWithLength(body.data(), body.size()), cJSON_Delete);
+	const cJSON *id = cJSON_GetObjectItem(json.get(), "id");
+	const char *command = cJSON_GetStringValue(cJSON_GetObjectItem(json.get(), "command"));
+	const char *payload = cJSON_GetStringValue(cJSON_GetObjectItem(json.get(), "payload"));
+	if (frame.type == HTTPD_WS_TYPE_TEXT && cJSON_IsNumber(id) && command && payload)
+		control::submit(control::Origin::Page, static_cast<uint32_t>(id->valuedouble), command, payload);
+	return ESP_OK;
 }
 
-// Collects log lines and bus messages and sends them to every open page.
+// With wholeLog, a page replaces the lines that it has.
+std::string logAndTraffic(uint32_t &logNumber, uint32_t &busNumber, bool wholeLog) {
+	if (wholeLog)
+		logNumber = 0;
+	const auto lines = eventlog::since(logNumber);
+	const auto messages = bus::traffic(busNumber);
+	if (lines.empty() && messages.empty())
+		return "";
+	std::string out = std::string("{\"whole_log\":") + (wholeLog ? "true" : "false") + ",\"log\":[";
+	for (const std::string &line : lines)
+		out += (out.back() == '[' ? "" : ",") + quoted(line);
+	out += "],\"bus\":[";
+	for (const bus::Traffic &m : messages) {
+		char head[40];
+		snprintf(head, sizeof head, "%s[%" PRIu32 ",%d,\"", out.back() == '[' ? "" : ",", m.milliseconds, m.valid);
+		out += head;
+		for (uint8_t b : m.bytes) {
+			char text[3];
+			snprintf(text, sizeof text, "%02X", b);
+			out += text;
+		}
+		out += "\"]";
+	}
+	return out + "]}";
+}
+
+struct Part {
+	const char *name;
+	std::string (*make)(const hru::State &);
+	size_t hash = 0;
+};
+Part parts[] = {
+	{"device", hru::json::device},
+	{"status", hru::json::status},
+	{"zones", zones},
+	{"overrides", hru::json::overrides},
+	{"remotes", hru::json::remotes},
+	// What the page needs to know right away. The rest is in /api/info.
+	{"addon", [](const hru::State &) {
+		return std::string("{\"control\":") + (bus::isControlAllowed() ? "true" : "false") + ",\"answering\":" + (bus::isAnswering() ? "true" : "false") + "}";
+	}},
+};
+
+// The parts of the state that have changed, or all of them. Empty when there are none.
+std::string stateChanges(bool all) {
+	const auto state = bus::state();
+	std::string out = "{\"state\":{";
+	for (Part &p : parts) {
+		const std::string text = p.make(*state);
+		const size_t hash = std::hash<std::string>{}(text);
+		if (!all && hash == p.hash)
+			continue;
+		p.hash = hash;
+		out += (out.back() == '{' ? "\"" : ",\"") + std::string(p.name) + "\":" + text;
+	}
+	return out.back() == '{' ? "" : out + "}}";
+}
+
+std::string results() {
+	const auto reports = control::takeReports(control::Origin::Page);
+	std::string out;
+	for (const control::Report &r : reports)
+		out += (out.empty() ? "{\"results\":[" : ",") + std::string("{\"id\":") + std::to_string(r.id) + ",\"outcome\":\"" + r.outcome +
+			"\",\"reason\":" + quoted(r.reason) + "}";
+	return out.empty() ? out : out + "]}";
+}
+
+// Sends what is new to every open page.
 void stream(void *) {
 	uint32_t logNumber = 0, busNumber = 0;
+	int64_t stateAt = 0;
 	while (true) {
 		vTaskDelay(pdMS_TO_TICKS(100));
+		const std::string finished = results(); // also without a page, or they would pile up
 		int sockets[CONFIG_LWIP_MAX_SOCKETS];
 		size_t count = CONFIG_LWIP_MAX_SOCKETS;
 		if (httpd_get_client_list(server, &count, sockets) != ESP_OK)
@@ -381,34 +474,24 @@ void stream(void *) {
 				sockets[pages++] = sockets[i];
 		if (!pages)
 			continue;
-
-		std::string out = "{\"log\":[";
-		const auto lines = eventlog::since(logNumber);
-		for (const std::string &line : lines)
-			out += (out.back() == '[' ? "" : ",") + quoted(line);
-		out += "],\"bus\":[";
-		const auto messages = bus::traffic(busNumber);
-		for (const bus::Traffic &m : messages) {
-			char head[40];
-			snprintf(head, sizeof head, "%s[%" PRIu32 ",%d,\"", out.back() == '[' ? "" : ",", m.milliseconds, m.valid);
-			out += head;
-			for (uint8_t b : m.bytes) {
-				char text[3];
-				snprintf(text, sizeof text, "%02X", b);
-				out += text;
-			}
-			out += "\"]";
+		const auto send = [&](std::string text) {
+			if (text.empty())
+				return;
+			httpd_ws_frame_t frame = {};
+			frame.type = HTTPD_WS_TYPE_TEXT;
+			frame.payload = reinterpret_cast<uint8_t *>(text.data());
+			frame.len = text.size();
+			for (size_t i = 0; i < pages; i++)
+				if (httpd_ws_send_data(server, sockets[i], &frame) != ESP_OK)
+					httpd_sess_trigger_close(server, sockets[i]);
+		};
+		const bool all = newPage.exchange(false);
+		if (const int64_t now = esp_timer_get_time(); all || !finished.empty() || now - stateAt >= kStateInterval) {
+			stateAt = now;
+			send(stateChanges(all));
 		}
-		out += "]}";
-		if (lines.empty() && messages.empty())
-			continue;
-		httpd_ws_frame_t frame = {};
-		frame.type = HTTPD_WS_TYPE_TEXT;
-		frame.payload = reinterpret_cast<uint8_t *>(out.data());
-		frame.len = out.size();
-		for (size_t i = 0; i < pages; i++)
-			if (httpd_ws_send_data(server, sockets[i], &frame) != ESP_OK)
-				httpd_sess_trigger_close(server, sockets[i]);
+		send(finished); // after the state, so that a page already has the new values
+		send(logAndTraffic(logNumber, busNumber, all));
 	}
 }
 

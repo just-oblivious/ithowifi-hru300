@@ -20,7 +20,7 @@ The add-on only reads until you allow it to change the unit.
 
 You can then [set the mode, the demand, or a timer](zones.md), [override a sensor or a valve](overrides.md), [change a setting of the unit](settings.md), and [reset the filter warning and the fault history](filter-and-faults.md). The add-on remembers your choice after a restart.
 
-To go back to reading only, click **Stop allowing changes**. Overrides that are on then end after their hold time. Modes and demands stay as they are.
+To go back to reading only, open **MQTT** on the page and click **Stop allowing changes**. Overrides that are on then end after their hold time. Modes and demands stay as they are.
 
 ## If it doesn't connect
 

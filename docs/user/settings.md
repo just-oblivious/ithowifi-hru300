@@ -24,7 +24,7 @@ Send one setting in each message to `hru300/settings/set`:
 
 The outcome arrives on `hru300/result`. The add-on reads the setting back, so `done` means that the unit has stored the value. If a value is outside the range or between two steps, the outcome is `refused` and `reason` tells the range.
 
-[Settings of the unit](settings-list.md) lists all settings, their keys, and what they influence. The add-on's page shows the same list with the current values, under **Settings of the unit**.
+[Settings of the unit](settings-list.md) lists all settings, their keys, and what they influence. The add-on's page shows the same list with the current values, under **Settings**.
 
 ## Changes on the display
 
