@@ -14,6 +14,8 @@ std::string status(const State &state);
 std::string zone(const State &state, uint8_t node);
 std::string overrides(const State &state);
 std::string remotes(const State &state);
+std::string rfId(const Remote &remote); // such as 12:34:56
+const char *remoteType(const Remote &remote); // or null
 std::string settings(const State &state, std::optional<uint8_t> only = {}); // all of them, or the one with this index
 
 // Text with quotes, escaped.

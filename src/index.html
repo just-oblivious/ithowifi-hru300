@@ -25,7 +25,7 @@
 	main { padding-bottom: 3rem }
 	.screen { padding-top: 1rem }
 	#unit { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 1rem; align-items: start }
-	#unit > div { display: grid; gap: 1rem }
+	#unit > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem }
 	.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1rem }
 	.screen > .card + .card { margin-top: 1rem }
 	.note { color: var(--soft); font-size: .88rem; margin: .4rem 0 }
@@ -40,6 +40,7 @@
 	tr:last-child td { border-bottom: 0 }
 	.scroll { overflow-x: auto }
 	.tools label { white-space: nowrap }
+	#info td:first-child, #bus td:first-child { white-space: nowrap }
 	.tools, .tools > span { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem }
 	#find { width: 9rem }
 	#inject input[type=number] { width: 5.5rem }
@@ -179,6 +180,8 @@
 	.demand { display: grid; grid-template-columns: auto 1fr 3.2em auto; align-items: center; gap: .6rem; margin-top: .5rem }
 	.demand output { text-align: right }
 	#remotes { white-space: nowrap }
+	#remotes small { display: block; color: var(--soft) }
+	#setup #wifiform .note { display: none }
 	#history { margin-top: .6rem }
 	#history summary { cursor: pointer }
 	#history th:last-child, #history td:last-child { text-align: right; padding-right: 0 }
@@ -216,9 +219,10 @@
 		<p>You can go back to your previous firmware at any time, under <b>Firmware</b>.</p>
 		<p><button class="next">I understand, continue</button></p></section>
 	<section class="card" data-step="wifi" hidden><h2>WiFi</h2>
-		<p>Enter the network that the add-on has to use. It then restarts, and this page goes away.</p>
-		<p>Connect your own device to that network too, and open <b id="newaddress"></b>. If that doesn't work, look up the address of the add-on in your router. If the add-on can't connect, its access point comes back after a minute.</p>
-		<div class="slot"></div></section>
+		<p id="wifinow"></p>
+		<p>After a change, the add-on restarts and this page goes away. Connect your own device to the same network, and open <b class="newaddress"></b>. If that doesn't work, look up the address of the add-on in your router. If the add-on can't connect, its access point comes back after a minute.</p>
+		<div class="slot"></div>
+		<p><button class="next"></button></p></section>
 	<section class="card" data-step="password" hidden><h2>Password</h2>
 		<p>Without a password, everyone on your network can use this page. The connection isn't encrypted, so choose a password that you use nowhere else.</p>
 		<div class="slot"></div>
@@ -292,8 +296,10 @@
 
 <div class="screen" id="wifi" hidden><section class="card"><h2>WiFi</h2>
 	<form id="wifiform">
-		<label>Network <input name="ssid" required maxlength="32"></label>
-		<label>Password <input name="password" type="password" maxlength="64"></label><br>
+		<label>Network <select id="networks"></select></label> <button type="button" id="search">Search again</button><br>
+		<label id="othernetwork">Name of the network <input name="ssid" required maxlength="32"></label>
+		<label>Password <input name="password" type="password" maxlength="64" autocomplete="off"></label><br>
+		<label>Name of the add-on <input name="hostname" required maxlength="31" size="20" pattern="[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?" title="Letters, digits, and hyphens"></label> <span class="note">Opens as <b class="newaddress"></b></span><br>
 		<label class="check"><input name="fixed" type="checkbox"> Fixed address</label>
 		<span class="fixed">
 		<label>Address <input name="address" size="14"></label>
@@ -325,7 +331,7 @@
 
 <div class="screen" id="debug" hidden>
 	<section class="card"><h2>Messages on the bus</h2>
-		<div class="tools"><button id="hold2">Hold the log</button><button id="reading">Pause reading</button><button id="save">Save</button>
+		<div class="tools"><button id="hold2">Hold the log</button><button id="reading">Pause reading</button><button id="save">Save</button><button id="clearlog">Clear the log</button>
 			<input id="find" type="search" placeholder="Find" aria-label="Find"><span id="count" class="note"></span></div>
 		<div class="tools"><span id="sources" role="group" aria-label="Show the messages from"></span>
 			<label><input type="checkbox" id="polling"> Also what the fan asks the bridge</label><label><input type="checkbox" id="ours"> Only the add-on and its answers</label></div>
@@ -404,6 +410,13 @@ const known = value => value !== null && value !== undefined
 const amount = (value, unit, digits = 0) => known(value) ? `${value.toFixed(digits)} ${unit}` : '–'
 const degrees = value => amount(value, '°C', 1)
 const minutes = n => `${n} minute${n === 1 ? '' : 's'}`
+
+// ithowifi counts the RF IDs of its own remotes from the MAC address of the add-on.
+function remoteName({type, rf_id}) {
+	const mac = (info.mac ?? '').toUpperCase(), last = id => parseInt(id.slice(-2), 16)
+	if (rf_id !== '00:00:00' && mac.slice(9, 14) === rf_id.slice(0, 5) && last(rf_id) >= last(mac) - 1 && last(rf_id) <= last(mac) + 20) return 'Add-on (ithowifi)'
+	return {co2_sensor: 'CO₂ sensor', rft_auto: 'RFT Auto'}[type] ?? 'Unknown'
+}
 
 function ago(seconds) {
 	if (!known(seconds)) return '–'
@@ -681,8 +694,8 @@ function showLists() {
 	$('hold').textContent = `They end by themselves, at most ${minutes(Math.ceil((unit.overrides?.hold_time ?? 0) / 60))} after the last command.`
 
 	const buttons = {1: 'Low', 2: 'Medium', 3: 'High', 13: 'Timer', 24: 'Auto', 25: 'Night'}
-	const rows = (unit.remotes ?? []).map(r => [`${r.name || 'Unknown'} (${r.node})`, ago(r.last_heard), amount(r.signal, 'dBm'), amount(r.co2, 'ppm'), known(r.demand) ? r.demand + ' %' : '–', buttons[r.button] ?? '–'])
-	$('remotes').replaceChildren(...rows.length ? [['Name', 'Last heard', 'Signal', 'CO₂', 'Demand', 'Button'], ...rows].map((row, i) => make('tr', {}, ...row.map(text => make(i ? 'td' : 'th', {textContent: text})))) :
+	const rows = (unit.remotes ?? []).map(r => [r.node, [remoteName(r), make('small', {textContent: [r.name, r.rf_id].filter(Boolean).join(', ')})], ago(r.last_heard), amount(r.signal, 'dBm'), amount(r.co2, 'ppm'), known(r.demand) ? r.demand + ' %' : '–', r.type === 'rft_auto' && r.button === 2 ? 'Auto' : buttons[r.button] ?? '–']) // the bridge says medium for the auto button of an RFT Auto
+	$('remotes').replaceChildren(...rows.length ? [['Node', 'Device', 'Last heard', 'Signal', 'CO₂', 'Demand', 'Button'], ...rows].map((row, i) => make('tr', {}, ...row.map(cell => make(i ? 'td' : 'th', {}, ...[cell].flat())))) :
 		[make('tr', {}, make('td', {textContent: 'None found yet.'}))])
 
 	list($('filter'), [['Since the last reset', known(s.filter_days) ? `${s.filter_days} days` : '–'], ['Cleaned since the last new filter', known(s.filter_cleanings) ? `${s.filter_cleanings} ×` : '–'],
@@ -752,7 +765,7 @@ const lowFirst = bytes => number([...bytes].reverse())
 const signed = (n, size) => n >= 2 ** (8 * size - 1) ? n - 2 ** (8 * size) : n
 const ascii = bytes => String.fromCharCode(...bytes).split('\0')[0].trim()
 const faultCode = n => n ? ({0: 'W', 1: 'B', 2: 'E'})[Math.min(2, Math.floor((n - 1) / 50))] + String(n > 100 ? n - 100 : n > 50 ? n - 50 : n).padStart(2, '0') : 'none'
-const amountOf = (n, unit = '') => (Math.abs(n) < 1e6 ? String(Number(n.toPrecision(6))) : Math.round(n).toLocaleString('en').replaceAll(',', ' ')).replace('-', '−') + (unit && ' ' + unit)
+const amountOf = (n, unit = '') => unit === '°C' && n < -300 ? 'no reading' : (Math.abs(n) < 1e6 ? String(Number(n.toPrecision(6))) : Math.round(n).toLocaleString('en').replaceAll(',', ' ')).replace('-', '−') + (unit && ' ' + unit)
 
 // A value of 4 bytes with its data type: bit 7 is the sign, bits 4 to 6 the size, and bits 0 to 3 the scale.
 const kScales = [1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, .1, .01, 1, 1, 1, 256, 2]
@@ -797,7 +810,7 @@ function registerValue(kind, words) {
 	const [w, high] = words
 	if (kind === 'float' || kind === '°C') {
 		const v = typed([high >> 8, high & 255, w >> 8, w & 255], 0x70)
-		return Number.isNaN(v) ? 'not set' : v.toFixed(2).replace('-', '−') + (kind === 'float' ? '' : ' °C')
+		return Number.isNaN(v) ? 'not set' : kind === '°C' && v < -300 ? 'no reading' : v.toFixed(2).replace('-', '−') + (kind === 'float' ? '' : ' °C')
 	}
 	if (kind === 'flow') return w === 0xFFFF && high === 0x7FFF ? 'not available' : amountOf(high * 65536 + w)
 	if (kind === 'mode') return (kModeCodes[w & 255] ?? 'code ' + hex(w & 255)) + (w >> 8 ? `, sequence number ${w >> 8}` : '')
@@ -1226,7 +1239,11 @@ function modbusLine(f, ask, answer) {
 	return `${node}: function ${hex(code)}`
 }
 
+// The bridge often fails to send a message at once. It leaves these pieces, and the whole message follows within a few milliseconds.
+const isBroken = m => !m.state && ['82', 'FF', '8280', '8280CF', '8280CF3A'].includes(m.bytes)
+
 function summary(m) {
+	if (isBroken(m)) return 'Broken off. The bridge sends the whole message again right after this.'
 	if (!m.state) return m.bytes === '00' ? 'A single 00: the fan had sent nothing for 30 s' : `${m.f.length} bytes, damaged: the length or the checksum is wrong`
 	const {f, class: id, type, data: d} = m, fromDisplay = m.own ? f[0] === 0x82 : f[1] === 0x80
 	const rows = () => decode(f, m.own ? 'add-on' : '').find(([title]) => title === kClasses[id])?.[1] ?? [], pick = names => names.map(name => rows().find(row => row[1] === name)).filter(Boolean).map(([, name, value]) => `${name} ${value}`).join(', ')
@@ -1258,6 +1275,7 @@ let sending = '' // the message from the form that isn't on the bus yet
 
 function parse([ms, state, bytes]) {
 	const f = bytes.match(/../g)?.map(x => parseInt(x, 16)) ?? [], m = {ms, state, bytes, f, data: [], source: 'Other'}
+	if (isBroken(m)) m.source = 'Bridge'
 	if (!state) return m
 	Object.assign(m, {class: word(f, 2) & 0x7FFF, type: f[4], data: f.slice(6, -1), own: state === 2})
 	m.source = m.own ? 'Add-on' : f[1] === 0x82 ? 'Fan' : f[1] !== 0x80 ? 'Other' : m.class === kTunnel ? 'Bridge' : 'Display' // the display passes on what the bridge says
@@ -1287,7 +1305,7 @@ function details(m) {
 // ---- the log of these messages
 
 const messages = [], kRows = 500
-let drawn = 0, received = 0, held = false
+let drawn = 0, received = 0, held = false, cleared = false
 
 function onBus(list) {
 	messages.push(...list.map(parse))
@@ -1306,7 +1324,7 @@ const isShown = m => {
 }
 
 function drawRow(m) {
-	const row = make('details', {className: m.mine ? 'mine' : m.state ? '' : 'bad'}, make('summary', {},
+	const row = make('details', {className: m.mine ? 'mine' : m.state || isBroken(m) ? '' : 'bad'}, make('summary', {},
 		...[(m.ms / 1000).toFixed(3), m.source, m.state ? `${kClasses[m.class] ?? hex(m.class, 4)}${m.type === 5 ? '' : ' ' + (kTypes[m.type] ?? '')}` : '', summary(m)].map(value => make('span', {textContent: value}))))
 	row.classList.add('from' + m.source)
 	row.ontoggle = () => { // an open message would scroll away
@@ -1317,7 +1335,7 @@ function drawRow(m) {
 }
 
 function drawLog(again = false) {
-	$('count').textContent = `${received} since this page was opened`
+	$('count').textContent = `${received} since you ${cleared ? 'cleared the log' : 'opened this page'}`
 	if ($('debug').hidden || (held && !again)) return
 	const log = $('traffic'), atEnd = again || log.scrollTop + log.clientHeight >= log.scrollHeight - 20
 	const from = again ? 0 : Math.max(0, messages.length - (received - drawn)), rows = []
@@ -1478,10 +1496,9 @@ function goTo(next) {
 	// The steps borrow these forms from their own screens. The page loads again at the end.
 	const form = {wifi: 'wifiform', password: 'passwordform', mqtt: 'mqttform'}[step]
 	if (form) document.querySelector(`[data-step=${step}] .slot`).append($(form))
-	const steps = kSteps.filter(name => name !== 'wifi' || !info.connected || step === 'wifi')
 	$('forget').hidden = true // it is for a network of your own that should go
-	$('step').textContent = `Step ${steps.indexOf(step) + 1} of ${steps.length}`
-	$('newaddress').textContent = `http://${info.hostname}`
+	$('step').textContent = `Step ${kSteps.indexOf(step) + 1} of ${kSteps.length}`
+	if (step === 'wifi') openWifi()
 	scrollTo(0, 0)
 	showSetup()
 }
@@ -1492,8 +1509,7 @@ async function nextStep() {
 		if (await quiet('/api/setup', {step: 2})) location.replace('/')
 		return
 	}
-	const next = kSteps[kSteps.indexOf(step) + 1]
-	goTo(next === 'wifi' && info.connected ? 'password' : next)
+	goTo(kSteps[kSteps.indexOf(step) + 1])
 }
 
 // Says something only when it fails.
@@ -1516,11 +1532,17 @@ function showSetup() {
 		next.classList.toggle('main', d.supported === true)
 		$('wrongunit').hidden = !info.previous
 	}
+	if (step === 'wifi') {
+		$('wifinow').textContent = info.connected ? `The add-on is connected to ${info.ssid}. You can go on, or choose another network or name first.` : 'Choose the network that the add-on has to use.'
+		next.textContent = `Continue with ${info.ssid}`
+		next.hidden = !info.connected
+		next.classList.add('main')
+	}
 	if (step === 'mqtt') {
 		next.textContent = info.mqtt?.host ? 'Continue' : 'Skip this'
 		next.classList.toggle('main', info.mqtt?.connected === true)
 	}
-	if (step === 'done') list($('summary'), [['Unit', d.type || 'not found yet'], ['Address', info.address ? `http://${info.address}` : '–'], ['Password', session.password ? 'yes' : 'no'], ['MQTT', info.mqtt?.status ?? '–']])
+	if (step === 'done') list($('summary'), [['Unit', d.type || 'not found yet'], ['Address', [info.hostname && `http://${info.hostname}.local`, info.address && `http://${info.address}`].filter(Boolean).join(' or ') || '–'], ['Password', session.password ? 'yes' : 'no'], ['MQTT', info.mqtt?.status ?? '–']])
 	if (step === 'notice' || step === 'done') next.classList.add('main')
 }
 
@@ -1605,6 +1627,7 @@ function navigate() {
 	$('alerts').hidden = name !== 'unit'
 	if (name === 'settings') showSettings().catch(() => {})
 	if (name === 'debug') openDebug()
+	if (name === 'wifi') openWifi()
 	$('lines').scrollTop = $('lines').scrollHeight
 	scrollTo(0, 0)
 	show()
@@ -1612,6 +1635,12 @@ function navigate() {
 
 $('reading').onclick = () => post('/api/bus', {reading: !info.bus.reading})
 $('hold2').onclick = () => hold(!held)
+$('clearlog').onclick = () => {
+	messages.length = received = drawn = 0
+	cleared = true
+	hold(false)
+	drawLog(true)
+}
 for (const source of ['Fan', 'Display', 'Bridge', 'Add-on', 'Other'])
 	$('sources').append(make('label', {className: 'from' + source}, make('input', {type: 'checkbox', id: 'source' + source, checked: true}), make('span', {textContent: source})))
 for (const input of [...$('sources').querySelectorAll('input'), $('ours'), $('find'), $('polling')]) input.oninput = () => drawLog(true)
@@ -1663,10 +1692,79 @@ $('upload').onclick = () => {
 	request.onloadend = () => { $('progress').hidden = true; say(request.responseText || 'The upload failed.') }
 	request.send(file)
 }
+// ---- WiFi
+
+let wifi = {networks: []}
+
+const readWifi = async () => wifi = await (await fetch('/api/wifi')).json()
+const strength = signal => signal >= -60 ? 'strong' : signal >= -70 ? 'good' : signal >= -80 ? 'weak' : 'very weak'
+
+// The networks that the add-on has found, the one that it uses, and one for a name that isn't in the list.
+function drawNetworks(chosen) {
+	const found = wifi.networks.map(n => [n.ssid, `${n.ssid} (${strength(n.signal)}${n.open ? ', no password' : ''})`])
+	if (wifi.ssid && !wifi.networks.some(n => n.ssid === wifi.ssid)) found.unshift([wifi.ssid, wifi.ssid])
+	$('networks').replaceChildren(...found.map(([value, textContent]) => make('option', {value, textContent})), make('option', {value: '', textContent: 'Another network…'}))
+	$('networks').value = found.some(([ssid]) => ssid === chosen) ? chosen : ''
+	$('othernetwork').hidden = $('networks').value !== ''
+}
+
+$('networks').onchange = () => {
+	const form = $('wifiform').elements
+	form.ssid.value = $('networks').value
+	form.password.value = ''
+	$('othernetwork').hidden = $('networks').value !== ''
+	showStored()
+	;($('networks').value ? form.password : form.ssid).focus()
+}
+
+function showStored() {
+	const form = $('wifiform').elements
+	form.password.placeholder = wifi.has_password && form.ssid.value === wifi.ssid ? 'stored' : ''
+	for (const text of document.querySelectorAll('.newaddress')) text.textContent = `http://${form.hostname.value}.local`
+}
+$('wifiform').oninput = showStored
+
+async function searchNetworks() {
+	if ($('search').disabled) return
+	$('search').disabled = true
+	$('search').textContent = 'Searching…'
+	const pause = ms => new Promise(done => setTimeout(done, ms))
+	try {
+		// The add-on can't search while it tries to connect.
+		for (let i = 0; i < 4 && !(await fetch('/api/wifi', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{"search": true}'})).ok; i++) await pause(2000)
+		for (let i = 0; i < 15; i++) {
+			await pause(1000)
+			// The access point can be away for a moment during the search.
+			if (await readWifi().then(() => !wifi.searching, () => false)) break
+		}
+	} catch {}
+	$('search').disabled = false
+	$('search').textContent = 'Search again'
+	drawNetworks($('wifiform').elements.ssid.value || wifi.networks[0]?.ssid)
+	$('wifiform').elements.ssid.value ||= $('networks').value
+	showStored()
+}
+$('search').onclick = searchNetworks
+
+async function openWifi() {
+	const form = $('wifiform').elements
+	try { await readWifi() } catch { return setTimeout(openWifi, 2000) }
+	for (const name of ['ssid', 'hostname', 'address', 'gateway', 'dns1']) form[name].value = wifi[name]
+	form.mask.value = wifi.mask || '255.255.255.0'
+	form.fixed.checked = !wifi.dhcp
+	if (session.setup >= 2) $('forget').hidden = wifi.migrated
+	drawNetworks(wifi.ssid)
+	showStored()
+	if (!wifi.networks.length) searchNetworks()
+}
+
 $('wifiform').onsubmit = event => {
 	event.preventDefault()
-	const {fixed, ...fields} = Object.fromEntries(new FormData(event.target))
-	post('/api/wifi', {...fields, dhcp: !fixed})
+	const {fixed, password, ...fields} = Object.fromEntries(new FormData(event.target))
+	const keep = !password && wifi.has_password && fields.ssid === wifi.ssid
+	if (!password && !keep && wifi.networks.find(n => n.ssid === fields.ssid)?.open === false) return say('This network needs a password.')
+	// Without a password in the message, the add-on keeps the old one.
+	post('/api/wifi', {dns2: wifi.dns2, ...fields, dhcp: !fixed, ...(keep ? {} : {password})})
 }
 $('mqttform').onsubmit = async event => {
 	event.preventDefault()

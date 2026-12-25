@@ -341,17 +341,41 @@ esp_err_t postFirmware(httpd_req_t *request) {
 	return reply(request, "400 Bad Request", "Unknown action.");
 }
 
+// Without the password. The page only needs to know whether there is one.
+esp_err_t getWifi(httpd_req_t *request) {
+	const network::Settings &s = network::settings();
+	const auto yesNo = [](bool b) { return std::string(b ? "true" : "false"); };
+	std::string out = "{\"ssid\":" + quoted(s.ssid) + ",\"has_password\":" + yesNo(!s.password.empty()) + ",\"hostname\":" + quoted(s.hostname) +
+		",\"migrated\":" + yesNo(s.migrated) + ",\"dhcp\":" + yesNo(s.dhcp) + ",\"address\":" + quoted(s.address) + ",\"mask\":" + quoted(s.mask) +
+		",\"gateway\":" + quoted(s.gateway) + ",\"dns1\":" + quoted(s.dns1) + ",\"dns2\":" + quoted(s.dns2);
+	const auto networks = network::found();
+	out += ",\"searching\":" + yesNo(!networks) + ",\"networks\":[";
+	if (networks)
+		for (const network::Network &n : *networks)
+			out += (out.back() == '[' ? "" : ",") + ("{\"ssid\":" + quoted(n.ssid)) + ",\"signal\":" + std::to_string(n.signal) + ",\"open\":" + yesNo(n.open) + "}";
+	return replyJson(request, out + "]}");
+}
+
 esp_err_t postWifi(httpd_req_t *request) {
 	const auto json = readJson(request);
 	if (!json)
 		return ESP_OK;
 	const auto text = [&](const char *name) { return textOf(json.get(), name); };
+	if (cJSON_IsTrue(cJSON_GetObjectItem(json.get(), "search")))
+		return network::startSearch() ? reply(request, "200 OK", "") : reply(request, "409 Conflict", "The add-on can't look for networks now. Try again in a moment.");
 	if (cJSON_IsTrue(cJSON_GetObjectItem(json.get(), "forget"))) {
 		network::forget();
 	} else {
-		network::Settings s = network::settings();
+		const network::Settings &old = network::settings();
+		network::Settings s = old;
 		s.ssid = text("ssid");
-		s.password = text("password");
+		// Without a password in the request, the old one stays, but only for the same network.
+		if (cJSON_GetObjectItem(json.get(), "password"))
+			s.password = text("password");
+		else if (s.ssid != old.ssid)
+			return reply(request, "400 Bad Request", "Enter the password of this network.");
+		if (cJSON_GetObjectItem(json.get(), "hostname"))
+			s.hostname = text("hostname");
 		s.dhcp = !cJSON_IsFalse(cJSON_GetObjectItem(json.get(), "dhcp"));
 		s.address = text("address");
 		s.mask = text("mask");
@@ -647,6 +671,7 @@ void begin() {
 	add("/api/bus/first", HTTP_GET, getFirstMessages);
 	add("/api/settings", HTTP_GET, getSettings);
 	add("/api/firmware", HTTP_POST, postFirmware);
+	add("/api/wifi", HTTP_GET, getWifi);
 	add("/api/wifi", HTTP_POST, postWifi);
 	add("/api/mqtt", HTTP_GET, getMqtt);
 	add("/api/mqtt", HTTP_POST, postMqtt);

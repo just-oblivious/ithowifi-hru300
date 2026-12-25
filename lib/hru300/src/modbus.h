@@ -17,7 +17,8 @@ inline constexpr bool isZone(uint8_t n) { return n >= kHouse && n <= kSleeping; 
 
 namespace reg {
 inline constexpr uint16_t kIdentity = 0x9C40;
-inline constexpr uint16_t kLastHeard = 0x9CA4;
+inline constexpr uint16_t kDeviceType = 0x9C55; // two registers, the low word first
+inline constexpr uint16_t kLastHeard = 0x9CA4; // counts from the start of the bridge for a device that it hasn't heard yet
 inline constexpr uint16_t kSignal = 0x9CAD;
 inline constexpr uint16_t kDemand = 0xA028;
 inline constexpr uint16_t kMode = 0xA02E;

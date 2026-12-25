@@ -31,6 +31,12 @@ Read the warning about this button at the end of this page first.
 
 The add-on asks the unit for all its values. After about half a minute, the page shows them. To let the add-on only listen for a while, open **Debug** and click **Pause reading**. After a restart it reads again.
 
+## Change the network or the name
+
+Under **WiFi**, you can choose another network, a fixed address, and the name of the add-on. The first-time setup asks for these too.
+
+The page opens at `http://<name>.local`, by default `http://ithowifi-hru300.local`. This doesn't work on every device and network. If it doesn't open, use the address of the add-on from your router. A name that you gave to the add-on in ithowifi stays.
+
 ## Clear all settings of the add-on
 
 Under **Firmware**, click **Clear all settings of the add-on**. This removes the password, WiFi, MQTT, the permission for overrides and settings, and the stored demands. The first-time setup then starts again.
@@ -45,9 +51,9 @@ Under **Firmware**, click **Start the previous firmware**. This works until you 
 
 The add-on starts an access point when it has no WiFi connection for a minute.
 
-1. Connect to the access point. Its name is the host name of the add-on. Its password is the one that you set for ithowifi's access point, or `hru300-setup` if there was none.
+1. Connect to the access point. Its name is the name of the add-on, `ithowifi-hru300` unless you have changed it. Its password is the one that you set for ithowifi's access point, or `hru300-setup` if there was none.
 2. Open `http://192.168.4.1`.
-3. Under **WiFi**, enter your network and click **Store and restart**.
+3. Under **WiFi**, choose your network, enter its password, and click **Store and restart**. If your network isn't in the list, choose **Another network…** and type its name.
 
 You can also start the access point yourself. Hold the **Fail save** button on the board while the add-on starts. Some boards call it **default**.
 

@@ -30,6 +30,25 @@ Each takes a message of at most 512 bytes. The add-on refuses a retained command
 
 Every message from the add-on except `availability` is a JSON object, and `remotes` is a JSON list. A value that the unit doesn't have is `null`.
 
+## Remotes and sensors
+
+`hru300/remotes` has an object for each device:
+
+| Key | Values |
+|---|---|
+| `node` | the number of the device in the unit |
+| `type` | `co2_sensor`, `rft_auto`, or `null` for a device that the add-on doesn't recognize |
+| `name` | the model, such as `VMS-12C39`, or empty |
+| `rf_id` | the ID of the device in radio messages, such as `12:34:56` |
+| `version` | the firmware version of the device, or 0 |
+| `last_heard` | seconds since the last message, or `null` if the unit has heard nothing since it got power |
+| `signal` | signal strength in dBm |
+| `co2` | ppm |
+| `demand` | 0 to 100 % |
+| `button` | the code of the last button: 1 for low, 2 for medium, 3 for high, 13 for a timer, 24 for auto, and 25 for auto-night. The auto button of an RFT Auto gives 2. |
+
+ithowifi can leave entries of its own remotes in this list. They have IDs close to the end of the MAC address of the add-on.
+
 ## Zone
 
 | Key | Values |

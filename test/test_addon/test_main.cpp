@@ -213,7 +213,7 @@ static void test_discovery() {
 	remote.signal = -46;
 	s.remotes.push_back(remote);
 	TEST_ASSERT_EQUAL(zones.size() + 1, findEntities(s).size());
-	TEST_ASSERT_TRUE(findEntities(s).contains("homeassistant/sensor/hru300_0a0b0c/remote_34560012_signal/config"));
+	TEST_ASSERT_TRUE(findEntities(s).contains("homeassistant/sensor/hru300_0a0b0c/remote_123456_signal/config"));
 }
 
 static void test_override_entities() {

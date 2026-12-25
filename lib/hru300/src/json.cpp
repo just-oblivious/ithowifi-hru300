@@ -154,11 +154,22 @@ std::string overrides(const State &s) {
 	return o.done();
 }
 
+std::string rfId(const Remote &r) {
+	char id[16];
+	snprintf(id, sizeof id, "%02X:%02X:%02X", static_cast<unsigned>(r.rfId & 0xFF), static_cast<unsigned>(r.rfId >> 24), static_cast<unsigned>(r.rfId >> 16 & 0xFF));
+	return id;
+}
+
+const char *remoteType(const Remote &r) {
+	if (r.type == 0x00010025 || r.type == 0x00010028 || r.type == 0x0001002C) // the fan counts these as CO2 sensors
+		return "co2_sensor";
+	// An RFT Auto tells no type, but all its radio messages start with 0x63, and the bridge keeps that with the ID.
+	return (r.rfId >> 8 & 0xFF) == 0x63 ? "rft_auto" : nullptr;
+}
+
 std::string remotes(const State &s) {
 	return array(s.remotes, [](const Remote &r) {
-		char id[16];
-		snprintf(id, sizeof id, "%08X", static_cast<unsigned>(r.rfId));
-		return Object().add("node", r.node).text("name", r.name.c_str()).text("rf_id", id).add("version", r.version)
+		return Object().add("node", r.node).text("type", remoteType(r)).text("name", r.name.c_str()).text("rf_id", rfId(r).c_str()).add("version", r.version)
 			.maybe("last_heard", r.lastHeard).maybe("signal", r.signal).maybe("co2", r.co2).maybe("demand", r.demand)
 			.maybe("button", r.button).done();
 	});

@@ -2,6 +2,7 @@
 #include "jobs.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace hru::jobs {
@@ -564,6 +565,8 @@ public:
 		// A device doesn't have every register, so go on without an answer.
 		if (!r.empty())
 			store(entry(client), r);
+		else if (reply && kParts[part_].first == reg::kSignal)
+			store(entry(client), std::array<uint8_t, 2>{}); // the bridge has none, so it hasn't heard the device
 		if (++part_ == std::size(kParts)) {
 			part_ = 0;
 			at_++;
@@ -578,7 +581,7 @@ private:
 	};
 	static constexpr uint16_t kMaxNodes = 12;
 	static constexpr Range kParts[] = {
-		{reg::kIdentity, 16}, {reg::kLastHeard, 1}, {reg::kSignal, 1}, {reg::kSensorCo2, 1}, {reg::kDemand, 1}, {reg::kButton, 1},
+		{reg::kIdentity, 16}, {reg::kDeviceType, 2}, {reg::kLastHeard, 1}, {reg::kSignal, 1}, {reg::kSensorCo2, 1}, {reg::kDemand, 1}, {reg::kButton, 1},
 	};
 
 	Step askNode(Client &client) {
@@ -588,6 +591,8 @@ private:
 		}
 		if (part_ == 0 && !entry(client).name.empty()) // these don't change
 			part_ = 1;
+		if (part_ == 1 && entry(client).type)
+			part_ = 2;
 		return askBridge(readRegisters(nodes_[at_], kParts[part_].first, kParts[part_].count), Window::Bridge, 5);
 	}
 
@@ -613,8 +618,13 @@ private:
 				if (c > ' ' && c < 0x7F)
 					remote.name.push_back(static_cast<char>(c));
 			break;
+		case reg::kDeviceType: remote.type = r.size() == 4 ? static_cast<uint32_t>(u16(r, 2)) << 16 | value : 0; break;
 		case reg::kLastHeard: remote.lastHeard = some; break;
-		case reg::kSignal: remote.signal = value ? std::optional(static_cast<int16_t>(value)) : std::nullopt; break;
+		case reg::kSignal:
+			remote.signal = value ? std::optional(static_cast<int16_t>(value)) : std::nullopt;
+			if (!value)
+				remote.lastHeard = std::nullopt;
+			break;
 		case reg::kSensorCo2: remote.co2 = some; break;
 		case reg::kDemand: remote.demand = value <= 100 ? std::optional<uint8_t>(value) : std::nullopt; break;
 		case reg::kButton: remote.button = static_cast<uint8_t>(value); break;

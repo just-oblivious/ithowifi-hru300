@@ -28,8 +28,18 @@ An earlier version, `8aa320d`, crashed after 86 minutes because the web server r
 
 ## Messages on the bus
 
-- The add-on recorded 326,000 messages in three hours. About 3 per minute were damaged, both with and without queries. The complete message followed within 30 ms in 179 of 183 cases.
+- The add-on recorded 326,000 messages in three hours. About 3 per minute were damaged, both with and without queries. The complete message followed within 30 ms in 179 of 183 cases. Nearly all of these are the same three pieces, `82`, `FF`, and `82 80`, when the bridge answers the fan. The bridge then sends the whole message about 2 ms later. The add-on doesn't cause them.
 - The fan answered queries after 4 ms (median) and after 13 ms at most, in a shorter test with `8aa320d`.
+
+## Remotes and sensors
+
+| Device | `0x9C55` and `0x9C56` | High byte of `0x9C41` |
+|---|---|---|
+| CO₂ sensor, `VMS-12C39` | `0x00010028` | `0x00` |
+| RFT Auto | 0 | `0x63` |
+| Remotes of ithowifi | 0 | `0x00` or `0x63` |
+
+The radio messages of an RFT Auto start with `0x63` too. After a power cut, `0x9CA4` counts from the start of the bridge for a device that it hasn't heard yet. The signal strength in `0x9CAD` has no value until then.
 
 ## Overrides
 

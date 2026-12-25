@@ -127,10 +127,11 @@ struct Zone {
 
 struct Remote {
 	uint8_t node = 0;
-	uint32_t rfId = 0;
+	uint32_t rfId = 0; // registers 0x9C40 and 0x9C41
+	uint32_t type = 0; // 0 for a device that doesn't tell it
 	uint16_t version = 0;
 	std::string name;
-	std::optional<uint16_t> lastHeard; // seconds
+	std::optional<uint16_t> lastHeard; // seconds, only after the bridge has heard it
 	std::optional<int16_t> signal;     // dBm
 	std::optional<uint16_t> co2;
 	std::optional<uint8_t> demand;

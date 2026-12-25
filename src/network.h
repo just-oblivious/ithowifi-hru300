@@ -2,7 +2,9 @@
 // WiFi, with an access point of our own when the network can't be reached.
 #pragma once
 
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace network {
 
@@ -23,6 +25,12 @@ struct Info {
 	int signal = 0; // dBm
 };
 
+struct Network {
+	std::string ssid;
+	int signal = 0; // dBm
+	bool open = false; // no password
+};
+
 // Uses our own settings, or else ithowifi's. With forceAccessPoint the access point starts at once.
 void begin(bool forceAccessPoint);
 
@@ -33,5 +41,10 @@ Info info();
 std::string store(const Settings &settings);
 // Forgets our own settings, so that ithowifi's apply again after a restart.
 void forget();
+
+// Looks for networks in the background. False when that can't start now. Call these two from one task only.
+bool startSearch();
+// The networks of the last search, the strongest first. Nothing while a search runs.
+std::optional<std::vector<Network>> found();
 
 } // namespace network

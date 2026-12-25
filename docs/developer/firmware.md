@@ -94,7 +94,8 @@ A website that is open in your browser can send requests to the add-on. The add-
 | `/api/bus` | POST | `{"reading": true}` or `false`, `{"control": true}` or `false`, `{"injection": true}` or `false`, or `{"demand_limit": 60}` in minutes |
 | `/api/bus/first` | GET | the messages since the start: milliseconds, `1` if the message is valid, and the bytes |
 | `/api/firmware` | POST | `{"action": "keep"}`, `"previous"`, `"restart"`, or `"clear"`. The last one removes everything that the add-on has stored, except which firmware you have kept. |
-| `/api/wifi` | POST | new WiFi settings, or `{"forget": true}` |
+| `/api/wifi` | GET | the WiFi settings without the password, and the networks of the last search |
+| `/api/wifi` | POST | new WiFi settings, `{"search": true}`, or `{"forget": true}`. Without `password`, the stored one stays. |
 | `/api/mqtt` | GET, POST | the MQTT settings, without the password in the answer |
 | `/update` | POST | a firmware file as `application/octet-stream` |
 | `/ws` | websocket | commands from the page, and everything that changes |

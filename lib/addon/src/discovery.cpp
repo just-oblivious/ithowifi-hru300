@@ -2,7 +2,8 @@
 #include "discovery.h"
 
 #include <cmath>
-#include <cstdio>
+#include <set>
+#include <string>
 #include <commands.h>
 #include <json.h>
 
@@ -209,21 +210,23 @@ void zones(const hru::State &state, const Writer &w) {
 }
 
 void remotes(const hru::State &state, const Writer &w) {
+	std::set<std::string> known;
 	for (const hru::Remote &r : state.remotes) {
-		if (!r.rfId)
+		if (!r.rfId || !r.signal) // not heard yet
 			continue;
-		char id[16];
-		snprintf(id, sizeof id, "%08X", static_cast<unsigned>(r.rfId));
+		std::string id = hru::json::rfId(r);
+		std::erase(id, ':');
+		if (!known.insert(id).second) // the bridge can have a device twice
+			continue;
 		const std::string device = w.remote(id, (r.name.empty() ? "Remote" : r.name) + " " + id);
 		const auto add = [&](const Sensor &s) {
 			w.sensor(s, "remotes", std::string("remote_") + id + "_" + s.key, s.name, device,
-				std::string("{{ value_json | selectattr('rf_id', 'eq', '") + id + "') | map(attribute='" + s.key + "') | first | default(none) }}");
+				std::string("{{ value_json | selectattr('node', 'eq', ") + std::to_string(r.node) + ") | map(attribute='" + s.key + "') | first | default(none) }}");
 		};
 		// Not every device reports each of these.
 		if (r.lastHeard)
 			add({"last_heard", "Last heard", "s", kDuration, kDiagnostic});
-		if (r.signal)
-			add({"signal", "Signal strength", "dBm", "signal_strength", kDiagnostic});
+		add({"signal", "Signal strength", "dBm", "signal_strength", kDiagnostic});
 		if (r.co2)
 			add({"co2", "CO₂", "ppm", "carbon_dioxide"});
 		if (r.demand)

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "network.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cstring>
+#include <span>
 
 #include <esp_event.h>
 #include <esp_log.h>
@@ -13,6 +16,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <lwip/ip4_addr.h>
+#include <mdns.h>
 #ifdef HRU_QEMU
 #include <esp_eth.h>
 #include <esp_eth_mac_openeth.h>
@@ -27,9 +31,11 @@ namespace network {
 namespace {
 
 constexpr const char *kTag = "network";
+constexpr const char *kDefaultHostname = "ithowifi-hru300";
 constexpr const char *kDefaultApPassword = "hru300-setup";
 constexpr int64_t kApAfter = 60 * 1000000LL;     // without a connection
 constexpr int64_t kApStopAfter = 60 * 1000000LL; // with one
+constexpr int64_t kSearchLimit = 15 * 1000000LL;
 
 Settings current;
 esp_netif_t *station = nullptr;
@@ -37,6 +43,9 @@ std::atomic<bool> connected{false}, apRunning{false};
 std::atomic<int> apClients{0};
 std::atomic<int64_t> changedAt{0};
 bool apForced = false;
+std::atomic<bool> searching{false};
+int64_t searchedAt = 0;
+std::vector<Network> networks;
 
 bool isAddress(const std::string &text, uint32_t &out) {
 	ip4_addr_t address;
@@ -44,6 +53,23 @@ bool isAddress(const std::string &text, uint32_t &out) {
 		return false;
 	out = address.addr;
 	return true;
+}
+
+// The access point has this name too, and that can't be longer.
+bool isHostname(const std::string &name) {
+	return !name.empty() && name.size() <= 31 && name.front() != '-' && name.back() != '-' &&
+		std::ranges::all_of(name, [](unsigned char c) { return c < 0x80 && (std::isalnum(c) || c == '-'); });
+}
+
+// Makes http://<name>.local work.
+void announce() {
+	esp_err_t result = mdns_init();
+	if (result == ESP_OK)
+		result = mdns_hostname_set(current.hostname.c_str());
+	if (result == ESP_OK)
+		result = mdns_service_add("HRU 300", "_http", "_tcp", 80, nullptr, 0);
+	if (result != ESP_OK)
+		ESP_LOGE(kTag, "no mDNS: %s", esp_err_to_name(result));
 }
 
 void setDns(esp_netif_dns_type_t type, const std::string &text) {
@@ -100,13 +126,9 @@ void loadSettings() {
 	} else if (auto migrated = readIthowifiSettings()) {
 		current = *migrated;
 	}
-	if (current.hostname.empty()) {
-		uint8_t mac[6] = {};
-		esp_read_mac(mac, ESP_MAC_WIFI_STA);
-		char name[16];
-		snprintf(name, sizeof name, "hru300-%02x%02x", mac[4], mac[5]);
-		current.hostname = name;
-	}
+	// Keep a name that the user gave to ithowifi, but not ithowifi's default.
+	if (!isHostname(current.hostname) || (current.migrated && current.hostname.starts_with("nrg-itho-")))
+		current.hostname = kDefaultHostname;
 	if (current.apPassword.size() < 8 || current.apPassword.size() > 63)
 		current.apPassword = kDefaultApPassword;
 }
@@ -140,7 +162,7 @@ void startAccessPoint() {
 	config.ap.authmode = WIFI_AUTH_WPA2_PSK;
 	config.ap.max_connection = 4;
 	config.ap.channel = 1;
-	esp_wifi_set_mode(current.ssid.empty() ? WIFI_MODE_AP : WIFI_MODE_APSTA);
+	esp_wifi_set_mode(WIFI_MODE_APSTA); // the search for networks needs both
 	esp_wifi_set_config(WIFI_IF_AP, &config);
 	apRunning = true;
 	ESP_LOGW(kTag, "access point %s started, open http://192.168.4.1", name.c_str());
@@ -160,6 +182,7 @@ void onWifi(void *, esp_event_base_t, int32_t id, void *data) {
 			ESP_LOGW(kTag, "disconnected, reason %d", static_cast<wifi_event_sta_disconnected_t *>(data)->reason);
 		setConnected(false);
 		break;
+	case WIFI_EVENT_SCAN_DONE: searching = false; break;
 	case WIFI_EVENT_AP_STACONNECTED: apClients++; break;
 	case WIFI_EVENT_AP_STADISCONNECTED: apClients--; break;
 	default: break;
@@ -173,7 +196,7 @@ void watch(void *) {
 		vTaskDelay(pdMS_TO_TICKS(1000));
 		const int64_t now = esp_timer_get_time();
 		// A search for the network interrupts the access point, so leave it alone while someone uses it.
-		if (!connected && !current.ssid.empty() && apClients == 0 && now - triedAt > 15 * 1000000LL) {
+		if (!connected && !current.ssid.empty() && apClients == 0 && !searching && now - triedAt > 15 * 1000000LL) {
 			triedAt = now;
 			esp_wifi_connect();
 		}
@@ -223,6 +246,7 @@ void begin(bool forceAccessPoint) {
 	ESP_ERROR_CHECK(esp_event_loop_create_default());
 	ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, onAddress, nullptr));
 	start();
+	announce();
 }
 
 const Settings &settings() { return current; }
@@ -259,6 +283,8 @@ std::string store(const Settings &s) {
 		return "The network name has to have 1 to 32 characters.";
 	if (!s.password.empty() && (s.password.size() < 8 || s.password.size() > 64))
 		return "The password has to have 8 to 64 characters, or none.";
+	if (!isHostname(s.hostname))
+		return "The name of the add-on has to have 1 to 31 letters, digits, or hyphens, without a hyphen at the start or the end.";
 	if (!s.dhcp && (!isAddress(s.address, ignored) || !isAddress(s.mask, ignored) || !isAddress(s.gateway, ignored)))
 		return "A fixed address needs a valid address, mask, and gateway.";
 	const bool stored = storage::setText("password", s.password) && storage::setText("hostname", s.hostname) &&
@@ -269,5 +295,48 @@ std::string store(const Settings &s) {
 }
 
 void forget() { storage::remove("ssid"); }
+
+bool startSearch() {
+	const int64_t now = esp_timer_get_time();
+	if (searching && now - searchedAt < kSearchLimit)
+		return true;
+	networks.clear();
+	searchedAt = now;
+	searching = true;
+#ifndef HRU_QEMU
+	wifi_scan_config_t config = {};
+	config.home_chan_dwell_time = 100; // ms between two channels, for those who use the access point
+	if (const esp_err_t result = esp_wifi_scan_start(&config, false); result != ESP_OK) {
+		ESP_LOGW(kTag, "can't look for networks: %s", esp_err_to_name(result));
+		searching = false;
+		return false;
+	}
+#endif
+	return true;
+}
+
+std::optional<std::vector<Network>> found() {
+#ifdef HRU_QEMU
+	if (searching && esp_timer_get_time() - searchedAt < 2 * 1000000LL)
+		return std::nullopt;
+	searching = false;
+	networks = {{"Emulated", -48, false}, {"Emulated guests", -63, true}, {"Neighbors", -84, false}};
+#else
+	if (searching)
+		return std::nullopt;
+	uint16_t count = 0;
+	if (networks.empty() && searchedAt && esp_wifi_scan_get_ap_num(&count) == ESP_OK && count) {
+		count = std::min<uint16_t>(count, 40);
+		std::vector<wifi_ap_record_t> records(count);
+		if (esp_wifi_scan_get_ap_records(&count, records.data()) == ESP_OK) // the strongest first
+			for (const wifi_ap_record_t &r : std::span(records).first(count)) {
+				const std::string ssid(reinterpret_cast<const char *>(r.ssid), strnlen(reinterpret_cast<const char *>(r.ssid), 32));
+				if (!ssid.empty() && std::ranges::find(networks, ssid, &Network::ssid) == networks.end())
+					networks.push_back({ssid, r.rssi, r.authmode == WIFI_AUTH_OPEN});
+			}
+	}
+#endif
+	return networks;
+}
 
 } // namespace network
