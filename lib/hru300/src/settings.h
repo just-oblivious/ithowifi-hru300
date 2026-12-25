@@ -33,6 +33,9 @@ struct SettingInfo {
 };
 
 inline constexpr uint8_t kDesiredTemperature = 5;
+// The settings below this one have the same index in every version of the fan's firmware. Version 10 has a new setting here,
+// so the index of all later ones differs by one from the older versions.
+inline constexpr uint8_t kFirstVersionedSetting = 30;
 
 // All settings that the firmware shows, in the order of the settings screen.
 std::span<const SettingInfo> settingList();

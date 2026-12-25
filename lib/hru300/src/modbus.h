@@ -24,6 +24,7 @@ inline constexpr uint16_t kDemand = 0xA028;
 inline constexpr uint16_t kMode = 0xA02E;
 inline constexpr uint16_t kZoneCo2 = 0xA032;
 inline constexpr uint16_t kTimer = 0xA035;
+inline constexpr uint16_t kFirstPolled = 0xA410; // the fan starts each visit to a node with a write here
 inline constexpr uint16_t kButton = 0xA03C;
 inline constexpr uint16_t kSensorCo2 = 0xA154;
 inline constexpr uint16_t kZoneSetup = 0xA482; // the fan writes 0 while it sets up the zones

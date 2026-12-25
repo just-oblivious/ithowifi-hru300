@@ -70,7 +70,7 @@ struct Topic {
 };
 
 template <uint8_t Node> std::string zone(const hru::State &s) {
-	return s.duoZone && s.zone(Node).modeWord ? hru::json::zone(s, Node) : "";
+	return s.hasZone(Node) && s.zone(Node).modeWord ? hru::json::zone(s, Node) : "";
 }
 
 using hru::Part;

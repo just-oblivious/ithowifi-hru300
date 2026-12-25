@@ -47,6 +47,9 @@ void BusTracker::onFrame(const Frame &frame, Time at) {
 			lastPairing_ = at;
 		lastPoll_ = at;
 		answered_ = false;
+		reading_ = rtu->is(Function::Read);
+		visitStarted_ = rtu->is(Function::Write) && rtu->body.size() >= 2 && u16(rtu->body, 0) == reg::kFirstPolled;
+		zones_ |= rtu->node == node::kLiving || rtu->node == node::kSleeping;
 		if (rtu->node != node_) {
 			previousNode_ = node_;
 			node_ = rtu->node;
@@ -67,6 +70,8 @@ bool BusTracker::isOpen(Window window, uint8_t node, unsigned attempt, Time now)
 	const Time since = now - *lastPoll_;
 	if (since < kAfterRequest + attempt % 3 * kStagger || since > kBeforeNext)
 		return false;
+	if (!zones_ && node_ == node)
+		return visitStarted_;
 	return window == Window::Bridge || (previousNode_ == node && node_ != node && now - leftAt_ <= kAfterLeaving);
 }
 

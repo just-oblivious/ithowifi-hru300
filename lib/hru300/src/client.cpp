@@ -23,6 +23,7 @@ constexpr Time kSettingsCheck = 30 * kSecond; // looks for settings that are sti
 // After a start the fan drives its valves to their end stops, one after another, in about 45 s. An override during that
 // time cancels the move, and then the fan has the wrong position until its next start.
 constexpr Time kValveCalibration = 90 * kSecond;
+constexpr Time kZonesAppear = 5 * kSecond; // a round of the fan through all nodes takes 1.8 s
 
 } // namespace
 
@@ -41,7 +42,9 @@ const char *text(Reason reason) {
 	case Reason::None: return "";
 	case Reason::NotReady: return "the unit is not ready";
 	case Reason::NotAllowed: return "overrides and settings are switched off";
-	case Reason::Unsupported: return "this unit or its firmware is not supported";
+	case Reason::Unsupported: return "this unit is not supported";
+	case Reason::OtherVersion: return "this setting can have another number in this version of the fan's firmware";
+	case Reason::NoZone: return "this unit has no Duo Zone, only the house";
 	case Reason::Setup: return "the unit is in zone set-up";
 	case Reason::Pairing: return "the unit is pairing or clearing remotes and sensors";
 	case Reason::Calibrating: return "the valves may still be moving to their end stops after a start, try again in 90 s";
@@ -101,24 +104,30 @@ uint32_t Client::command(std::unique_ptr<Job> job, Blocked blocked) {
 	return lastId_;
 }
 
+uint32_t Client::zoneCommand(uint8_t node, std::unique_ptr<Job> job) {
+	if (!state_.hasZone(node))
+		return refuse(state_.house ? Reason::NoZone : Reason::NotReady);
+	return command(std::move(job), Blocked::Setup);
+}
+
 uint32_t Client::setMode(uint8_t node, ModeCode mode, Via via) {
-	const bool forHouse = mode == ModeCode::Low || mode == ModeCode::High || mode == ModeCode::Auto;
+	const bool forHouse = mode == ModeCode::Low || mode == ModeCode::High || mode == ModeCode::Auto || (mode == ModeCode::Medium && !state_.duoZone);
 	if (!node::isZone(node) || mode == ModeCode::Timer || !isSafeMode(static_cast<uint8_t>(mode)) ||
 		(node == node::kHouse && !forHouse))
 		return refuse(Reason::Invalid);
-	return state_.duoZone ? command(jobs::setMode(node, mode, 0, via), Blocked::Setup) : refuse(Reason::NotReady);
+	return zoneCommand(node, jobs::setMode(node, mode, 0, via));
 }
 
 uint32_t Client::setTimer(uint8_t node, uint8_t minutes, Via via) {
 	if (!node::isZone(node) || (minutes != 10 && minutes != 20 && minutes != 30))
 		return refuse(Reason::Invalid);
-	return state_.duoZone ? command(jobs::setMode(node, ModeCode::Timer, minutes, via), Blocked::Setup) : refuse(Reason::NotReady);
+	return zoneCommand(node, jobs::setMode(node, ModeCode::Timer, minutes, via));
 }
 
 uint32_t Client::setDemand(uint8_t node, std::optional<uint8_t> percent, Via via) {
 	if (!node::isZone(node) || percent.value_or(0) > 100)
 		return refuse(Reason::Invalid);
-	return state_.duoZone ? command(jobs::setDemand(node, percent, via), Blocked::Setup) : refuse(Reason::NotReady);
+	return zoneCommand(node, jobs::setDemand(node, percent, via));
 }
 
 uint32_t Client::setOverrides(std::vector<OverrideValue> values, uint32_t holdSeconds) {
@@ -152,7 +161,13 @@ uint32_t Client::writeSetting(uint8_t index, double value) {
 	if (!allowed_)
 		return refuse(Reason::NotAllowed);
 	const SettingInfo *info = findSetting(index);
+	if (state_.device && state_.device->isSupported() && !knowsSetting(index))
+		return refuse(Reason::OtherVersion);
 	return info && info->writable ? command(jobs::writeSetting(index, value)) : refuse(Reason::Invalid);
+}
+
+bool Client::knowsSetting(uint8_t index) const {
+	return state_.device && (state_.device->isTested() || (state_.device->isSupported() && index < kFirstVersionedSetting));
 }
 
 bool Client::isRunning(uint32_t id) const {
@@ -276,9 +291,9 @@ bool Client::isReply(const Frame &frame) const {
 	if ((a->function & 0x7F) != q->function)
 		return false;
 	if (a->function & 0x80)
-		return bus_.polledNode() != q->node;
+		return bus_.isAway(q->node);
 	if (q->is(Function::Read))
-		return bus_.polledNode() != q->node && a->body.size() == 1u + a->body[0] && a->body[0] == 2 * u16(q->body, 2);
+		return bus_.isAway(q->node) && a->body.size() == 1u + a->body[0] && a->body[0] == 2 * u16(q->body, 2);
 	return a->body.size() == 4 && std::ranges::equal(a->body, q->body.first(4));
 }
 
@@ -314,7 +329,7 @@ void Client::decode(const Frame &frame) {
 	case cls::kFaultHistory: store(state_.faultHistory, decodeFaultHistory(d), Part::Faults); break;
 	case cls::kDisplayContent: store(state_.display, decodeDisplay(d), Part::Display); break;
 	case cls::kSetting:
-		if (const auto s = decodeSetting(d)) {
+		if (const auto s = decodeSetting(d); s && knowsSetting(s->first)) {
 			state_.settings[s->first] = s->second;
 			changed(Part::Settings);
 		}
@@ -341,8 +356,10 @@ void Client::decodeTunnel(const Frame &frame, const Rtu &rtu) {
 	if (frame.source() == kFan) {
 		seenLiving_ |= rtu.node == node::kLiving;
 		seenSleeping_ |= rtu.node == node::kSleeping;
+		if (rtu.node == node::kHouse && !houseSeenAt_)
+			houseSeenAt_ = now_;
 		if (!state_.duoZone && seenLiving_ && seenSleeping_) {
-			state_.duoZone = true;
+			state_.house = state_.duoZone = true;
 			changed(Part::Device);
 		}
 		// The fan does this only while it starts.
@@ -680,6 +697,10 @@ void Client::tick(Time now) {
 		onFanRestart();
 	}
 	wasPolling_ = polling;
+	if (!state_.house && houseSeenAt_ && polling && now - *houseSeenAt_ >= kZonesAppear) {
+		state_.house = true;
+		changed(Part::Device);
+	}
 	if (polling || now >= waitUntil_)
 		waitUntil_ = 0;
 	watchPairing();
@@ -801,7 +822,7 @@ Time Client::period(Poll poll) const {
 
 std::unique_ptr<Job> Client::makePoll(Poll poll) {
 	static constexpr uint8_t kLastFaults[] = {0, 5}; // the first entry, and how many
-	const bool zones = state_.duoZone && bus_.isPolling(now_);
+	const bool polling = bus_.isPolling(now_), zones = polling && state_.duoZone, house = polling && state_.house;
 	switch (poll) {
 	case Poll::Device: return jobs::read(jobs::query(cls::kDeviceType));
 	case Poll::StatusFormat: return jobs::read(jobs::query(cls::kStatusFormat));
@@ -811,18 +832,18 @@ std::unique_ptr<Job> Client::makePoll(Poll poll) {
 	case Poll::Counters: return jobs::read(jobs::query(cls::kCounters));
 	case Poll::FaultCounts: return jobs::read(jobs::query(cls::kFaultCounts));
 	case Poll::FaultHistory: return jobs::read(jobs::query(cls::kFaultHistory, kLastFaults));
-	case Poll::House: return zones ? jobs::readZone(node::kHouse) : nullptr;
+	case Poll::House: return house ? jobs::readZone(node::kHouse) : nullptr;
 	case Poll::Living: return zones ? jobs::readZone(node::kLiving) : nullptr;
 	case Poll::Sleeping: return zones ? jobs::readZone(node::kSleeping) : nullptr;
-	case Poll::Valves: return state_.status ? jobs::readValves() : nullptr;
-	case Poll::Remotes: return zones ? jobs::readRemotes() : nullptr;
+	case Poll::Valves: return state_.status && state_.device && state_.device->isTested() ? jobs::readValves() : nullptr;
+	case Poll::Remotes: return house ? jobs::readRemotes() : nullptr;
 	case Poll::Settings:
 		if (state_.device && state_.device->isSupported() && low_.empty()) {
 			const bool all = !settingsReadAt_ || now_ - *settingsReadAt_ >= periods_.settings;
 			if (all)
 				settingsReadAt_ = now_;
 			for (const SettingInfo &s : settingList())
-				if (all || !state_.settings[s.index].known || (speedsChanged_ && s.index <= kMenuSettings))
+				if (knowsSetting(s.index) && (all || !state_.settings[s.index].known || (speedsChanged_ && s.index <= kMenuSettings)))
 					enqueueLow(jobs::read(jobs::settingQuery(s.index)));
 			speedsChanged_ = false;
 		}

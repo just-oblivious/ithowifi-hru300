@@ -39,7 +39,9 @@ Commands such as `setMode` return an id. `onResult` reports one of these outcome
 | `refused` | The library sent no change to the unit. |
 | `not_confirmed` | The library got no confirmation, or the unit kept its old value. The command may still have had an effect. |
 
-The client refuses commands for any fan firmware other than v3.11.2. It also refuses overrides and changes of settings until the firmware calls `allowOverridesAndSettings(true)`. On a unit that it knows, the client corrects the modes and demands of the zones by itself.
+The client refuses commands for any unit other than an HRU ECO 300. It accepts every version of the fan's firmware, but it was tested only with version 10, which is v3.11.2. Version 10 has a new setting 30, so all later settings have another number in older versions. For those versions, the client therefore ignores settings from 30 up and refuses to write them (`knowsSetting()`). An override of the fan speed needs setting 53, so it isn't available there either.
+
+The client also refuses overrides and changes of settings until the firmware calls `allowOverridesAndSettings(true)`. On a unit that it knows, the client corrects the modes and demands of the zones by itself.
 
 ## Timing
 
@@ -50,8 +52,15 @@ The add-on shares address `0x80` with the display, so frames for the display arr
 | Message to the fan | Sent after 2 ms without traffic, and not while the fan waits for an answer from the bridge. |
 | Message to the bridge | Sent 10 to 22 ms after a request of the fan, once that request is answered. Retries move this moment by 3 or 6 ms. |
 | Reading a zone | The same, and at most 100 ms after the fan has gone on to another node. A later answer can overwrite one of the fan's settings. |
+| Reading the house without Duo Zone | Right after the fan's write to `0xA410`, which starts each of its visits to node 2. |
 | No reply from the fan | 500 ms timeout and a 300 ms pause. A command tries 10 times. A poll tries 4 times and comes back after 15 s. |
 | No reply from the bridge | The same timeout and pause, with 8 tries. |
+
+## Units without Duo Zone
+
+The fan then polls only node 2, the house. When it has done so for 5 s, the client sets `State::house` but not `State::duoZone`, and refuses commands for the zones.
+
+The fan stores each answer about a node at the register of its own last request, also when it isn't waiting for an answer. After each round it waits for about 0.8 s, but an answer in that pause overwrites its demand and mode. In simulation, the fan then ran at its highest speed. A round starts with a write of the fan's own values, so an answer does no harm there.
 
 ## Silence during pairing
 

@@ -7,10 +7,10 @@ The add-on retains every message except those on `hru300/result`, so a new subsc
 | Topic | Content |
 |---|---|
 | `hru300/availability` | `online` or `offline`. It is `offline` when the add-on isn't connected, or when the fan hasn't reported its status for a minute. |
-| `hru300/device` | the type and the versions of the unit |
+| `hru300/device` | the type and the versions of the unit, whether the add-on supports it (`supported`), whether it was tested with this version of the fan's firmware (`tested`), and whether the unit has Duo Zone (`duo_zone`) |
 | `hru300/status` | temperatures, flows, fan speed, valves, faults, counters, and the content of the display |
 | `hru300/zone/house` | mode, demand, and timer of the whole house |
-| `hru300/zone/living`, `hru300/zone/sleeping` | the same for a zone, with its CO₂ level and the position of its valve |
+| `hru300/zone/living`, `hru300/zone/sleeping` | the same for a zone, with its CO₂ level and the position of its valve, only with Duo Zone |
 | `hru300/overrides` | the time left, and the value of each override, or `null` when it is off |
 | `hru300/remotes` | a list of the remotes and sensors that the unit knows, updated every 5 minutes |
 | `hru300/settings` | the value and the range of the desired indoor temperature, the only [setting](settings.md) that the add-on publishes |
@@ -66,7 +66,7 @@ The `set` topic of a zone takes a JSON object with one or more of these keys:
 
 | Key | Values |
 |---|---|
-| `mode` | For a zone: `low`, `medium`, `high`, `auto`, or `auto_night`. For the house: `low`, `high`, or `auto`. |
+| `mode` | For a zone: `low`, `medium`, `high`, `auto`, or `auto_night`. For the house: `low`, `high`, or `auto`, and without Duo Zone also `medium`. |
 | `demand` | 0 to 100 %, or `null` to end the demand of the add-on. The fan uses it in auto and auto-night only. |
 | `timer` | 10, 20, or 30 minutes. It can't go together with another key. |
 

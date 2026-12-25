@@ -93,7 +93,8 @@ std::string device(const State &s) {
 		o.text("type", s.device->isHru300() ? "HRU ECO 300" : "unknown")
 			.add("hardware", s.device->hardware)
 			.add("firmware", s.device->firmware)
-			.flag("supported", s.device->isSupported());
+			.flag("supported", s.device->isSupported())
+			.flag("tested", s.device->isTested());
 	o.flag("duo_zone", s.duoZone).flag("setup", s.inSetup());
 	o.raw("live_valves", s.liveValves ? (*s.liveValves ? "true" : "false") : "null");
 	return o.done();

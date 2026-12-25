@@ -10,6 +10,8 @@ The unit keeps its settings after a power cut. Write down the old value before y
 2. If the page says that changes of settings are off, click **Allow overrides and settings**, and confirm.
 3. Enter a value, and click **Store** next to it.
 
+If the fan has another firmware version than 10, the page leaves out many settings, because their numbers differ between versions.
+
 The page shows the range that the unit reports and what each setting influences. **Store** disappears when the unit has confirmed the new value. [Settings of the unit](settings-list.md) has the same list.
 
 ## Use Home Assistant or MQTT

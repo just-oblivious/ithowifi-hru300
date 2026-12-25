@@ -38,7 +38,7 @@ struct Zone {
 	std::optional<uint8_t> demand; // empty: end the demand of the add-on
 };
 
-std::string parse(const std::vector<Field> &fields, uint8_t node, Zone &out);
+std::string parse(const std::vector<Field> &fields, uint8_t node, bool duoZone, Zone &out);
 
 // One setting. Its range comes from the fan.
 struct SettingWrite {
@@ -52,6 +52,6 @@ std::string parse(const std::vector<Field> &fields, const hru::Settings &setting
 std::optional<uint8_t> findZone(std::string_view name);
 
 // The modes that a zone takes, a timer not included.
-std::span<const hru::ModeCode> modesOf(uint8_t node);
+std::span<const hru::ModeCode> modesOf(uint8_t node, bool duoZone);
 
 } // namespace commands

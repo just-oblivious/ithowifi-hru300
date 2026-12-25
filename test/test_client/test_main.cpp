@@ -32,6 +32,10 @@ struct Unit : Host {
 	Client client{*this};
 	uint64_t ms = 0;
 	bool fanRuns = true;
+	bool duoZone = true;
+	uint8_t version = 10; // of the fan's firmware
+	bool reading = false; // without Duo Zone: the fan's last request is a read, so it stores an answer about the house there
+	int harmful = 0;      // the add-on's reads of the house at such a moment
 	bool bridgeAnswers = true;
 	int dropReplies = 0; // the fan's next replies that get lost
 	std::map<std::pair<int, int>, uint16_t> registers;
@@ -56,6 +60,8 @@ struct Unit : Host {
 	bool send(const Frame &f) override {
 		sent.push_back(f);
 		later(f, 0); // the sniffer sees it
+		if (const auto rtu = Rtu::parse(f); rtu && !duoZone && reading && rtu->node == node::kHouse && rtu->is(Function::Read))
+			harmful++;
 		if (f.dest() == kDisplay)
 			bridge(f);
 		else if (fanRuns)
@@ -81,7 +87,7 @@ struct Unit : Host {
 				data[at + i] = static_cast<uint8_t>(v >> (24 - 8 * i));
 		};
 		switch (f.messageClass()) {
-		case cls::kDeviceType: return reply(cls::kDeviceType, hex("00 01 07 01 0B 0A 00 00 02"));
+		case cls::kDeviceType: return reply(cls::kDeviceType, {0, 1, 7, 1, 11, version, 0, 0, 2});
 		case cls::kSetting:
 			if (change)
 				settings[data[17]] = u32(d, 0);
@@ -143,9 +149,26 @@ struct Unit : Host {
 			{node, 0x66, 1, static_cast<uint8_t>(number >> 8), static_cast<uint8_t>(number), static_cast<uint8_t>(value >> 8), static_cast<uint8_t>(value)}));
 	}
 
+	// Without Duo Zone: only the house, and then a pause. The simulated unit does the same.
+	void pollHouse() {
+		const uint64_t at = ms % 1000;
+		if (at == 0) {
+			later(tunnel(kDisplay, kFan, {node::kHouse, 0x10, 0xA4, 0x10, 0, 1, 2, 0, 0}), 0);
+			later(tunnel(kFan, kDisplay, {node::kHouse, 0x10, 0xA4, 0x10, 0, 1}), 6);
+		}
+		reading |= at == 60;
+		reading &= at != 0;
+		if (at != 60 && at != 90)
+			return;
+		later(tunnel(kDisplay, kFan, {node::kHouse, 3, 0xA0, 0x3A, 0, 1}), 0);
+		later(tunnel(kFan, kDisplay, {node::kHouse, 3, 2, 0, 0x18}), 6);
+	}
+
 	void run(double seconds) {
 		for (const uint64_t end = ms + static_cast<uint64_t>(seconds * 1000); ms < end; ms++) {
-			if (fanRuns && ms % 150 == 0) { // the fan goes through its nodes, four messages each
+			if (fanRuns && !duoZone)
+				pollHouse();
+			else if (fanRuns && ms % 150 == 0) { // the fan goes through its nodes, four messages each
 				const uint8_t node = static_cast<uint8_t>(node::kHouse + ms / 600 % 3);
 				later(tunnel(kDisplay, kFan, {node, 0x10, 0xA4, 0x10, 0, 1, 2, 0, 0}), 0);
 				later(tunnel(kFan, kDisplay, {node, 0x10, 0xA4, 0x10, 0, 1}), 6);
@@ -512,6 +535,40 @@ static void test_registers_are_read() {
 	expect(Outcome::Refused, u.outcome(u.client.readRegisters(), 0.2));
 }
 
+static void test_unit_without_duo_zone() {
+	Unit u;
+	u.duoZone = false;
+	for (int i = 0; i < 600 && !u.client.state().zone(node::kHouse).modeWord; i++)
+		u.run(0.1);
+	TEST_ASSERT_TRUE(u.client.state().house && !u.client.state().duoZone);
+	expect(Outcome::Done, u.outcome(u.client.setMode(node::kHouse, ModeCode::Medium)));
+	expect(Outcome::Done, u.outcome(u.client.setMode(node::kHouse, ModeCode::Auto)));
+	expect(Outcome::Sent, u.outcome(u.client.setDemand(node::kHouse, 45)));
+	expect(Outcome::Refused, u.outcome(u.client.setDemand(node::kLiving, 45)));
+	TEST_ASSERT_EQUAL_STRING(text(Reason::NoZone), text(u.results.back().reason));
+	TEST_ASSERT_EQUAL(0, u.harmful);
+	for (const Frame &f : u.sent)
+		if (const auto rtu = Rtu::parse(f))
+			TEST_ASSERT_TRUE(rtu->node == node::kHouse || rtu->node == node::kBridge);
+}
+
+// Versions before 10 lack setting 30, so all later ones have another index there.
+static void test_other_fan_firmware() {
+	Unit u;
+	u.version = 9;
+	for (int i = 0; i < 600 && !(u.client.state().settings[5].known && u.client.state().zones[2].modeWord); i++)
+		u.run(0.1);
+	u.run(30);
+	TEST_ASSERT_TRUE(u.client.state().settings[13].known);
+	TEST_ASSERT_FALSE(u.client.state().settings[53].known);
+	expect(Outcome::Done, u.outcome(u.client.setMode(node::kLiving, ModeCode::High)));
+	expect(Outcome::Done, u.outcome(u.client.writeSetting(5, 210)));
+	expect(Outcome::Refused, u.outcome(u.client.writeSetting(34, 2)));
+	TEST_ASSERT_EQUAL_STRING(text(Reason::OtherVersion), text(u.results.back().reason));
+	for (const Frame &f : u.sent)
+		TEST_ASSERT_FALSE(f.messageClass() == cls::kSetting && f.data()[17] >= kFirstVersionedSetting);
+}
+
 int main() {
 	UNITY_BEGIN();
 	RUN_TEST(test_mode_goes_to_bridge_and_fan);
@@ -534,5 +591,7 @@ int main() {
 	RUN_TEST(test_time_left_of_the_overrides);
 	RUN_TEST(test_settings_are_read_again);
 	RUN_TEST(test_registers_are_read);
+	RUN_TEST(test_unit_without_duo_zone);
+	RUN_TEST(test_other_fan_firmware);
 	return UNITY_END();
 }

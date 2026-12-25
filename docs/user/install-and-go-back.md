@@ -1,6 +1,6 @@
 # Install the firmware and go back to ithowifi
 
-You need an ithowifi add-on with the I2C sniffer, in an Itho Daalderop HRU ECO 300. The firmware uses the WiFi settings of ithowifi and doesn't change ithowifi's files or settings.
+You need an ithowifi add-on with the I2C sniffer, in an Itho Daalderop HRU ECO 300. The README lists the [supported units](../../README.md#supported-units). The firmware uses the WiFi settings of ithowifi and doesn't change ithowifi's files or settings.
 
 This version reads the unit and can publish the values to [MQTT and Home Assistant](mqtt.md). It can also set [modes, demands, and timers](zones.md) and [reset the filter warning](filter-and-faults.md). If you allow it, it can set [overrides](overrides.md) and [settings](settings.md) too.
 

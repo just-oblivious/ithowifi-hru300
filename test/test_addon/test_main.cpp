@@ -198,13 +198,17 @@ static void test_discovery() {
 	hru::State s;
 	TEST_ASSERT_EQUAL(0, findEntities(s).size());
 	s.status.emplace();
-	s.device = {7, 1, 11, 9}; // another fan firmware
+	s.device = {7, 4, 11, 10}; // another unit
 	TEST_ASSERT_EQUAL(0, findEntities(s).size());
-	s.device->firmware = 10;
+	s.device = {7, 1, 11, 9}; // another fan firmware
 	const auto unit = findEntities(s);
 	TEST_ASSERT_TRUE(unit.contains("homeassistant/sensor/hru300_0a0b0c/fan_speed/config"));
 	TEST_ASSERT_TRUE(unit.contains("homeassistant/binary_sensor/hru300_0a0b0c/filter/config"));
 	TEST_ASSERT_FALSE(unit.contains("homeassistant/sensor/hru300_0a0b0c/humidity/config")); // no sensor for it
+	s.house = true;
+	const auto single = findEntities(s);
+	TEST_ASSERT_TRUE(single.contains("homeassistant/select/hru300_0a0b0c/house_mode/config"));
+	TEST_ASSERT_FALSE(single.contains("homeassistant/select/hru300_0a0b0c/living_mode/config"));
 	s.duoZone = true;
 	s.zone(hru::node::kLiving).co2 = 600;
 	const auto zones = findEntities(s);
@@ -243,7 +247,7 @@ static void test_zone_commands() {
 	commands::Zone z;
 	const auto parse = [&](std::vector<commands::Field> fields, uint8_t zone) {
 		z = {};
-		return commands::parse(fields, zone, z).empty();
+		return commands::parse(fields, zone, true, z).empty();
 	};
 	TEST_ASSERT_TRUE(parse({{"mode", Kind::Text, 0, "auto_night"}}, node::kSleeping));
 	TEST_ASSERT_TRUE(z.mode == ModeCode::AutoNight && !z.changesDemand && !z.timer);
@@ -259,6 +263,7 @@ static void test_zone_commands() {
 			{{"timer", Kind::Number, 15}}, {{"timer", Kind::Null}}, {{"timer", Kind::Number, 10}, {"demand", Kind::Number, 10}}, {{"speed", Kind::Number, 1}}})
 		TEST_ASSERT_FALSE(parse(bad, node::kLiving));
 	TEST_ASSERT_FALSE(parse({{"mode", Kind::Text, 0, "medium"}}, node::kHouse));
+	TEST_ASSERT_EQUAL_STRING("", commands::parse({{"mode", Kind::Text, 0, "medium"}}, node::kHouse, false, z).c_str()); // without Duo Zone
 	TEST_ASSERT_TRUE(commands::findZone("living") == node::kLiving);
 	TEST_ASSERT_FALSE(commands::findZone("attic").has_value());
 }

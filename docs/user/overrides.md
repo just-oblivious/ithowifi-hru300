@@ -8,6 +8,8 @@ While an override is on, the main screen of the add-on's page shows the time lef
 
 First [connect the add-on to MQTT and allow overrides and settings](mqtt.md#allow-overrides-and-settings).
 
+If the fan has another firmware version than 10, you can't override the fan speed.
+
 ## Use Home Assistant
 
 The device **HRU 300** gets a number for each override. Home Assistant hides them at first.

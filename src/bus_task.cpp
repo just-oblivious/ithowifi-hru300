@@ -132,7 +132,7 @@ void keepDemands(void *) {
 	uint32_t now = 0;
 	{
 		const Lock lock;
-		if (!client->state().duoZone || client->state().inSetup())
+		if (!client->state().house || client->state().inSetup())
 			return;
 		if (!demands.restored) {
 			if (esp_timer_get_time() < demands.restoreAt)
@@ -141,7 +141,7 @@ void keepDemands(void *) {
 			for (int i = 0; i < 3; i++) {
 				const auto node = static_cast<uint8_t>(hru::node::kHouse + i);
 				const auto percent = static_cast<uint8_t>(demands.saved >> 8 * i);
-				if (percent > 100 || demands.touched[i] || client->bridgeDemand(node).value_or(0))
+				if (percent > 100 || demands.touched[i] || !client->state().hasZone(node) || client->bridgeDemand(node).value_or(0))
 					continue;
 				ESP_LOGW(kTag, "sending the demand of %u %% for node %u again", percent, node);
 				client->setDemand(node, percent);
@@ -295,7 +295,7 @@ uint32_t setTimer(uint8_t node, uint8_t minutes, hru::Via via) {
 
 uint32_t setDemand(uint8_t node, std::optional<uint8_t> percent, hru::Via via) {
 	return command([&] {
-		if (hru::node::isZone(node) && client->state().duoZone) // else the client refuses it
+		if (client->state().hasZone(node)) // else the client refuses it
 			demands.touched[node - hru::node::kHouse] = true;
 		return client->setDemand(node, percent, via);
 	});

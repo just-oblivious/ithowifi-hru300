@@ -667,7 +667,8 @@ std::vector<RegisterRange> registersToRead(const State &state) {
 			out.push_back({remote.node, r.first, r.count});
 	for (const Range &r : kZone) // in the order in which the fan visits the zones, because each has one moment per round
 		for (uint8_t n = node::kHouse; n <= node::kSleeping; n++)
-			out.push_back({n, r.first, r.count});
+			if (state.hasZone(n))
+				out.push_back({n, r.first, r.count});
 	return out;
 }
 

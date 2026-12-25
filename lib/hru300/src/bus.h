@@ -9,7 +9,11 @@ namespace hru {
 enum class Window : uint8_t {
 	Fan,      // a message to the fan: the bus is quiet and the fan isn't waiting for its bridge
 	Bridge,   // a message to the bridge: the display has just passed on the fan's request and its answer
-	ZoneNode, // reading node 2, 3 or 4: the same, but only right after the fan has left that node
+	// Reading node 2, 3 or 4: the same, but only right after the fan has left that node. The fan stores an answer at the
+	// register of its own last request, also when it isn't waiting for one. The first request to a node is a write of the
+	// fan's own values, so there an answer does no harm. Without Duo Zone the fan never leaves node 2, but that request is
+	// the same.
+	ZoneNode,
 };
 
 class BusTracker {
@@ -20,7 +24,8 @@ public:
 	bool isOpen(Window window, uint8_t node, unsigned attempt, Time now) const;
 
 	bool isPolling(Time now) const { return lastPoll_ && now - *lastPoll_ < kPollingStopped; }
-	uint8_t polledNode() const { return node_; }
+	// Whether an answer about this node can't be the one that the fan waits for.
+	bool isAway(uint8_t node) const { return node_ != node || (!zones_ && !reading_); }
 	// The fan pairs or clears remotes and sensors. It then asks the bridge for its list of devices about every second, and
 	// otherwise only when it starts. A message to the bridge now can cost the fan an answer.
 	bool isPairing(Time now) const { return lastPairing_ && now < *lastPairing_ + kPairingEnds; }
@@ -33,6 +38,9 @@ private:
 	std::optional<Time> lastPoll_; // the fan's last request
 	std::optional<Time> lastPairing_;
 	bool answered_ = true;
+	bool visitStarted_ = false; // the fan's last request is the first one of its visit to the node
+	bool reading_ = false;      // its last request is a read
+	bool zones_ = false;        // it has polled a zone
 	uint8_t node_ = 0;
 	uint8_t previousNode_ = 0;
 	Time leftAt_ = 0; // when the fan went from previousNode_ to node_

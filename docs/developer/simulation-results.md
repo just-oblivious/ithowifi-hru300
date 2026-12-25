@@ -45,6 +45,7 @@ For comparison, 21 of 79 queries failed on a real unit.
 | The fan, the display, and the library start together | the first query came after the fan's first request to a node, also on the bad bus |
 | Several minutes of mode changes during normal reading | the display didn't restart, and settings 34, 82, and 85 kept their values |
 | Learning in the wireless menu and in the zone menu, and clearing all devices | Nothing went to the bridge meanwhile. Commands were refused at once, and an override was renewed. The new list of devices was there within 13 s. |
+| A unit without Duo Zone: low, medium, high, auto, a timer, and a demand for the house | passed on the perfect bus and on three bad ones. The fan ran at 473 rpm without a demand, and at 1271 rpm with 45 %. |
 | Recordings of a real unit played into the library: two pairing sessions, a clearing of all devices, and 17 minutes without pairing | The library was silent during pairing and clearing, and never in the 17 minutes. |
 
 Commands that the unit confirmed took 2.7 s on the perfect bus and 4.5 s on the bad bus (median). The slowest took 16 s.

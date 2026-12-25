@@ -22,7 +22,9 @@ enum class Reason : uint8_t {
 	None,
 	NotReady,      // the unit hasn't been identified
 	NotAllowed,    // overrides and settings are switched off
-	Unsupported,   // another unit or another fan firmware
+	Unsupported,   // another unit
+	OtherVersion,  // a setting that can have another index in this fan firmware
+	NoZone,        // a unit without Duo Zone
 	Setup,         // the unit is in zone set-up
 	Pairing,       // the unit pairs or clears remotes and sensors
 	Calibrating,   // the fan may still be driving its valves to their end stops
@@ -165,7 +167,6 @@ public:
 	void onSpeedsChanged(); // or the desired temperature, the other setting in the menus of the display
 	std::optional<uint8_t> ownDemand(uint8_t node) const { return own(node).demand; } // set by the add-on and still valid
 	std::optional<uint8_t> bridgeDemand(uint8_t node) const { return own(node).bridgeDemand; }
-	uint8_t polledNode() const { return bus_.polledNode(); }
 
 private:
 	enum class Phase : uint8_t { Idle, Window, Reply, Pause };
@@ -198,6 +199,8 @@ private:
 	uint32_t command(std::unique_ptr<Job> job, Blocked blocked = Blocked::Pairing);
 	uint32_t refuse(Reason reason);
 	bool isRunning(uint32_t id) const; // a job with parts
+	bool knowsSetting(uint8_t index) const;
+	uint32_t zoneCommand(uint8_t node, std::unique_ptr<Job> job);
 	void advance(const Frame *reply);
 	void attempt();
 	void failedTry();
@@ -237,6 +240,7 @@ private:
 	bool demandsLost_ = false; // pairing may have cost the fan the add-on's demands
 	Time restoreAt_ = 0; // when to give the fan its modes and demands back, 0 for never
 	bool seenLiving_ = false, seenSleeping_ = false;
+	std::optional<Time> houseSeenAt_; // the first time that the fan polled the node of the house
 
 	std::deque<std::unique_ptr<Job>> injected_;
 	std::deque<std::unique_ptr<Job>> commands_;

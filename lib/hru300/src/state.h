@@ -35,8 +35,11 @@ struct DeviceType {
 	uint8_t group = 0, id = 0, hardware = 0, firmware = 0;
 
 	bool isHru300() const { return group == 7 && id == 1; }
-	// The only fan firmware whose settings and messages are known: v3.11.2.
-	bool isSupported() const { return isHru300() && firmware == 10; }
+	bool isSupported() const { return isHru300(); }
+	// The library was built for and tested with this version of the fan's firmware, v3.11.2.
+	bool isTested() const { return isHru300() && firmware == kTestedFirmware; }
+
+	static constexpr uint8_t kTestedFirmware = 10;
 };
 
 struct Status {
@@ -155,6 +158,7 @@ struct State {
 	std::array<Zone, 3> zones;               // house, living, sleeping
 	bool pairing = false;   // the fan pairs or clears remotes and sensors
 	bool zoneSetup = false; // the fan sets up the zones
+	bool house = false;     // the fan polls the node of the house. Without Duo Zone, it is the only one.
 	bool duoZone = false;   // the fan polls the nodes of both zones
 	std::optional<bool> liveValves; // the patched fan firmware that reports the valve positions
 	std::vector<Remote> remotes;
@@ -163,6 +167,7 @@ struct State {
 	const Zone &zone(uint8_t node) const { return zones[node - node::kHouse]; }
 	// The seconds until all overrides end. Empty when none is on.
 	std::optional<uint32_t> holdLeft(Time now) const;
+	bool hasZone(uint8_t node) const { return node == node::kHouse ? house : node::isZone(node) && duoZone; }
 	bool inSetup() const { return pairing || zoneSetup || (status && status->mode == OperatingMode::Setup); }
 };
 

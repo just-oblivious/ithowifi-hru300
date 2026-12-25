@@ -1,6 +1,6 @@
 # Set the mode, the demand, or a timer
 
-You can set these for the living zone, the sleeping zone, and the whole house. You can do this on the main screen of the add-on's page. For Home Assistant or MQTT, first [connect the add-on to MQTT](mqtt.md).
+You can set these for the whole house. If your unit has Duo Zone, you can also set them for the living zone and the sleeping zone. You can do this on the main screen of the add-on's page. For Home Assistant or MQTT, first [connect the add-on to MQTT](mqtt.md).
 
 On the main screen, each zone shows where its last change of a mode or a demand came from: a remote, MQTT, or the web page. The CO₂ sensors and the unit itself count as a remote.
 
@@ -12,7 +12,7 @@ The device **HRU 300** has these controls for each zone and for the house:
 - **Living demand** sets how much air the zone asks for in auto and auto-night.
 - **Living timer 10 min** runs the zone on high for 10 minutes. There are also buttons for 20 and 30 minutes. Home Assistant hides them at first.
 
-The names of the other controls start with **Sleeping** and **House**.
+The names of the other controls start with **Sleeping** and **House**. Without Duo Zone, there are only those for the house.
 
 ## Use MQTT
 
@@ -30,6 +30,10 @@ Send a JSON object to `hru300/zone/living/set`, `hru300/zone/sleeping/set`, or `
 ## While you pair remotes
 
 While the unit pairs or clears remotes and sensors, the operating mode is **Pairing**. The add-on then refuses modes, demands, and timers, because its messages can disturb the pairing. Overrides keep working. Set the mode again about two seconds after you have left the menu of the unit.
+
+## Without Duo Zone
+
+The house takes the modes low, medium, high, and auto. Its demand works in auto, and sets the speed of the fan between the minimum ventilation and high. This was tested only in simulation.
 
 ## Modes that affect both zones
 

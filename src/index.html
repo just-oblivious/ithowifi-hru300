@@ -277,6 +277,7 @@
 <div class="screen" id="settings" hidden>
 	<section class="card"><h2>Settings of the unit</h2>
 	<p class="risk"></p>
+	<p id="untested" hidden></p>
 	<div class="bar"><p>The unit keeps its settings after a power cut, so write down the old value before you change one. <span class="permission"></span></p><button class="control"></button></div>
 	<div class="bar"><p>The add-on reads all settings once an hour. To see a change by a remote or an installer right away, read them again.</p><button id="reread">Refresh from the unit</button></div></section>
 	<div id="settinglist"></div>
@@ -413,7 +414,8 @@ const kModes = {
 	summer_bypass: ['Summer bypass', 'Outside air cools the house.'],
 }
 const kZoneModes = {low: 'Low', medium: 'Medium', high: 'High', auto: 'Auto', auto_night: 'Night'}
-const kZones = {house: ['House', ['low', 'high', 'auto']], living: ['Living zone', Object.keys(kZoneModes)], sleeping: ['Sleeping zone', Object.keys(kZoneModes)]}
+const kUntested = 'Version 10 of the fan\'s firmware is recommended, because the add-on was built for it and tested with it. Your unit has another version. Most functions probably work, but nobody has tested them. Settings that can differ between versions are left out.'
+const kZones = {house: ['House', ['low', 'medium', 'high', 'auto']], living: ['Living zone', Object.keys(kZoneModes)], sleeping: ['Sleeping zone', Object.keys(kZoneModes)]}
 // Where the last change of a mode or a demand came from.
 const kSetBy = {remote: 'set by a remote', mqtt: 'set over MQTT', web: 'set on the web page', addon: 'set by the add-on'}
 const kFaults = {
@@ -497,7 +499,10 @@ const kPaths = {
 	outside: 'M16 75H125L200 150', living: 'M302 225H336Q348 225 348 213V207Q348 195 360 195H384', sleeping: 'M302 225H336Q348 225 348 237V243Q348 255 360 255H384',
 	supply: 'M200 150L275 225H336', extract: 'M384 75H275L200 150', exhaust: 'M200 150L125 225H16', frost: 'M95 112V83',
 }
-const air = {duct: {}, flow: {}, flap: {}, label: {}}
+const air = {duct: {}, flow: {}, flap: {}, label: {}, title: {}}
+
+// Without Duo Zone there is only the house. The fan's polling shows this a few seconds after the start.
+const isSingle = () => unit.device?.duo_zone === false && known(unit.zones?.house?.mode)
 
 function drawUnit() {
 	const svg = $('air')
@@ -526,7 +531,8 @@ function drawUnit() {
 	}
 	for (const [name, title, x, y, anchor] of [['outside', 'Outside air', 16, 47, 'start'], ['extract', 'Extract air', 384, 47, 'end'], ['exhaust', 'Exhaust air', 16, 254, 'start'],
 		['supply', 'Supply air', 256, 254, 'middle'], ['living', 'Living zone', 384, 166, 'end'], ['sleeping', 'Sleeping zone', 384, 277, 'end'], ['frost', 'Frost valve', 95, 128, 'middle'], ['bypass', 'Bypass', 215, 6, 'middle']]) {
-		draw('text', {x, y, class: 'name', 'text-anchor': anchor}, svg).textContent = title
+		air.title[name] = draw('text', {x, y, class: 'name', 'text-anchor': anchor}, svg)
+		air.title[name].textContent = title
 		air.label[name] = draw('text', {x, y: y + 15, 'text-anchor': anchor}, svg)
 	}
 	air.label.supply_flow = draw('text', {x: 256, y: 284, class: 'name', 'text-anchor': 'middle'}, svg)
@@ -569,6 +575,8 @@ function showUnit() {
 		air.label[name].textContent = inZone ? [amount(inZone.co2, 'ppm'), text].filter(x => x && x !== '–').join(' · ') || '–' : text || '–'
 		air.label[name].classList.toggle('override', known(set[key]))
 	}
+	const single = isSingle()
+	for (const part of [air.duct.sleeping, air.flow.sleeping, ...['living', 'sleeping'].flatMap(name => [air.flap[name][0].parentNode, air.label[name], air.title[name]])]) part.style.visibility = single ? 'hidden' : ''
 	for (const box of air.filters) box.setAttribute('class', 'filter' + (s.fault === 1 ? ' warn' : s.fault === 2 ? ' bad' : ''))
 }
 
@@ -665,20 +673,22 @@ function drawZones() {
 			showZones()
 		}
 		z.row = make('div', {className: 'demand'}, make('span', {textContent: 'Demand'}), z.slider, z.demand, z.end)
-		$('zones').append(make('div', {className: 'zone'}, make('div', {className: 'head'}, make('b', {textContent: name}), z.state, z.timer), row, z.row))
+		$('zones').append(z.box = make('div', {className: 'zone'}, make('div', {className: 'head'}, make('b', {textContent: name}), z.state, z.timer), row, z.row))
 	}
 }
 
 function showZones() {
-	const may = unit.device?.supported === true, all = unit.addon?.control === true
+	const may = unit.device?.supported === true, all = unit.addon?.control === true, single = isSingle()
 	for (const [zone, z] of Object.entries(zones)) {
 		const s = unit.zones?.[zone]
 		if (!s) continue
+		z.box.hidden = single && zone !== 'house'
 		const automatic = s.mode === 'auto' || s.mode === 'auto_night'
-		z.state.textContent = [s.mode === 'timer' && `High, ${minutes(s.timer)} left`, s.mode === 'medium' && zone === 'house' && 'Medium', kSetBy[s.source === 'addon' ? s.via ?? 'addon' : s.source]].filter(Boolean).join(', ')
+		z.state.textContent = [s.mode === 'timer' && `High, ${minutes(s.timer)} left`, s.mode === 'medium' && zone === 'house' && !single && 'Medium', kSetBy[s.source === 'addon' ? s.via ?? 'addon' : s.source]].filter(Boolean).join(', ')
 		for (const [mode, button] of Object.entries(z.buttons)) {
 			button.ariaPressed = s.mode === mode
 			button.disabled = !may
+			button.hidden = zone === 'house' && mode === 'medium' && !single // with Duo Zone, only a remote can do this
 		}
 		z.timer.classList.toggle('active', s.mode === 'timer')
 		z.timer.disabled = z.end.disabled = !may
@@ -703,7 +713,7 @@ function showAlerts() {
 	const s = unit.status ?? {}, alerts = []
 	const alert = (kind, title, text) => alerts.push(make('div', {className: 'card alert ' + kind}, make('b', {textContent: title}), text ? make('p', {textContent: text}) : ''))
 	if (unit.addon && !unit.addon.answering) alert('bad', 'The unit doesn\'t answer', 'The values below can be old or missing.')
-	if (unit.device?.type && unit.device.supported === false) alert('bad', 'The add-on doesn\'t know this unit', 'It only reads. The unit has to be an HRU ECO 300 with a firmware that the add-on knows.')
+	if (unit.device?.type && unit.device.supported === false) alert('bad', 'The add-on doesn\'t know this unit', 'It only reads. The unit has to be an HRU ECO 300.')
 	if (s.fault) {
 		const [code, title, text] = kFaults[s.fault] ?? [`Code ${s.fault}`, 'Unknown fault', '']
 		alert(s.fault <= 3 ? '' : 'bad', `${code}: ${title}`, text)
@@ -1586,6 +1596,8 @@ function drawNights(list) {
 }
 
 async function showSettings() {
+	$('untested').hidden = !unit.device?.supported || unit.device.tested
+	$('untested').textContent = kUntested
 	const all = (await (await fetch('/api/settings')).json())
 	if (!all.some(s => known(s.value))) return $('settinglist').replaceChildren(make('p', {className: 'note', textContent: 'The add-on hasn\'t read the settings yet.'}))
 	// A setting that the add-on reads later gets its editor then.
@@ -1675,7 +1687,7 @@ function showSetup() {
 	const d = unit.device ?? {}, card = document.querySelector(`[data-step=${step}]`), next = card.querySelector('.next')
 	if (step === 'unit') {
 		const read = Object.keys(kModes).includes(unit.status?.mode), answering = unit.addon?.answering
-		$('found').textContent = d.supported ? 'The add-on knows this unit. Is it yours?' : d.type ? 'The add-on doesn\'t know this unit or its firmware. It only reads, and it can\'t control the unit. It has to be an HRU ECO 300 with a firmware that the add-on knows.' :
+		$('found').textContent = d.supported ? 'The add-on knows this unit. Is it yours?' + (d.tested ? '' : ' ' + kUntested) : d.type ? 'The add-on doesn\'t know this unit. It only reads, and it can\'t control the unit. It has to be an HRU ECO 300.' :
 			answering ? 'The unit answers. The add-on is finding out what it is.' : 'The add-on is looking for the unit. This takes up to a minute. If nothing appears, check that the add-on sits firmly in its connector.'
 		list($('unitfacts'), [['Unit', d.type || '–'], ['Hardware version', d.hardware ?? '–'], ['Firmware version', d.firmware ?? '–'], ['Duo Zone', known(d.duo_zone) && d.type ? d.duo_zone ? 'yes' : 'no' : '–'],
 			['Connection', answering ? read ? 'good, the add-on gets values' : 'the unit answers' : 'no answer yet'], ['CO₂ sensors and remotes', unit.remotes?.length ? String(unit.remotes.length) : '–']])

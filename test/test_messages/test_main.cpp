@@ -106,8 +106,10 @@ static void test_status() {
 
 static void test_other_replies() {
 	const auto device = decodeDeviceType(hex("00 01 07 01 0B 0A 00 00 02"));
-	TEST_ASSERT_TRUE(device && device->isSupported());
-	TEST_ASSERT_FALSE(decodeDeviceType(hex("00 01 07 01 0B 09 00 00 02"))->isSupported());
+	TEST_ASSERT_TRUE(device && device->isSupported() && device->isTested());
+	const auto older = decodeDeviceType(hex("00 01 07 01 0B 09 00 00 02"));
+	TEST_ASSERT_TRUE(older->isSupported() && !older->isTested());
+	TEST_ASSERT_FALSE(decodeDeviceType(hex("00 01 07 04 0B 0A 00 00 02"))->isSupported());
 
 	const auto counters = decodeCounters(hex("05 00 02 00 03 00 5A 00 01 03 E8"));
 	TEST_ASSERT_EQUAL(51, counters->runTime);

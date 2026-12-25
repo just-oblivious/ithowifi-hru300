@@ -180,6 +180,9 @@ void zones(const hru::State &state, const Writer &w) {
 		const char *key, *name;
 	} list[] = {{hru::node::kHouse, "house", "House"}, {hru::node::kLiving, "living", "Living zone"}, {hru::node::kSleeping, "sleeping", "Sleeping zone"}};
 	for (const auto &z : list) {
+		if (!state.hasZone(z.node))
+			continue;
+		const bool duoZone = state.duoZone;
 		const hru::Zone &zone = state.zone(z.node);
 		const std::string device = w.device();
 		const auto add = [&](const Sensor &s) {
@@ -195,7 +198,7 @@ void zones(const hru::State &state, const Writer &w) {
 
 		const std::string topic = std::string("zone/") + z.key, state = "\"state_topic\":" + quoted("~/" + topic);
 		std::string modes;
-		for (const hru::ModeCode mode : commands::modesOf(z.node))
+		for (const hru::ModeCode mode : commands::modesOf(z.node, duoZone))
 			modes += (modes.empty() ? "" : ",") + quoted(key(mode));
 		// The state can also be a mode that nobody can choose, such as timer.
 		w.control("select", std::string(z.key) + "_mode", std::string(z.name) + " mode", topic, state + ",\"options\":[" + modes + "],\"value_template\":" +
@@ -295,8 +298,7 @@ void forEach(const hru::State &state, const AddOn &addOn, const std::function<vo
 		w.binary("filter", "Filter warning", "problem", 0, "status", "{% set f = value_json.get('fault') %}{{ none if f is none else 'ON' if f in (1, 2) else 'OFF' }}");
 		w.binary("adjusting", "Busy adjusting", nullptr, kDiagnostic | kHidden, "status", "{{ {true: 'ON', false: 'OFF'}.get(value_json.get('adjusting')) }}");
 	}
-	if (state.duoZone)
-		zones(state, w);
+	zones(state, w);
 	if (state.holdTime) {
 		w.sensor({"hold_time", "Override time left", "s", kDuration, kDiagnostic}, "overrides", "hold_time", "Override time left", w.device());
 		overrides(state, w);
