@@ -90,14 +90,30 @@
 	#led.blink { animation: blink var(--blink, 1s) step-end infinite }
 
 	/* settings */
-	#settinglist .card { margin-top: 1rem }
-	.setting { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: 0 1.5rem; padding: .6rem 0; border-top: 1px solid var(--line) }
-	h2 + .setting { border-top: 0; padding-top: 0 }
-	.setting .note { margin: .1rem 0 0 }
-	.setting input { width: 6.5rem }
-	.setting :disabled { opacity: .6 }
-	.setting button { margin-left: .5rem }
-	@media (max-width: 600px) { .setting { grid-template-columns: minmax(0, 1fr); gap: .3rem } }
+	.bar { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem }
+	.bar > * { margin: 0 }
+	.bar p { flex: 1 1 20rem }
+	#settinglist .card { margin-top: .7rem; padding: .6rem 1rem }
+	#settinglist h2 { margin-bottom: .2rem }
+	#settinglist .note { font-size: .82rem; margin: 0 }
+	#settinglist input, #settinglist select, #settinglist form button { margin: 0; padding: .05rem .4rem }
+	#settinglist input, #settinglist select { width: 5rem }
+	#settinglist form { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .35rem }
+	#settinglist :disabled { opacity: .7 }
+	.setting { display: grid; grid-template-columns: 15.5rem 12.5rem 8.5rem minmax(0, 1fr); align-items: center; gap: 0 .8rem; padding: .16rem 0; border-top: 1px solid var(--line); line-height: 1.3 }
+	h2 + .setting { border-top: 0 }
+	.info { display: contents }
+	#nights { border-top: 1px solid var(--line); padding-top: .4rem }
+	#nights table { width: auto }
+	#nights td, #nights th { padding: .16rem 1.5rem .16rem 0; vertical-align: middle }
+	@media (max-width: 800px) {
+		.setting { grid-template-columns: minmax(0, 1fr) auto; padding: .3rem 0 }
+		.setting form { justify-content: flex-end }
+		.info { display: block; grid-column: 1 / -1; line-height: 1.25 }
+		.range:not(:empty)::after { content: ' · ' }
+		#nights td, #nights th { padding-right: .5rem }
+		#nights input { width: 3.6rem }
+	}
 
 	/* controls */
 	.zone { padding: .8rem 0; border-top: 1px solid var(--line) }
@@ -170,8 +186,7 @@
 
 <div class="screen" id="settings" hidden>
 	<section class="card"><h2>Settings of the unit</h2>
-	<p>The unit keeps these after a power cut, so write down the old value before you change one.</p>
-	<p class="permission"></p><button class="control"></button></section>
+	<div class="bar"><p>The unit keeps these after a power cut, so write down the old value before you change one. <span class="permission"></span></p><button class="control"></button></div></section>
 	<div id="settinglist"></div>
 </div>
 
@@ -611,20 +626,17 @@ async function post(path, body) {
 
 const settings = {}
 
-function drawSetting(s) {
-	const row = settings[s.key] = {}, note = text => make('p', {className: 'note', textContent: text})
-	row.range = note('')
-	if (!s.writable) {
-		row.text = make('span')
-		return make('div', {className: 'setting'}, make('div', {}, s.name, note(s.effect)), make('div', {}, row.text, row.range))
-	}
+// The value with its unit, and a button that stores a new one.
+function drawEditor(s) {
+	const row = settings[s.key] = {}
+	if (!s.writable) return row.text = make('span')
 	const isSwitch = s.min === 0 && s.max === 1 && s.step === 1
-	row.input = isSwitch ? make('select', {}, make('option', {value: 0, textContent: 'Off'}), make('option', {value: 1, textContent: 'On'})) : make('input', {type: 'number', step: 'any', required: true})
+	row.input = isSwitch ? make('select', {}, make('option', {value: 0, textContent: 'Off'}), make('option', {value: 1, textContent: 'On'})) : make('input', {type: 'number', step: 'any'})
 	row.input.disabled = !unit.addon?.control
+	row.input.id = 'setting-' + s.key
 	row.button = make('button', {textContent: 'Store', hidden: true})
 	row.input.oninput = () => row.button.hidden = row.input.value === row.stored
-	const form = make('form', {className: 'setting', noValidate: true}, make('label', {}, s.name, note(s.effect)), make('div', {}, row.input, ` ${s.unit}`, row.button, row.range))
-	form.firstChild.htmlFor = row.input.id = 'setting-' + s.key
+	const form = make('form', {noValidate: true}, row.input, isNight(s) ? '' : s.unit, row.button)
 	form.onsubmit = async event => {
 		event.preventDefault()
 		if (row.input.value === '') return say('Enter a number.')
@@ -640,6 +652,29 @@ function drawSetting(s) {
 	return form
 }
 
+function drawSetting(s) {
+	const editor = drawEditor(s), range = settings[s.key].range = make('span', {className: 'note range'})
+	return make('div', {className: 'setting'}, make('label', {htmlFor: 'setting-' + s.key, textContent: s.name}), editor,
+		make('span', {className: 'info'}, range, make('span', {className: 'note', textContent: s.effect})))
+}
+
+// The night minimums differ only in the floors, the CO₂ sensors, and the occupants, so they share a table.
+const isNight = s => s.key.startsWith('night_min_')
+
+function drawNights(list) {
+	const cell = (floors, sensors, occupants) => {
+		const s = list.find(s => s.key === `night_min_${floors}f_o${sensors}_${occupants}`)
+		if (!s) return make('td', {textContent: '–'})
+		const editor = drawEditor(s)
+		settings[s.key].input.ariaLabel = s.name
+		return make('td', {}, editor)
+	}
+	const head = ['Night minimum in %', '1 occupant', '2 occupants', '3 or more'].map(textContent => make('th', {textContent}))
+	const rows = [[1, 1, 'One floor, 1 CO₂ sensor'], [1, 2, 'One floor, 2 or more CO₂ sensors'], [2, 1, 'Two floors, 1 CO₂ sensor'], [2, 2, 'Two floors, 2 or more CO₂ sensors']]
+	return make('div', {id: 'nights'}, make('table', {}, make('tr', {}, ...head), ...rows.map(([floors, sensors, name]) => make('tr', {}, make('td', {textContent: name}), ...[1, 2, 3].map(n => cell(floors, sensors, n))))),
+		make('p', {className: 'note', textContent: 'Lowest demand of the sleeping zone in auto-night, from 0 to 100 %. The unit uses the one for its number of floors, CO₂ sensors, and occupants. Itho calls one sensor "Optima 1", and two or more "Optima 2".'}))
+}
+
 async function showSettings() {
 	const all = (await (await fetch('/api/settings')).json())
 	if (!all.some(s => known(s.value))) return $('settinglist').replaceChildren(make('p', {className: 'note', textContent: 'The add-on hasn\'t read the settings yet.'}))
@@ -648,14 +683,14 @@ async function showSettings() {
 	if (missing.length) {
 		for (const key in settings) delete settings[key]
 		$('settinglist').replaceChildren(...Object.entries(Object.groupBy(all.filter(s => known(s.value)), s => s.group)).map(([group, list]) =>
-			make('section', {className: 'card'}, make('h2', {textContent: group}), ...list.map(drawSetting))))
+			make('section', {className: 'card'}, make('h2', {textContent: group}), ...list.filter(s => !isNight(s)).map(drawSetting), ...list.some(isNight) ? [drawNights(list)] : [])))
 	}
 	for (const s of all) {
 		const row = settings[s.key]
 		if (!row || !known(s.value)) continue
 		if (!row.input) {
 			row.text.textContent = `${s.value} ${s.unit}`
-			row.range.textContent = 'The add-on doesn\'t change this one.'
+			row.range.textContent = 'can\'t be changed'
 			continue
 		}
 		const edited = row.stored !== undefined && row.input.value !== row.stored
@@ -664,7 +699,8 @@ async function showSettings() {
 		row.button.hidden = row.input.value === row.stored
 		if (row.input.type === 'number') {
 			Object.assign(row.input, {min: s.min, max: s.max, step: s.step})
-			row.range.textContent = `${s.min} to ${s.max}, in steps of ${s.step}`
+			const range = `${s.min} to ${s.max}` + (s.step === 1 ? '' : `, step ${s.step}`)
+			row.range ? row.range.textContent = range : row.input.title = range
 		}
 	}
 }
@@ -781,6 +817,7 @@ drawZones()
 addEventListener('hashchange', navigate)
 navigate()
 connect()
-fillForms()
+const fill = () => fillForms().catch(() => setTimeout(fill, 2000)) // the add-on has few connections
+fill()
 setInterval(refresh, 5000)
 </script>

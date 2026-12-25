@@ -44,24 +44,26 @@ The firmware also hides some settings, such as the factory calibration.
 
 ## Minimum ventilation
 
+The unit uses the night minimum for its number of floors, CO₂ sensors, and occupants. "2 CO₂ sensors" means two or more, and "3 occupants" means three or more. Itho calls one sensor "Optima 1", and two or more "Optima 2".
+
 | Name | Key | Unit | Can be changed | What it influences |
 |---|---|---|---|---|
 | Occupants | `occupants` |  | yes | Chooses the night minimum. 3 means three or more. The remotes use it too. |
 | Floors | `floors` |  | yes | Chooses between the values for one floor and for two floors. The remotes use it too. |
 | Minimum demand, one floor | `min_demand_1f` | % | yes | Lowest demand in CO₂ control. |
 | Minimum demand, two floors | `min_demand_2f` | % | yes | Lowest demand in CO₂ control. |
-| Night minimum, one floor, Optima 1, 1 occupant | `night_min_1f_o1_1` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, one floor, Optima 1, 2 occupants | `night_min_1f_o1_2` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, one floor, Optima 1, 3 occupants | `night_min_1f_o1_3` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, two floors, Optima 1, 1 occupant | `night_min_2f_o1_1` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, two floors, Optima 1, 2 occupants | `night_min_2f_o1_2` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, two floors, Optima 1, 3 occupants | `night_min_2f_o1_3` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, one floor, Optima 2, 1 occupant | `night_min_1f_o2_1` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, one floor, Optima 2, 2 occupants | `night_min_1f_o2_2` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, one floor, Optima 2, 3 occupants | `night_min_1f_o2_3` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, two floors, Optima 2, 1 occupant | `night_min_2f_o2_1` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, two floors, Optima 2, 2 occupants | `night_min_2f_o2_2` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, two floors, Optima 2, 3 occupants | `night_min_2f_o2_3` | % | yes | Lowest demand of the sleeping zone in auto-night. |
+| Night minimum, one floor, 1 CO₂ sensor, 1 occupant | `night_min_1f_o1_1` | % | yes | Lowest demand of the sleeping zone in auto-night. |
+| Night minimum, one floor, 1 CO₂ sensor, 2 occupants | `night_min_1f_o1_2` | % | yes | Lowest demand of the sleeping zone in auto-night. |
+| Night minimum, one floor, 1 CO₂ sensor, 3 occupants | `night_min_1f_o1_3` | % | yes | Lowest demand of the sleeping zone in auto-night. |
+| Night minimum, two floors, 1 CO₂ sensor, 1 occupant | `night_min_2f_o1_1` | % | yes | Lowest demand of the sleeping zone in auto-night. |
+| Night minimum, two floors, 1 CO₂ sensor, 2 occupants | `night_min_2f_o1_2` | % | yes | Lowest demand of the sleeping zone in auto-night. |
+| Night minimum, two floors, 1 CO₂ sensor, 3 occupants | `night_min_2f_o1_3` | % | yes | Lowest demand of the sleeping zone in auto-night. |
+| Night minimum, one floor, 2 CO₂ sensors, 1 occupant | `night_min_1f_o2_1` | % | yes | Lowest demand of the sleeping zone in auto-night. |
+| Night minimum, one floor, 2 CO₂ sensors, 2 occupants | `night_min_1f_o2_2` | % | yes | Lowest demand of the sleeping zone in auto-night. |
+| Night minimum, one floor, 2 CO₂ sensors, 3 occupants | `night_min_1f_o2_3` | % | yes | Lowest demand of the sleeping zone in auto-night. |
+| Night minimum, two floors, 2 CO₂ sensors, 1 occupant | `night_min_2f_o2_1` | % | yes | Lowest demand of the sleeping zone in auto-night. |
+| Night minimum, two floors, 2 CO₂ sensors, 2 occupants | `night_min_2f_o2_2` | % | yes | Lowest demand of the sleeping zone in auto-night. |
+| Night minimum, two floors, 2 CO₂ sensors, 3 occupants | `night_min_2f_o2_3` | % | yes | Lowest demand of the sleeping zone in auto-night. |
 
 ## Summer night boost
 
