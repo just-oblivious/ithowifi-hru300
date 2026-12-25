@@ -31,6 +31,12 @@ Read the warning about this button at the end of this page first.
 
 The add-on asks the unit for all its values. After about half a minute, the page shows them. To let the add-on only listen for a while, open **Debug** and click **Pause reading**. After a restart it reads again.
 
+## Clear all settings of the add-on
+
+Under **Firmware**, click **Clear all settings of the add-on**. This removes the password, WiFi, MQTT, the permission for overrides and settings, and the stored demands. The first-time setup then starts again.
+
+The firmware stays, and so do the settings of the ventilation unit. The add-on goes back to the WiFi settings of ithowifi, or starts its access point if there are none. Home Assistant keeps the old device until you delete it there.
+
 ## Go back to ithowifi
 
 Under **Firmware**, click **Start the previous firmware**. This works until you upload another file. After that, upload ithowifi's own firmware file on the same page.

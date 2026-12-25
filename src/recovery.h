@@ -22,6 +22,8 @@ std::string previousFirmware();
 // Starts the other firmware. Returns only if that is impossible.
 void startPrevious();
 void restart();
+// Removes all settings of the add-on and restarts. This firmware stays, or stays on trial.
+void clearSettings();
 
 // After several crashes in a row only the network and the updates run.
 bool isSafeMode();

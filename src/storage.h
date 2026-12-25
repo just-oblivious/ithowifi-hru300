@@ -3,8 +3,10 @@
 #pragma once
 
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace storage {
 
@@ -14,5 +16,7 @@ bool setText(const char *key, const std::string &value);
 std::optional<uint32_t> number(const char *key);
 bool setNumber(const char *key, uint32_t value);
 void remove(const char *key);
+// Removes all our values but these. False when one of them is still there.
+bool removeAllExcept(std::initializer_list<std::string_view> keys);
 
 } // namespace storage

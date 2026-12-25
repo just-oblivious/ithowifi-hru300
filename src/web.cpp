@@ -334,6 +334,10 @@ esp_err_t postFirmware(httpd_req_t *request) {
 		later(recovery::restart);
 		return reply(request, "200 OK", "Restarting.");
 	}
+	if (name == "clear") {
+		later(recovery::clearSettings);
+		return reply(request, "200 OK", "Clearing all settings of the add-on.");
+	}
 	return reply(request, "400 Bad Request", "Unknown action.");
 }
 

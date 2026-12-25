@@ -320,7 +320,8 @@
 	<p>This is version <b id="version"></b>. The previous firmware is <b id="previous2"></b>. An upload replaces it.
 	<p><input type="file" id="file" accept=".bin"><button id="upload">Upload</button> <progress id="progress" max="1" value="0" hidden></progress>
 	<p><button data-firmware="previous" data-ask="Start the previous firmware?">Start the previous firmware</button>
-	<button data-firmware="restart" data-ask="Restart the add-on?">Restart</button></section></div>
+	<button data-firmware="restart" data-ask="Restart the add-on?">Restart</button>
+	<button id="clear">Clear all settings of the add-on</button></section></div>
 
 <div class="screen" id="debug" hidden>
 	<section class="card"><h2>Messages on the bus</h2>
@@ -1638,6 +1639,15 @@ for (const button of document.querySelectorAll('[data-filter]'))
 $('release').onclick = () => press($('release'), 'overrides', 'release')
 for (const button of document.querySelectorAll('[data-firmware]'))
 	button.onclick = () => (!button.dataset.ask || confirm(button.dataset.ask)) && post('/api/firmware', {action: button.dataset.firmware})
+$('clear').onclick = async () => {
+	if (!confirm('Clear all settings of the add-on?\n\nThis removes the password, WiFi, MQTT, the permission for overrides and settings, and the stored demands. The first-time setup then starts again. You can\'t undo this.\n\nThe firmware and the settings of the ventilation unit stay. The add-on goes back to the WiFi settings of ithowifi. If there are none, it starts its access point.')) return
+	if (!await post('/api/firmware', {action: 'clear'})) return
+	const wait = async () => {
+		const now = await fetch('/api/session').then(response => response.json()).catch(() => null)
+		now?.setup === 0 && !now.password ? location.replace('/') : setTimeout(wait, 2000)
+	}
+	setTimeout(wait, 3000)
+}
 $('save').onclick = () => {
 	const text = messages.map(m => `${m.ms}\t${m.state ? 'ok' : 'bad'}\t${m.bytes}\n`).join('')
 	make('a', {href: URL.createObjectURL(new Blob([text])), download: 'bus.tsv'}).click()

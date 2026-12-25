@@ -173,6 +173,12 @@ void startPrevious() {
 	restartNow();
 }
 
+void clearSettings() {
+	if (!storage::removeAllExcept({kKept, kTried, kStarts}))
+		ESP_LOGE(kTag, "some settings are still there");
+	restart();
+}
+
 void restart() {
 	// The bootloader would take this restart for a failure. The trial goes on without its help.
 	if (trial)
