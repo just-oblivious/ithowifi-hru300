@@ -2,6 +2,7 @@
 // The state of the unit as JSON, with the keys that every interface uses.
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include "state.h"
@@ -13,7 +14,7 @@ std::string status(const State &state);
 std::string zone(const State &state, uint8_t node);
 std::string overrides(const State &state);
 std::string remotes(const State &state);
-std::string settings(const State &state);
+std::string settings(const State &state, std::optional<uint8_t> only = {}); // all of them, or the one with this index
 
 // Text with quotes, escaped.
 std::string quoted(std::string_view text);

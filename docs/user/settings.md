@@ -4,27 +4,21 @@ The unit keeps its settings after a power cut. Write down the old value before y
 
 **Warning:** The unit accepts almost any value, also one that doesn't suit your house. If you raise the frost protection times or lower the frost protection temperature, the heat exchanger can freeze. An installer has set the flows under "Commissioning" for your ducts.
 
-First [connect the add-on to MQTT and allow overrides and settings](mqtt.md#allow-overrides-and-settings).
+## Use the add-on's page
 
-## Use Home Assistant
+1. Open the add-on's page, and then open **Settings**.
+2. If the page says that changes of settings are off, click **Allow overrides and settings**, and confirm.
+3. Enter a value, and click **Store** next to it.
 
-**Desired indoor temperature** is on the page of the device **HRU 300**. Home Assistant hides the other settings at first. To change one of those:
+The page shows the range that the unit reports and what each setting influences. **Store** disappears when the unit has confirmed the new value. [Settings of the unit](settings-list.md) has the same list.
 
-1. Open the device, select the setting, and enable it.
-2. Enter a value. Home Assistant shows the range that the unit reports.
+## Use Home Assistant or MQTT
 
-## Use MQTT
+Only the desired indoor temperature is available there. First [connect the add-on to MQTT and allow overrides and settings](mqtt.md#allow-overrides-and-settings).
 
-Send one setting in each message to `hru300/settings/set`:
+In Home Assistant, it is **Desired indoor temperature** on the page of the device **HRU 300**.
 
-| Message | Effect |
-|---|---|
-| `{"desired_temperature": 21.5}` | sets the desired indoor temperature to 21.5 °C |
-| `{"night_boost": 0}` | switches the summer night boost off |
-
-The outcome arrives on `hru300/result`. The add-on reads the setting back, so `done` means that the unit has stored the value. If a value is outside the range or between two steps, the outcome is `refused` and `reason` tells the range.
-
-[Settings of the unit](settings-list.md) lists all settings, their keys, and what they influence. The add-on's page shows the same list with the current values, under **Settings**.
+Over MQTT, send `{"desired_temperature": 21.5}` to `hru300/settings/set`. The outcome arrives on `hru300/result`. The add-on reads the setting back, so `done` means that the unit has stored the value. If the value is outside the range or between two steps, or if you send another setting, the outcome is `refused` and `reason` tells why.
 
 ## Changes on the display
 

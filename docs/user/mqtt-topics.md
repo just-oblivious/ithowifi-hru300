@@ -13,7 +13,7 @@ The add-on retains every message except those on `hru300/result`, so a new subsc
 | `hru300/zone/living`, `hru300/zone/sleeping` | the same for a zone, with its CO₂ level and the position of its valve |
 | `hru300/overrides` | the time left, and the value of each override, or `null` when it is off |
 | `hru300/remotes` | a list of the remotes and sensors that the unit knows, updated every 5 minutes |
-| `hru300/settings` | the value and the range of [each setting](settings-list.md) |
+| `hru300/settings` | the value and the range of the desired indoor temperature, the only [setting](settings.md) that the add-on publishes |
 | `hru300/result` | the outcome of a command |
 
 The add-on listens to these topics:
@@ -24,7 +24,7 @@ The add-on listens to these topics:
 | `hru300/overrides/set` | [sets or releases overrides](#overrides) |
 | `hru300/filter/set` | `cleaned` or `replaced`, see [Reset the filter warning and the fault history](filter-and-faults.md) |
 | `hru300/faults/set` | `clear_counters` or `clear_history` |
-| `hru300/settings/set` | a JSON object with one setting, see [Change a setting of the unit](settings.md) |
+| `hru300/settings/set` | `{"desired_temperature": 21.5}`, see [Change a setting of the unit](settings.md) |
 
 Each takes a message of at most 512 bytes. The add-on refuses a retained command, because it can't tell how old it is.
 

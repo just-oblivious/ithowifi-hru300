@@ -2,7 +2,7 @@
 
 These are the settings that the add-on shows. [Change a setting of the unit](settings.md) tells how to change one.
 
-The unit reports the range of each setting, and `hru300/settings` has it as `min`, `max`, and `step`. The add-on doesn't change the settings that are marked with "no". Some of them drive the valves or scale the flow sensors. Others are for commissioning or for a new unit, or have an effect that isn't fully known.
+The unit reports the range of each setting, and the add-on's page shows it. The add-on doesn't change the settings that are marked with "no". Some of them drive the valves or scale the flow sensors. Others are for commissioning or for a new unit, or have an effect that isn't fully known.
 
 The firmware also hides some settings, such as the factory calibration.
 

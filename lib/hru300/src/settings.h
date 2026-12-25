@@ -32,6 +32,8 @@ struct SettingInfo {
 	const char *effect; // what it influences
 };
 
+inline constexpr uint8_t kDesiredTemperature = 5;
+
 // All settings that the firmware shows, in the order of the settings screen.
 std::span<const SettingInfo> settingList();
 

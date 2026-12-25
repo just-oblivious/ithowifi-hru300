@@ -84,7 +84,8 @@ std::string startOverrides(const std::string &payload, std::vector<uint32_t> &id
 	return "";
 }
 
-std::string startSetting(const std::string &payload, std::vector<uint32_t> &ids) {
+// MQTT has only the desired temperature. The other settings are for the page.
+std::string startSetting(Origin origin, const std::string &payload, std::vector<uint32_t> &ids) {
 	std::vector<commands::Field> fields;
 	if (!readFields(payload, fields))
 		return "the message isn't a JSON object";
@@ -92,6 +93,8 @@ std::string startSetting(const std::string &payload, std::vector<uint32_t> &ids)
 	commands::SettingWrite wanted;
 	if (std::string problem = commands::parse(fields, state->settings, wanted); !problem.empty())
 		return problem;
+	if (origin == Origin::Mqtt && wanted.index != hru::kDesiredTemperature)
+		return "this setting can only be changed on the page of the add-on";
 	ids.push_back(bus::writeSetting(wanted.index, wanted.value));
 	return "";
 }
@@ -111,12 +114,12 @@ std::string startReset(const std::string &command, const std::string &payload, s
 	return "";
 }
 
-std::string start(const std::string &command, const std::string &payload, std::vector<uint32_t> &ids) {
+std::string start(Origin origin, const std::string &command, const std::string &payload, std::vector<uint32_t> &ids) {
 	std::string problem;
 	if (command == "overrides")
 		problem = startOverrides(payload, ids);
 	else if (command == "settings")
-		problem = startSetting(payload, ids);
+		problem = startSetting(origin, payload, ids);
 	else if (command == "filter" || command == "faults")
 		problem = startReset(command, payload, ids);
 	else if (const auto node = command.starts_with("zone/") ? commands::findZone(command.substr(5)) : std::nullopt)
@@ -143,7 +146,7 @@ void begin() { mutex = xSemaphoreCreateMutex(); }
 void submit(Origin origin, uint32_t id, std::string command, std::string payload) {
 	const Lock lock; // until the command is in the list, or its result could come too early
 	Pending p{origin, {std::move(command), std::move(payload), nullptr, {}, id}, {}, {}};
-	if (const std::string problem = start(p.report.command, p.report.payload, p.ids); !problem.empty()) {
+	if (const std::string problem = start(origin, p.report.command, p.report.payload, p.ids); !problem.empty()) {
 		p.ids.clear();
 		finish(p, hru::Outcome::Refused, problem);
 	}

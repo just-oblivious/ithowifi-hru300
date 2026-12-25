@@ -89,6 +89,16 @@
 	#led { width: 44px; height: 8px; border-radius: 4px; background: var(--idle) }
 	#led.blink { animation: blink var(--blink, 1s) step-end infinite }
 
+	/* settings */
+	#settinglist .card { margin-top: 1rem }
+	.setting { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: 0 1.5rem; padding: .6rem 0; border-top: 1px solid var(--line) }
+	h2 + .setting { border-top: 0; padding-top: 0 }
+	.setting .note { margin: .1rem 0 0 }
+	.setting input { width: 6.5rem }
+	.setting :disabled { opacity: .6 }
+	.setting button { margin-left: .5rem }
+	@media (max-width: 600px) { .setting { grid-template-columns: minmax(0, 1fr); gap: .3rem } }
+
 	/* controls */
 	.zone { padding: .8rem 0; border-top: 1px solid var(--line) }
 	.zone:first-of-type { border-top: 0; padding-top: 0 }
@@ -158,7 +168,12 @@
 	</div>
 </div>
 
-<div class="screen" id="settings" hidden><section class="card"><h2>Settings of the unit</h2><p class="note">To change a setting, use Home Assistant or MQTT.</p><div class="scroll"><table id="settinglist"></table></div></section></div>
+<div class="screen" id="settings" hidden>
+	<section class="card"><h2>Settings of the unit</h2>
+	<p>The unit keeps these after a power cut, so write down the old value before you change one.</p>
+	<p class="permission"></p><button class="control"></button></section>
+	<div id="settinglist"></div>
+</div>
 
 <div class="screen" id="mqtt" hidden>
 	<section class="card"><h2>MQTT</h2>
@@ -173,7 +188,7 @@
 		<button>Store</button>
 	</form></section>
 	<section class="card"><h2>Overrides and settings</h2>
-	<p id="controltext"></p><button id="control">Allow overrides and settings</button></section>
+	<p class="permission"></p><button class="control"></button></section>
 	<section class="card"><h2>Demands</h2>
 	<form id="limit"><label>End a demand that isn't sent again within <input name="minutes" type="number" min="0" max="1440" value="0" required size="5"> minutes</label> (0: never) <button>Store</button></form></section>
 </div>
@@ -517,8 +532,9 @@ function showZones() {
 	}
 	for (const button of document.querySelectorAll('[data-filter]')) button.disabled = !may
 	$('release').hidden = !all
-	$('control').textContent = all ? 'Stop allowing overrides and settings' : 'Allow overrides and settings'
-	$('controltext').textContent = all ? 'Home Assistant and MQTT can override sensors and valves, and change the settings of the unit.' : 'Home Assistant and MQTT can\'t override sensors and valves, or change the settings of the unit. Modes, demands, and resets always work.'
+	for (const button of document.querySelectorAll('.control')) button.textContent = all ? 'Stop allowing overrides and settings' : 'Allow overrides and settings'
+	for (const text of document.querySelectorAll('.permission')) text.textContent = all ? 'Overrides and changes of settings are allowed, on this page and over MQTT.' : 'Overrides and changes of settings are off, on this page and over MQTT. Modes, demands, and resets always work.'
+	for (const {input} of Object.values(settings)) if (input) input.disabled = !all
 }
 
 // ---- the rest of the main screen
@@ -593,15 +609,64 @@ async function post(path, body) {
 	refresh()
 }
 
+const settings = {}
+
+function drawSetting(s) {
+	const row = settings[s.key] = {}, note = text => make('p', {className: 'note', textContent: text})
+	row.range = note('')
+	if (!s.writable) {
+		row.text = make('span')
+		return make('div', {className: 'setting'}, make('div', {}, s.name, note(s.effect)), make('div', {}, row.text, row.range))
+	}
+	const isSwitch = s.min === 0 && s.max === 1 && s.step === 1
+	row.input = isSwitch ? make('select', {}, make('option', {value: 0, textContent: 'Off'}), make('option', {value: 1, textContent: 'On'})) : make('input', {type: 'number', step: 'any', required: true})
+	row.input.disabled = !unit.addon?.control
+	row.button = make('button', {textContent: 'Store', hidden: true})
+	row.input.oninput = () => row.button.hidden = row.input.value === row.stored
+	const form = make('form', {className: 'setting', noValidate: true}, make('label', {}, s.name, note(s.effect)), make('div', {}, row.input, ` ${s.unit}`, row.button, row.range))
+	form.firstChild.htmlFor = row.input.id = 'setting-' + s.key
+	form.onsubmit = async event => {
+		event.preventDefault()
+		if (row.input.value === '') return say('Enter a number.')
+		if (row.input.value === row.stored || row.busy) return
+		row.busy = true
+		row.button.classList.add('pulse')
+		const wanted = row.input.value
+		if (await command('settings', {[s.key]: Number(wanted)})) row.stored = wanted
+		row.button.classList.remove('pulse')
+		row.busy = false
+		showSettings().catch(() => {}) // the ranges of other settings can depend on it
+	}
+	return form
+}
+
 async function showSettings() {
-	let group
-	$('settinglist').replaceChildren(...(await (await fetch('/api/settings')).json()).flatMap(s => {
-		const value = known(s.value) ? `${s.value} ${s.unit}` : 'unknown', range = s.writable && known(s.value) ? `${s.min} to ${s.max}, step ${s.step}` : ''
-		const row = make('tr', {}, ...[s.name, value, range, s.effect].map(text => make('td', {textContent: text})))
-		if (s.group === group) return [row]
-		group = s.group
-		return [make('tr', {}, make('th', {colSpan: 4, textContent: group})), row]
-	}))
+	const all = (await (await fetch('/api/settings')).json())
+	if (!all.some(s => known(s.value))) return $('settinglist').replaceChildren(make('p', {className: 'note', textContent: 'The add-on hasn\'t read the settings yet.'}))
+	// A setting that the add-on reads later gets its editor then.
+	const missing = all.filter(s => known(s.value) && !settings[s.key])
+	if (missing.length) {
+		for (const key in settings) delete settings[key]
+		$('settinglist').replaceChildren(...Object.entries(Object.groupBy(all.filter(s => known(s.value)), s => s.group)).map(([group, list]) =>
+			make('section', {className: 'card'}, make('h2', {textContent: group}), ...list.map(drawSetting))))
+	}
+	for (const s of all) {
+		const row = settings[s.key]
+		if (!row || !known(s.value)) continue
+		if (!row.input) {
+			row.text.textContent = `${s.value} ${s.unit}`
+			row.range.textContent = 'The add-on doesn\'t change this one.'
+			continue
+		}
+		const edited = row.stored !== undefined && row.input.value !== row.stored
+		row.stored = String(s.value)
+		if (!edited) row.input.value = row.stored
+		row.button.hidden = row.input.value === row.stored
+		if (row.input.type === 'number') {
+			Object.assign(row.input, {min: s.min, max: s.max, step: s.step})
+			row.range.textContent = `${s.min} to ${s.max}, in steps of ${s.step}`
+		}
+	}
 }
 
 async function refresh() {
@@ -617,6 +682,7 @@ async function refresh() {
 		$('version').textContent = info.version
 		$('mqttstatus').textContent = (await (await fetch('/api/mqtt')).json()).status
 		showAddOn()
+		if (!$('settings').hidden) await showSettings()
 	} catch { /* the lost connection shows already */ }
 }
 
@@ -656,7 +722,7 @@ function navigate() {
 	for (const screen of document.querySelectorAll('.screen')) screen.hidden = screen.id !== name
 	for (const link of document.querySelectorAll('nav a')) link.hash === '#' + name ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current')
 	$('alerts').hidden = name !== 'unit'
-	if (name === 'settings') showSettings()
+	if (name === 'settings') showSettings().catch(() => {})
 	for (const id of ['lines', 'traffic']) $(id).scrollTop = $(id).scrollHeight
 	scrollTo(0, 0)
 	show()
@@ -667,7 +733,7 @@ $('limit').onsubmit = event => {
 	event.preventDefault()
 	post('/api/bus', {demand_limit: Number(event.target.minutes.value)})
 }
-$('control').onclick = () => (unit.addon?.control || confirm('Allow overrides and settings? With the wrong value, the unit can no longer protect its heat exchanger from frost.')) &&
+for (const button of document.querySelectorAll('.control')) button.onclick = () => (unit.addon?.control || confirm('Allow overrides and settings? With the wrong value, the unit can no longer protect its heat exchanger from frost.')) &&
 	post('/api/bus', {control: !unit.addon?.control})
 for (const button of document.querySelectorAll('[data-filter]'))
 	button.onclick = () => confirm(`Did you ${button.dataset.filter === 'cleaned' ? 'clean' : 'replace'} the filter? You can't undo this.`) && press(button, 'filter', button.dataset.filter)

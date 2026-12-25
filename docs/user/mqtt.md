@@ -17,7 +17,7 @@ You can now [set the mode, the demand, or a timer](zones.md) and [reset the filt
 
 With a wrong value, an [override](overrides.md) or a [setting](settings.md) can switch off the frost protection of the unit. The add-on therefore refuses both until you allow them.
 
-1. On the add-on's page, open **MQTT**.
+1. On the add-on's page, open **MQTT** or **Settings**.
 2. Click **Allow overrides and settings**, and confirm.
 
 The add-on remembers your choice after a restart. To refuse them again, click **Stop allowing overrides and settings**. Overrides that are on then end after their hold time. Settings that you changed keep their new value.

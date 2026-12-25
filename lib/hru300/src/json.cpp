@@ -164,10 +164,10 @@ std::string remotes(const State &s) {
 	});
 }
 
-std::string settings(const State &s) {
+std::string settings(const State &s, std::optional<uint8_t> only) {
 	Object o;
 	for (const SettingInfo &info : settingList())
-		if (const Setting &x = s.settings[info.index]; x.known)
+		if (const Setting &x = s.settings[info.index]; x.known && (!only || *only == info.index))
 			o.raw(info.key, Object().add("value", x.value).add("min", x.low).add("max", x.high).add("step", x.step)
 				.flag("writable", info.writable).done());
 	return o.done();

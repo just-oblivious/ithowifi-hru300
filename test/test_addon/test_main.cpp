@@ -225,7 +225,7 @@ static void test_override_entities() {
 	TEST_ASSERT_FALSE(findEntities(s, true).contains(speed)); // its range is a setting
 	s.settings[53].known = true;
 	s.settings[53].value = 2250;
-	TEST_ASSERT_EQUAL(1 + hru::overrideList().size() + 2, findEntities(s, true).size()); // the release button and the setting
+	TEST_ASSERT_EQUAL(1 + hru::overrideList().size() + 1, findEntities(s, true).size()); // the release button
 	TEST_ASSERT_TRUE(findEntities(s, true).contains(speed));
 	TEST_ASSERT_EQUAL(1, findEntities(s).size());
 }
@@ -288,9 +288,8 @@ static void test_setting_entities() {
 	s.settings = exampleSettings();
 	TEST_ASSERT_EQUAL(0, findEntities(s).size());
 	const auto entities = findEntities(s, true);
-	TEST_ASSERT_EQUAL(2, entities.size()); // nothing for a setting that can't be changed
+	TEST_ASSERT_EQUAL(1, entities.size()); // the other settings are only on the page
 	TEST_ASSERT_TRUE(entities.contains("homeassistant/number/hru300_0a0b0c/setting_desired_temperature/config"));
-	TEST_ASSERT_TRUE(entities.contains("homeassistant/switch/hru300_0a0b0c/setting_night_boost/config"));
 }
 
 static void test_override_commands() {

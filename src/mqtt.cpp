@@ -86,8 +86,9 @@ Topic topics[] = {
 	{"zone/sleeping", bit(Part::Zones), kSecond, zone<hru::node::kSleeping>},
 	{"overrides", bit(Part::Overrides), kSecond, [](const hru::State &s) { return s.holdTime ? hru::json::overrides(s) : ""; }},
 	{"remotes", bit(Part::Remotes), 5 * kSecond, [](const hru::State &s) { return s.remotes.empty() ? "" : hru::json::remotes(s); }},
+	// The other settings are only on the page.
 	{"settings", bit(Part::Settings), 10 * kSecond, [](const hru::State &s) {
-		std::string out = hru::json::settings(s);
+		std::string out = hru::json::settings(s, hru::kDesiredTemperature);
 		return out.size() > 2 ? out : "";
 	}},
 };

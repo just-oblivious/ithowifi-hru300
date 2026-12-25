@@ -68,8 +68,8 @@ The whole firmware of the add-on also ran in QEMU, connected to the simulated fa
 | A retained reset after a new connection | The add-on refused it. |
 | Clearing the fault counts and the fault history after `B02` | passed |
 | Writing the desired temperature, over MQTT and from Home Assistant | The fan and the state had the value. |
-| Settings with a value outside the range or between two steps, and settings that can't be changed | The add-on refused them, and nothing but queries left it. |
-| Another upper limit for the low speed | Home Assistant got the new range of the low speed. |
+| Settings with a value outside the range or between two steps, settings that can't be changed, and other settings than the desired temperature over MQTT | The add-on refused them, and no setting left it. |
+| Another upper limit for the low speed, from the page | The page got the new range of the low speed. |
 
 ## What still needs the real unit
 
