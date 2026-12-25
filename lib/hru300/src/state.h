@@ -128,7 +128,7 @@ struct Zone {
 struct Remote {
 	uint8_t node = 0;
 	uint32_t rfId = 0; // registers 0x9C40 and 0x9C41
-	uint32_t type = 0; // 0 for a device that doesn't tell it
+	std::optional<uint32_t> type; // 0 for a device that has none, no value until the bridge answers
 	uint16_t version = 0;
 	std::string name;
 	std::optional<uint16_t> lastHeard; // seconds, only after the bridge has heard it

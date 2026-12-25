@@ -218,7 +218,7 @@ void remotes(const hru::State &state, const Writer &w) {
 		std::erase(id, ':');
 		if (!known.insert(id).second) // the bridge can have a device twice
 			continue;
-		const std::string device = w.remote(id, (r.name.empty() ? "Remote" : r.name) + " " + id);
+		const std::string device = w.remote(id, (!r.name.empty() ? r.name : r.type == 0 ? "RFT" : "Remote") + " " + id);
 		const auto add = [&](const Sensor &s) {
 			w.sensor(s, "remotes", std::string("remote_") + id + "_" + s.key, s.name, device,
 				std::string("{{ value_json | selectattr('node', 'eq', ") + std::to_string(r.node) + ") | map(attribute='" + s.key + "') | first | default(none) }}");

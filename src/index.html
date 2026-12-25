@@ -415,7 +415,7 @@ const minutes = n => `${n} minute${n === 1 ? '' : 's'}`
 function remoteName({type, rf_id}) {
 	const mac = (info.mac ?? '').toUpperCase(), last = id => parseInt(id.slice(-2), 16)
 	if (rf_id !== '00:00:00' && mac.slice(9, 14) === rf_id.slice(0, 5) && last(rf_id) >= last(mac) - 1 && last(rf_id) <= last(mac) + 20) return 'Add-on (ithowifi)'
-	return {co2_sensor: 'CO₂ sensor', rft_auto: 'RFT Auto'}[type] ?? 'Unknown'
+	return {co2_sensor: 'CO₂ sensor', rft: 'RFT'}[type] ?? 'Unknown'
 }
 
 function ago(seconds) {

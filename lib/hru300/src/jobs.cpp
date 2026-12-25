@@ -591,7 +591,7 @@ private:
 		}
 		if (part_ == 0 && !entry(client).name.empty()) // these don't change
 			part_ = 1;
-		if (part_ == 1 && entry(client).type)
+		if (part_ == 1 && entry(client).type.value_or(0))
 			part_ = 2;
 		return askBridge(readRegisters(nodes_[at_], kParts[part_].first, kParts[part_].count), Window::Bridge, 5);
 	}
@@ -618,7 +618,10 @@ private:
 				if (c > ' ' && c < 0x7F)
 					remote.name.push_back(static_cast<char>(c));
 			break;
-		case reg::kDeviceType: remote.type = r.size() == 4 ? static_cast<uint32_t>(u16(r, 2)) << 16 | value : 0; break;
+		case reg::kDeviceType:
+			if (r.size() == 4)
+				remote.type = static_cast<uint32_t>(u16(r, 2)) << 16 | value;
+			break;
 		case reg::kLastHeard: remote.lastHeard = some; break;
 		case reg::kSignal:
 			remote.signal = value ? std::optional(static_cast<int16_t>(value)) : std::nullopt;

@@ -39,7 +39,9 @@ An earlier version, `8aa320d`, crashed after 86 minutes because the web server r
 | RFT Auto | 0 | `0x63` |
 | Remotes of ithowifi | 0 | `0x00` or `0x63` |
 
-The radio messages of an RFT Auto start with `0x63` too. After a power cut, `0x9CA4` counts from the start of the bridge for a device that it hasn't heard yet. The signal strength in `0x9CAD` has no value until then.
+The add-on calls every device with type 0 an RFT. The RFT Auto is the only remote of that family in these tests, so whether the others also give 0 and `0x63` is unknown. The radio messages of an RFT Auto start with `0x63` too.
+
+After a power cut, `0x9CA4` counts from the start of the bridge for a device that it hasn't heard yet. The signal strength in `0x9CAD` has no value until then.
 
 `0xA03C` keeps the last button that someone pressed on the device. A mode that the add-on writes to the bridge doesn't change it. The bridge does pass that mode on to the remote. After High was pressed on the remote of the sleeping zone and the add-on set the zone to auto, `0xA03C` still gave 3 (high), but the LEDs of the remote showed auto.
 

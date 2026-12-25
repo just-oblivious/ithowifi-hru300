@@ -163,8 +163,7 @@ std::string rfId(const Remote &r) {
 const char *remoteType(const Remote &r) {
 	if (r.type == 0x00010025 || r.type == 0x00010028 || r.type == 0x0001002C) // the fan counts these as CO2 sensors
 		return "co2_sensor";
-	// An RFT Auto tells no type, but all its radio messages start with 0x63, and the bridge keeps that with the ID.
-	return (r.rfId >> 8 & 0xFF) == 0x63 ? "rft_auto" : nullptr;
+	return r.type == 0 ? "rft" : nullptr; // a remote with only buttons has no type
 }
 
 std::string remotes(const State &s) {

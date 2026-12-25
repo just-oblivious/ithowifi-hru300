@@ -37,7 +37,7 @@ Every message from the add-on except `availability` is a JSON object, and `remot
 | Key | Values |
 |---|---|
 | `node` | the number of the device in the unit |
-| `type` | `co2_sensor`, `rft_auto`, or `null` for a device that the add-on doesn't recognize |
+| `type` | `co2_sensor`, `rft` for a remote with only buttons, or `null` for a device that the add-on doesn't recognize |
 | `name` | the model, such as `VMS-12C39`, or empty |
 | `rf_id` | the ID of the device in radio messages, such as `12:34:56` |
 | `version` | the firmware version of the device, or 0 |
