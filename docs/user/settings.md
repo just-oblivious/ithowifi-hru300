@@ -22,4 +22,4 @@ Over MQTT, send `{"desired_temperature": 21.5}` to `hru300/settings/set`. The ou
 
 ## Changes on the display
 
-If you change the desired temperature or a fan speed in the menu of the unit's display, the add-on shows the new value within a few seconds. It reads all other settings once an hour.
+If you change the desired temperature or a fan speed in the menu of the unit's display, the add-on shows the new value within a few seconds. It reads all other settings once an hour. To read them all at once, open **Settings** on the add-on's page and click **Refresh from the unit**.

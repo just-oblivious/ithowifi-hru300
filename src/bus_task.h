@@ -39,13 +39,15 @@ bool isControlAllowed();
 uint32_t setOverrides(std::vector<hru::OverrideValue> values, uint32_t holdSeconds);
 uint32_t releaseOverride(uint8_t item);
 uint32_t releaseOverrides();
-uint32_t setMode(uint8_t node, hru::ModeCode mode);
-uint32_t setTimer(uint8_t node, uint8_t minutes);
-uint32_t setDemand(uint8_t node, std::optional<uint8_t> percent);
+uint32_t setMode(uint8_t node, hru::ModeCode mode, hru::Via via);
+uint32_t setTimer(uint8_t node, uint8_t minutes, hru::Via via);
+uint32_t setDemand(uint8_t node, std::optional<uint8_t> percent, hru::Via via);
 uint32_t resetFilter(hru::FilterAction action);
 uint32_t clearFaultCounts();
 uint32_t clearFaultHistory();
 uint32_t writeSetting(uint8_t index, double value);
+uint32_t readSettings();
+uint32_t readRegisters(); // for registers()
 // Sends a message for debugging, given without its checksum, also while reading is paused. It passes the same checks as every
 // other message. Returns why it is refused, or empty, and then the id is for the result.
 std::string inject(std::vector<uint8_t> bytes, uint32_t &id);
@@ -64,6 +66,8 @@ bool isAnswering();
 // A copy. It is about 5 kB, too much for a stack.
 std::unique_ptr<hru::State> state();
 std::string diagnostics(); // JSON
+// What the last readRegisters() has found.
+std::vector<hru::RegisterBlock> registers();
 
 // The messages since the start, until the memory for them is full. Null if there is no memory.
 const MessageBuffer *firstMessages();

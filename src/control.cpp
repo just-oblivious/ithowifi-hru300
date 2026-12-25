@@ -51,19 +51,20 @@ bool readFields(const std::string &payload, std::vector<commands::Field> &out) {
 }
 
 // These start the commands of a message. Empty when that worked, else why not.
-std::string startZone(const std::string &payload, uint8_t node, std::vector<uint32_t> &ids) {
+std::string startZone(Origin origin, const std::string &payload, uint8_t node, std::vector<uint32_t> &ids) {
 	std::vector<commands::Field> fields;
 	if (!readFields(payload, fields))
 		return "the message isn't a JSON object";
 	commands::Zone wanted;
 	if (std::string problem = commands::parse(fields, node, wanted); !problem.empty())
 		return problem;
+	const hru::Via via = origin == Origin::Mqtt ? hru::Via::Mqtt : hru::Via::Web;
 	if (wanted.timer)
-		ids.push_back(bus::setTimer(node, *wanted.timer));
+		ids.push_back(bus::setTimer(node, *wanted.timer, via));
 	if (wanted.mode)
-		ids.push_back(bus::setMode(node, *wanted.mode));
+		ids.push_back(bus::setMode(node, *wanted.mode, via));
 	if (wanted.changesDemand)
-		ids.push_back(bus::setDemand(node, wanted.demand));
+		ids.push_back(bus::setDemand(node, wanted.demand, via));
 	return "";
 }
 
@@ -140,10 +141,14 @@ std::string start(Origin origin, const std::string &command, const std::string &
 		problem = startSetting(origin, payload, ids);
 	else if (command == "inject" && origin == Origin::Page)
 		problem = startInjection(payload, ids);
+	else if (command == "settings/read" && origin == Origin::Page)
+		ids.push_back(bus::readSettings());
+	else if (command == "registers/read" && origin == Origin::Page)
+		ids.push_back(bus::readRegisters());
 	else if (command == "filter" || command == "faults")
 		problem = startReset(command, payload, ids);
 	else if (const auto node = command.starts_with("zone/") ? commands::findZone(command.substr(5)) : std::nullopt)
-		problem = startZone(payload, *node, ids);
+		problem = startZone(origin, payload, *node, ids);
 	else
 		problem = "unknown zone";
 	if (problem.empty() && std::ranges::find(ids, 0u) != ids.end())

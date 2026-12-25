@@ -40,13 +40,19 @@
 	tr:last-child td { border-bottom: 0 }
 	.scroll { overflow-x: auto }
 	.tools label { white-space: nowrap }
-	#info td:first-child, #bus td:first-child { white-space: nowrap }
+	#info td:first-child, #bus td:first-child, #contents td:first-child { white-space: nowrap }
 	.tools, .tools > span { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem }
 	#find { width: 9rem }
 	#inject input[type=number] { width: 5.5rem }
 	#inject input[name=value] { width: 9rem }
+	#pack { font-variant-numeric: tabular-nums }
+	#pack:disabled { opacity: .8 }
+	.throbber { display: inline-block; width: .9em; height: .9em; margin-right: .5em; vertical-align: -.1em; border: 2px solid var(--idle); border-top-color: var(--accent); border-radius: 50%; animation: turn .9s linear infinite }
+	#package details { border-top: 1px solid var(--line); padding: .25rem 0 }
+	#package summary { cursor: pointer }
+	#package pre { height: auto; max-height: 40vh }
 	#traffic { height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; margin: .5rem 0 0; font-size: 12.5px; background: var(--back) }
-	#traffic summary { display: grid; grid-template-columns: 5.2rem 3.7rem 9rem minmax(0, 1fr); gap: .6rem; padding: .08rem .5rem; cursor: pointer; list-style: none; font-variant-numeric: tabular-nums }
+	#traffic summary { display: grid; grid-template-columns: 5.2rem 4.3rem 9rem minmax(0, 1fr); gap: .6rem; padding: .08rem .5rem; cursor: pointer; list-style: none; font-variant-numeric: tabular-nums }
 	#traffic summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 	#traffic summary span:first-child { color: var(--soft); text-align: right }
 	.fromFan { --source: light-dark(#a84a12, #ee8b55) }
@@ -66,7 +72,7 @@
 	#traffic small { color: var(--soft) }
 	#traffic .details div { display: grid; grid-template-columns: 7rem minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.2fr); gap: .6rem; border-top: 1px solid var(--line) }
 	@media (max-width: 800px) {
-		#traffic summary { grid-template-columns: 4.6rem 3.7rem minmax(0, 1fr); gap: 0 .5rem; border-bottom: 1px solid var(--line) }
+		#traffic summary { grid-template-columns: 4.6rem 4.3rem minmax(0, 1fr); gap: 0 .5rem; border-bottom: 1px solid var(--line) }
 		#traffic summary span:last-child { grid-column: 2 / -1; white-space: normal }
 		#traffic .details { padding-left: .5rem }
 		#traffic .details div { grid-template-columns: 5rem minmax(0, 1fr) minmax(0, 1fr) }
@@ -111,7 +117,7 @@
 	.filter.warn { fill: var(--warn) }
 	.filter.bad { fill: var(--bad) }
 	.pleats { fill: none; stroke: var(--card) }
-	@media (prefers-reduced-motion: reduce) { .flow, .rotor, .blink, .pulse { animation: none !important } }
+	@media (prefers-reduced-motion: reduce) { .flow, .rotor, .blink, .pulse, .throbber { animation: none !important } }
 
 	/* its display */
 	#glass { display: block; width: 100%; max-width: 400px; background: #0d0f10; border-radius: 9px }
@@ -271,7 +277,8 @@
 <div class="screen" id="settings" hidden>
 	<section class="card"><h2>Settings of the unit</h2>
 	<p class="risk"></p>
-	<div class="bar"><p>The unit keeps its settings after a power cut, so write down the old value before you change one. <span class="permission"></span></p><button class="control"></button></div></section>
+	<div class="bar"><p>The unit keeps its settings after a power cut, so write down the old value before you change one. <span class="permission"></span></p><button class="control"></button></div>
+	<div class="bar"><p>The add-on reads all settings once an hour. To see a change by a remote or an installer right away, read them again.</p><button id="reread">Refresh from the unit</button></div></section>
 	<div id="settinglist"></div>
 </div>
 
@@ -291,6 +298,9 @@
 	<p class="risk"></p>
 	<div class="bar"><p class="permission"></p><button class="control"></button></div></section>
 	<section class="card"><h2>Demands</h2>
+	<p>A demand tells the unit how much air a zone needs, from 0 to 100 %. You set it with the slider on the <b>Unit</b> screen or over MQTT, for example from an automation in Home Assistant. The unit uses it only in auto and night.</p>
+	<p>A demand stays until you change it, or until a remote or a sensor asks for something else. If your automation stops, the unit therefore keeps the last demand. To prevent this, set a time limit. When nothing has sent the demand again within that time, the add-on ends it, and the zone goes back to the demand of its own sensor. The limit also counts for the sliders.</p>
+	<p>Choose at least twice the time between two messages of your automation, and make it send the demand again even if it is the same.</p>
 	<form id="limit"><label>End a demand that isn't sent again within <input name="minutes" type="number" min="0" max="1440" value="0" required size="5"> minutes</label> (0: never) <button>Store</button></form></section>
 </div>
 
@@ -334,18 +344,34 @@
 		<div class="tools"><button id="hold2">Hold the log</button><button id="reading">Pause reading</button><button id="save">Save</button><button id="clearlog">Clear the log</button>
 			<input id="find" type="search" placeholder="Find" aria-label="Find"><span id="count" class="note"></span></div>
 		<div class="tools"><span id="sources" role="group" aria-label="Show the messages from"></span>
-			<label><input type="checkbox" id="polling"> Also what the fan asks the bridge</label><label><input type="checkbox" id="ours"> Only the add-on and its answers</label></div>
+			<label><input type="checkbox" id="polling"> Also what the fan asks the RF Bridge</label><label><input type="checkbox" id="ours"> Only the add-on and its answers</label></div>
 		<div id="traffic" tabindex="0"></div>
-		<p class="note">Click on a message to see what it means. The fan asks the bridge something many times each second, so those messages are hidden at first. <a href="/api/bus/first" download="first.tsv">Save the first messages after the start</a></p></section>
+		<p class="note">Click on a message to see what it means. The fan asks the RF Bridge something many times each second, so those messages are hidden at first. <a href="/api/bus/first" download="first.tsv">Save the first messages after the start</a></p></section>
 	<section class="card"><h2>Send a message</h2>
 		<div class="bar"><p>For testing. The add-on refuses messages that it doesn't know or that can harm the unit. Settings also need the permission under <b>Settings</b>, and overrides can't be sent here. This is off after every restart.</p><button id="injection"></button></div>
 		<form id="inject" class="tools" hidden>
-			<label>To <select name="to"><option value="fan">Fan</option><option value="bridge">Bridge</option></select></label>
+			<label>To <select name="to"><option value="fan">Fan</option><option value="bridge">RF Bridge</option></select></label>
 			<span data-to="fan"><label>Class <input name="class" value="2401" size="5"></label> <label>Type <select name="type"><option value="4">Query</option><option value="5">Report</option><option value="6">Change</option></select></label>
 				<label>Data <input name="data" size="30" placeholder="hexadecimal"></label></span>
 			<span data-to="bridge" hidden><label>Node <input name="node" type="number" min="1" max="255" value="3"></label> <label>Register <input name="register" value="A028" size="5"></label>
 				<label>Number <input name="count" type="number" min="1" max="16" value="1"></label> <label>New value <input name="value" type="number" min="0" max="65535" placeholder="empty: read"></label></span>
 			<button>Send</button></form></section>
+	<section class="card"><h2>Debug package</h2>
+		<p>If something doesn't work, add this file to your report, so that others can find the cause. The add-on doesn't send it anywhere. You download it, and you decide who gets it.</p>
+		<div class="scroll"><table id="contents">
+			<tr><th>Part</th><th>What is in it</th></tr>
+			<tr><td>Add-on</td><td>Firmware versions, running time, reason of the last restart, free memory, message counters, WiFi signal, MQTT status with the port and the topics, and the options that you chose for overrides and demands</td></tr>
+			<tr><td>Unit</td><td>Type and versions, temperatures, flows, faults, counters, modes, demands, CO₂ values, and overrides. Also your remotes and sensors with their RF IDs.</td></tr>
+			<tr><td>Settings</td><td>The settings of the unit with their ranges</td></tr>
+			<tr><td>RF Bridge</td><td>The registers of the RF Bridge, the zones, the remotes, and the sensors. The add-on reads them when you create the package. It changes nothing.</td></tr>
+			<tr><td>Log</td><td>The lines on the <b>Log</b> screen</td></tr>
+			<tr><td>Messages</td><td>The first messages on the bus after the start of the add-on, and all messages since you opened this page or cleared the log</td></tr>
+		</table></div>
+		<p><b>Not in it:</b> passwords, the name of your WiFi network, the name and the addresses of the add-on, and the address and the username of your MQTT broker. The page also removes these from the log.</p>
+		<p><b>Before you share it:</b> CO₂ values, demands, and buttons can show when someone was at home. An RF ID identifies a remote to the unit.</p>
+		<p class="note">If you can repeat the problem, keep this page open while it happens, and then create the package.</p>
+		<p><button id="pack">Create the package</button> <button id="download" hidden>Download</button> <span id="packing" class="note" role="status"></span></p>
+		<div id="package"></div></section>
 	<div class="pair"><section class="card"><h2>Bus</h2><table id="bus"></table></section>
 	<section class="card"><h2>Add-on</h2><table id="info"></table></section></div>
 </div>
@@ -388,6 +414,8 @@ const kModes = {
 }
 const kZoneModes = {low: 'Low', medium: 'Medium', high: 'High', auto: 'Auto', auto_night: 'Night'}
 const kZones = {house: ['House', ['low', 'high', 'auto']], living: ['Living zone', Object.keys(kZoneModes)], sleeping: ['Sleeping zone', Object.keys(kZoneModes)]}
+// Where the last change of a mode or a demand came from.
+const kSetBy = {remote: 'set by a remote', mqtt: 'set over MQTT', web: 'set on the web page', addon: 'set by the add-on'}
 const kFaults = {
 	1: ['W01', 'The filter needs cleaning', 'Clean it, and then press "Filter cleaned".'],
 	2: ['W02', 'The filter needs replacing', 'Replace it, and then press "Filter replaced".'],
@@ -647,7 +675,7 @@ function showZones() {
 		const s = unit.zones?.[zone]
 		if (!s) continue
 		const automatic = s.mode === 'auto' || s.mode === 'auto_night'
-		z.state.textContent = [s.mode === 'timer' && `High, ${minutes(s.timer)} left`, s.mode === 'medium' && zone === 'house' && 'Medium', s.source === 'remote' && 'set by a remote'].filter(Boolean).join(', ')
+		z.state.textContent = [s.mode === 'timer' && `High, ${minutes(s.timer)} left`, s.mode === 'medium' && zone === 'house' && 'Medium', kSetBy[s.source === 'addon' ? s.via ?? 'addon' : s.source]].filter(Boolean).join(', ')
 		for (const [mode, button] of Object.entries(z.buttons)) {
 			button.ariaPressed = s.mode === mode
 			button.disabled = !may
@@ -684,6 +712,12 @@ function showAlerts() {
 	$('alerts').replaceChildren(...alerts)
 }
 
+// The fan has one timer for all overrides.
+function showHold() {
+	const left = unit.hold_left
+	$('hold').textContent = known(left) ? `Time left: ${left >= 60 ? Math.floor(left / 60) + ' min ' : ''}${left % 60} s. Then all overrides end. Each new override starts the time again.` : ''
+}
+
 function showLists() {
 	const s = unit.status ?? {}, set = Object.entries(unit.overrides ?? {}).filter(([key, value]) => kOverrides[key] && known(value))
 	$('overridden').hidden = !set.length
@@ -691,7 +725,6 @@ function showLists() {
 		const end = make('button', {textContent: 'End', hidden: !unit.addon?.control, onclick: () => press(end, 'overrides', {[key]: null})})
 		return make('tr', {}, make('td', {textContent: kOverrides[key][0]}), make('td', {textContent: known(value.value) ? `${+value.value.toFixed(1)} ${kOverrides[key][1]}` : '–'}), make('td', {}, end))
 	}))
-	$('hold').textContent = `They end by themselves, at most ${minutes(Math.ceil((unit.overrides?.hold_time ?? 0) / 60))} after the last command.`
 
 	const buttons = {1: 'Low', 2: 'Medium', 3: 'High', 13: 'Timer', 24: 'Auto', 25: 'Night'}
 	const rows = (unit.remotes ?? []).map(r => [r.node, [remoteName(r), make('small', {textContent: [r.name, r.rf_id].filter(Boolean).join(', ')})], ago(r.last_heard), amount(r.signal, 'dBm'), amount(r.co2, 'ppm'), known(r.demand) ? r.demand + ' %' : '–', r.type === 'rft_auto' && r.button === 2 ? 'Auto' : buttons[r.button] ?? '–']) // the bridge says medium for the auto button of an RFT Auto
@@ -721,6 +754,7 @@ function show() {
 	showZones()
 	showAlerts()
 	showLists()
+	showHold()
 	showSetup()
 }
 
@@ -749,10 +783,10 @@ const kClassNotes = {
 }
 const kTypes = {0: 'query', 1: 'report', 2: 'change', 4: 'query', 5: 'report', 6: 'change'}
 const kAddresses = {0x80: 'display', 0x82: 'fan', 0xB0: 'service tool over USB'}
-const kNodes = {1: 'Bridge', 2: 'House', 3: 'Living zone', 4: 'Sleeping zone'}
+const kNodes = {1: 'RF Bridge', 2: 'House', 3: 'Living zone', 4: 'Sleeping zone'}
 const kExceptions = {1: 'function not supported', 2: 'no such register', 3: 'value not accepted', 4: 'device failure', 5: 'register known, no value'}
 const kFunctions = {
-	3: 'read registers', 4: 'read input registers', 6: 'write one register', 0x10: 'write registers', 0x41: 'update of the bridge: start or end', 0x42: 'update of the bridge: block of firmware', 0x66: 'report changed registers',
+	3: 'read registers', 4: 'read input registers', 6: 'write one register', 0x10: 'write registers', 0x41: 'update of the RF Bridge: start or end', 0x42: 'update of the RF Bridge: block of firmware', 0x66: 'report changed registers',
 }
 const kModeCodes = {0: 'off', 1: 'low', 2: 'medium', 3: 'high', 0x15: 'away', 0x16: 'absolute minimum', 0x17: 'absolute maximum', 0x18: 'auto', 0x19: 'auto-night'}
 for (let n = 4; n < 11; n++) kModeCodes[n] = 'speed ' + n
@@ -786,7 +820,7 @@ function typeName(type) {
 const kIdentity = {
 	40000: ['RF ID, low part', 'id'], 40001: ['RF ID, high part', 'id', 'the ID is the low byte of this, then 9C40'], 40002: ['Device type', 'hex'], 40004: ['Firmware version', 'hex'], 40009: ['Year', 'u'],
 	40010: ['Day and month', 'date'], ...Object.fromEntries([0, 1, 2, 3, 4].map(i => [40011 + i, ['Name', 'text']])), 40021: ['Sensor type ID, low word', 'hex'], 40022: ['Sensor type ID, high word', 'hex'],
-	40100: ['Last heard by the bridge', 's', 'seconds ago'], 40109: ['Signal', 'dBm'],
+	40100: ['Last heard by the RF Bridge', 's', 'seconds ago'], 40109: ['Signal', 'dBm'],
 }
 const kZoneRegisters = {
 	41000: ['Demand', '%', 'used in auto and auto-night'], 41006: ['Mode', 'mode', 'the sequence number goes up to repeat a command'], 41010: ['CO₂ of the zone', 'ppm'], 41013: ['Timer, minutes left', 'min'],
@@ -801,7 +835,7 @@ const kRemoteRegisters = {41000: ['Demand of the device', '%'], 41020: ['Button'
 const kBridgeRegisters = {
 	42000: ['Speed of the serial line', 'baud'], 42100: ['Counter of this hour', 'u', 'about one for each poll round, inferred'], 42101: ['Counter of the hour before', 'u'], 42102: ['Value of this hour', 'float', 'meaning unknown'],
 	42104: ['Value of the hour before', 'float', 'meaning unknown'], 43901: ['Number of nodes', 'u'], ...Object.fromEntries([...Array(9).keys()].map(i => [43902 + i, ['Node in the list', 'u']])),
-	46000: ['Update', 'u', '2 starts the update of the bridge, inferred'],
+	46000: ['Update', 'u', '2 starts the update of the RF Bridge, inferred'],
 }
 const isWide = kind => kind === 'float' || kind === '°C' || kind === 'flow' // two registers, the low word first
 const registerInfo = (node, n) => (node === 1 ? kBridgeRegisters : node < 5 ? kZoneRegisters : kRemoteRegisters)[n] ?? kIdentity[n]
@@ -1082,7 +1116,7 @@ const kDecoders = {
 	},
 	0x4F3A(add, d, kind, from, ask, part) {
 		if (d.length < 2) return false
-		add([d[0]], 'To', ({1: 'the motor controller of the fan', 2: 'the RF bridge (Modbus)'})[d[0]] ?? 'unknown')
+		add([d[0]], 'To', ({1: 'the motor controller of the fan', 2: 'the RF Bridge (Modbus)'})[d[0]] ?? 'unknown')
 		if (d[0] === 2 && d.length > 5) addModbus(add, part, d.slice(1), ask, from === 'display')
 		else if (d[0] === 1) addMotor(add, part, d.slice(1))
 		else add(d.slice(1), 'Data', 'unknown')
@@ -1243,7 +1277,7 @@ function modbusLine(f, ask, answer) {
 const isBroken = m => !m.state && ['82', 'FF', '8280', '8280CF', '8280CF3A'].includes(m.bytes)
 
 function summary(m) {
-	if (isBroken(m)) return 'Broken off. The bridge sends the whole message again right after this.'
+	if (isBroken(m)) return 'Broken off. The RF Bridge sends the whole message again right after this.'
 	if (!m.state) return m.bytes === '00' ? 'A single 00: the fan had sent nothing for 30 s' : `${m.f.length} bytes, damaged: the length or the checksum is wrong`
 	const {f, class: id, type, data: d} = m, fromDisplay = m.own ? f[0] === 0x82 : f[1] === 0x80
 	const rows = () => decode(f, m.own ? 'add-on' : '').find(([title]) => title === kClasses[id])?.[1] ?? [], pick = names => names.map(name => rows().find(row => row[1] === name)).filter(Boolean).map(([, name, value]) => `${name} ${value}`).join(', ')
@@ -1319,13 +1353,15 @@ const isShown = m => {
 	if (!$('source' + m.source).checked) return false
 	if (!$('polling').checked && m.class === kTunnel && !m.own && !m.answer) return false
 	if ($('ours').checked && !m.own && !m.answer) return false
-	const all = words.length && `${m.source} ${kClasses[m.class] ?? ''} ${hex(m.class ?? 0, 4)} ${kTypes[m.type] ?? ''} ${summary(m)} ${m.bytes}`.toLowerCase()
+	const all = words.length && `${sourceName(m.source)} ${kClasses[m.class] ?? ''} ${hex(m.class ?? 0, 4)} ${kTypes[m.type] ?? ''} ${summary(m)} ${m.bytes}`.toLowerCase()
 	return words.every(word => all.includes(word))
 }
 
+const sourceName = source => source === 'Bridge' ? 'RF Bridge' : source
+
 function drawRow(m) {
 	const row = make('details', {className: m.mine ? 'mine' : m.state || isBroken(m) ? '' : 'bad'}, make('summary', {},
-		...[(m.ms / 1000).toFixed(3), m.source, m.state ? `${kClasses[m.class] ?? hex(m.class, 4)}${m.type === 5 ? '' : ' ' + (kTypes[m.type] ?? '')}` : '', summary(m)].map(value => make('span', {textContent: value}))))
+		...[(m.ms / 1000).toFixed(3), sourceName(m.source), m.state ? `${kClasses[m.class] ?? hex(m.class, 4)}${m.type === 5 ? '' : ' ' + (kTypes[m.type] ?? '')}` : '', summary(m)].map(value => make('span', {textContent: value}))))
 	row.classList.add('from' + m.source)
 	row.ontoggle = () => { // an open message would scroll away
 		if (row.open && row.childElementCount === 1) row.append(details(m))
@@ -1376,11 +1412,126 @@ function composed(form) {
 	return [0x80, 0x80, kTunnel >> 8 | 0x80, kTunnel & 255, 5, data.length, ...data]
 }
 
+// ---- the debug package
+
+// Without what identifies the network. The log can contain it anywhere.
+function cleaned(line, secrets) {
+	for (const secret of secrets) line = line.replaceAll(secret, '[removed]')
+	return line.replace(/(settings for the network ).*/, '$1[removed]').replace(/\b[0-9a-f]{2}(:[0-9a-f]{2}){5}\b/gi, '[removed]')
+		.replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, '[removed]').replace(/\b[0-9a-f]{1,4}:[0-9a-f:]*:[0-9a-f]{1,4}\b/gi, '[removed]')
+}
+
+function packRegisters(blocks) {
+	const nodes = {}
+	for (const {node, first, count, values, exception} of blocks) {
+		const list = nodes[`${node}, ${nodeName(node)}`] ??= {}
+		if (!values) list[hex(first, 4) + (count > 1 ? ` to ${hex(first + count - 1, 4)}` : '')] = exception ? `refused: ${kExceptions[exception] ?? 'code ' + exception}` : 'no answer'
+		else for (const r of registers(node, first, values)) list[hex(r.n, 4)] = `${r.words.map(w => hex(w, 4)).join(' ')} | ${r.name ?? 'Unknown'}: ${r.value}`
+	}
+	return nodes
+}
+
+async function makePackage() {
+	const get = async path => {
+		const response = await fetch(path)
+		if (!response.ok) throw new Error(path)
+		return response
+	}
+	const recorded = messages.map(m => `${m.ms}\t${['damaged', 'ok', 'add-on'][m.state]}\t${m.bytes}`) // before the reading below adds its own
+	const lines = [...$('lines').children].map(line => line.textContent)
+	const complete = await command('registers/read', '')
+	const found = await (await get('/api/registers')).json()
+	const {hostname, ssid, address, address6, mac, bus, ...addOn} = await (await get('/api/info')).json()
+	const mqtt = await (await get('/api/mqtt')).json(), stored = await (await get('/api/wifi')).json()
+	const {settings: _, ...state} = await (await get('/api/state')).json()
+	const all = await (await get('/api/settings')).json()
+	const first = await (await get('/api/bus/first')).text()
+	const secrets = [ssid, stored.ssid, hostname, stored.hostname, address, address6, mac, mqtt.host, mqtt.username].filter(Boolean).sort((a, b) => b.length - a.length)
+	return {
+		about: {
+			what: 'Debug package of ithowifi-hru300', format: 1, created: new Date().toISOString(),
+			messages: 'Each line has the milliseconds since the start of the add-on, the state of the message, and its bytes in hexadecimal.',
+			registers: complete ? 'complete' : 'The add-on couldn\'t read all registers.',
+		},
+		'Add-on': {...addOn, bus, mqtt: {connected: mqtt.connected, status: mqtt.status, port: mqtt.port, base: mqtt.base, prefix: mqtt.prefix, has_username: mqtt.username !== '', has_password: mqtt.has_password}, wifi: {dhcp: stored.dhcp}},
+		Unit: state,
+		Settings: all.map(({index, key, name, value, min, max, step, unit}) => ({index, key, name, value, min, max, step, unit})),
+		'RF Bridge': packRegisters(found),
+		Log: lines.map(line => cleaned(line, secrets)),
+		'Messages after the start': first.split('\n').filter(Boolean).map(line => line.replace(/\t([01])\t/, (_, whole) => `\t${whole === '1' ? 'ok' : 'damaged'}\t`)),
+		'Messages since you opened the page': recorded,
+	}
+}
+
+// Seconds. Each remote has 11 blocks of registers and the RF Bridge has 10. The zones wait for the fan, whatever the number of remotes.
+const packTime = () => Math.ceil(27 + .2 * (10 + 11 * (unit.remotes?.length ?? 0)))
+
+// Shows a throbber and the seconds left in the button. Returns what stops it.
+function countDown(button, seconds) {
+	const end = Date.now() + seconds * 1000, text = make('span')
+	const tick = () => {
+		const left = Math.ceil((end - Date.now()) / 1000)
+		text.textContent = left > 0 ? `Creating the package, ${left} s left` : 'Almost ready…'
+	}
+	button.replaceChildren(make('span', {className: 'throbber'}), text)
+	tick()
+	const timer = setInterval(tick, 250)
+	return () => clearInterval(timer)
+}
+
+const kShown = 100000 // characters of each part. More makes the browser slow.
+let packed
+
+$('pack').onclick = async () => {
+	const button = $('pack')
+	button.disabled = true
+	$('download').hidden = true
+	$('package').replaceChildren()
+	$('packing').textContent = 'The add-on is reading the registers of the RF Bridge.'
+	const stop = countDown(button, packTime())
+	try {
+		const parts = await makePackage()
+		packed = new Blob([JSON.stringify(parts, null, '\t')], {type: 'application/json'})
+		$('package').replaceChildren(...Object.entries(parts).map(([name, content]) => {
+			const text = JSON.stringify(content, null, '\t'), count = Array.isArray(content) ? `${content.length} ${name === 'Settings' ? 'settings' : 'lines'}, ` : ''
+			const row = make('details', {}, make('summary', {textContent: `${name === 'about' ? 'About this package' : name} (${count}${Math.ceil(text.length / 1000)} kB)`}))
+			row.ontoggle = () => row.open && row.childElementCount === 1 && row.append(make('pre', {textContent: text.length > kShown ? text.slice(0, kShown) + '\n… The file has the rest.' : text}))
+			return row
+		}))
+		$('packing').textContent = `Ready, ${Math.ceil(packed.size / 1000)} kB. Open a part to see exactly what the file contains.`
+		$('download').hidden = false
+	} catch {
+		$('packing').textContent = 'That failed, because the add-on didn\'t answer. Try again.'
+	}
+	stop()
+	button.disabled = false
+	button.textContent = 'Create it again'
+}
+$('download').onclick = () => {
+	const now = new Date(), local = new Date(now - now.getTimezoneOffset() * 60000)
+	const link = make('a', {href: URL.createObjectURL(packed), download: `hru300-debug-${local.toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`})
+	link.click()
+	setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+}
+
 async function post(path, body) {
 	const response = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}).catch(() => null)
 	say(response ? await response.text() : 'The add-on doesn\'t answer.')
 	refresh()
 	return response?.ok === true
+}
+
+$('reread').onclick = async () => {
+	const button = $('reread')
+	button.disabled = true
+	button.classList.add('pulse')
+	button.textContent = 'Reading…'
+	const worked = await command('settings/read', '')
+	button.disabled = false
+	button.classList.remove('pulse')
+	button.textContent = 'Refresh from the unit'
+	await showSettings().catch(() => {})
+	if (worked) say('The add-on has read all settings again.')
 }
 
 const settings = {}
@@ -1597,7 +1748,7 @@ function connect() {
 		const {state, results, whole_log, log = [], bus = []} = JSON.parse(event.data)
 		if (state) {
 			Object.assign(unit, state)
-			show()
+			Object.keys(state).join() === 'hold_left' ? showHold() : show()
 		}
 		results?.forEach(finish)
 		if (whole_log) $('lines').replaceChildren()
@@ -1642,7 +1793,7 @@ $('clearlog').onclick = () => {
 	drawLog(true)
 }
 for (const source of ['Fan', 'Display', 'Bridge', 'Add-on', 'Other'])
-	$('sources').append(make('label', {className: 'from' + source}, make('input', {type: 'checkbox', id: 'source' + source, checked: true}), make('span', {textContent: source})))
+	$('sources').append(make('label', {className: 'from' + source}, make('input', {type: 'checkbox', id: 'source' + source, checked: true}), make('span', {textContent: sourceName(source)})))
 for (const input of [...$('sources').querySelectorAll('input'), $('ours'), $('find'), $('polling')]) input.oninput = () => drawLog(true)
 $('injection').onclick = () => post('/api/bus', {injection: !info.bus.injection})
 $('inject').onsubmit = async event => {

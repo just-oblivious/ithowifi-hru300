@@ -441,6 +441,77 @@ static void test_first_report_of_a_sensor_keeps_the_demand() {
 	TEST_ASSERT_FALSE(u.client.ownDemand(node::kLiving).has_value());
 }
 
+static void test_source_of_a_change() {
+	Unit u;
+	u.start();
+	const Zone &living = u.client.state().zone(node::kLiving);
+	expect(Outcome::Done, u.outcome(u.client.setMode(node::kLiving, ModeCode::High, Via::Mqtt)));
+	TEST_ASSERT_TRUE(living.source == Source::AddOn && living.via == Via::Mqtt);
+	u.outcome(u.client.setDemand(node::kLiving, 45, Via::Web));
+	TEST_ASSERT_TRUE(living.source == Source::AddOn && living.via == Via::Web);
+	u.remote(node::kLiving, reg::kMode, 0x0918);
+	u.run(1);
+	TEST_ASSERT_TRUE(living.source == Source::Remote && living.via == Via::None);
+	// The other zone follows into auto-night, and that comes from the same command.
+	u.outcome(u.client.setMode(node::kLiving, ModeCode::AutoNight, Via::Web));
+	u.later(tunnel(kDisplay, kFan, {node::kSleeping, 0x10, 0xA0, 0x2E, 0, 1, 2, 0x02, 0x19}));
+	u.registers[{node::kSleeping, reg::kMode}] = 0x0219;
+	u.run(1);
+	TEST_ASSERT_TRUE(u.client.state().zone(node::kSleeping).source == Source::AddOn);
+	TEST_ASSERT_TRUE(u.client.state().zone(node::kSleeping).via == Via::Web);
+}
+
+static void test_time_left_of_the_overrides() {
+	State s;
+	TEST_ASSERT_FALSE(s.holdLeft(0).has_value());
+	s.holdTime = 600;
+	s.holdReadAt = 10 * kSecond;
+	TEST_ASSERT_FALSE(s.holdLeft(10 * kSecond).has_value()); // the hold time stays when nothing is on
+	s.overrides[kHoldItem].on = true;
+	TEST_ASSERT_EQUAL(600, s.holdLeft(5 * kSecond).value());
+	TEST_ASSERT_EQUAL(570, s.holdLeft(40 * kSecond).value());
+	TEST_ASSERT_EQUAL(0, s.holdLeft(700 * kSecond).value());
+}
+
+static void test_settings_are_read_again() {
+	Unit u;
+	u.start();
+	u.run(20);
+	u.settings[5] = 190;
+	u.sent.clear();
+	const uint32_t id = u.client.readSettings();
+	expect(Outcome::Refused, u.outcome(u.client.readSettings(), 0.2)); // it is already busy
+	expect(Outcome::Done, u.outcome(u.client.setMode(node::kLiving, ModeCode::High))); // other commands go in between
+	expect(Outcome::Done, u.outcome(id));
+	TEST_ASSERT_EQUAL_DOUBLE(190, u.client.state().settings[5].value);
+	for (const SettingInfo &info : settingList())
+		TEST_ASSERT_EQUAL(1, u.countSent(jobs::settingQuery(info.index)));
+	u.dropReplies = 4; // all tries of one message
+	expect(Outcome::NotConfirmed, u.outcome(u.client.readSettings()));
+}
+
+static void test_registers_are_read() {
+	Unit u;
+	u.start();
+	u.run(5);
+	const uint32_t id = u.client.readRegisters();
+	expect(Outcome::Done, u.outcome(id, 180));
+	const auto &blocks = u.client.registers();
+	const auto zone = std::ranges::find_if(blocks, [](const RegisterBlock &b) { return b.node == node::kLiving && b.first == reg::kDemand; });
+	TEST_ASSERT_TRUE(zone != blocks.end());
+	TEST_ASSERT_EQUAL(14, zone->values.size());
+	TEST_ASSERT_EQUAL_HEX16(0x0118, zone->values[reg::kMode - reg::kDemand]);
+	const size_t count = blocks.size();
+	expect(Outcome::Done, u.outcome(u.client.readRegisters(), 180)); // replaces the old ones
+	TEST_ASSERT_EQUAL(count, u.client.registers().size());
+	// Pairing ends it, because a message to the bridge could cost the fan an answer.
+	const uint32_t next = u.client.readRegisters();
+	u.run(2);
+	u.later(*Frame::parse(fromUnit(kFan, kDisplay, cls::kPairing, {0, 0xFE, 0, 0, 0, 0, 0, 0, 0}).bytes()));
+	expect(Outcome::NotConfirmed, u.outcome(next, 1));
+	expect(Outcome::Refused, u.outcome(u.client.readRegisters(), 0.2));
+}
+
 int main() {
 	UNITY_BEGIN();
 	RUN_TEST(test_mode_goes_to_bridge_and_fan);
@@ -459,5 +530,9 @@ int main() {
 	RUN_TEST(test_a_change_on_the_display_is_read);
 	RUN_TEST(test_polls_without_a_reply_come_back);
 	RUN_TEST(test_refusals);
+	RUN_TEST(test_source_of_a_change);
+	RUN_TEST(test_time_left_of_the_overrides);
+	RUN_TEST(test_settings_are_read_again);
+	RUN_TEST(test_registers_are_read);
 	return UNITY_END();
 }

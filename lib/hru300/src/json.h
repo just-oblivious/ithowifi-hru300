@@ -11,6 +11,7 @@ namespace hru::json {
 
 std::string device(const State &state);
 std::string status(const State &state);
+std::string registers(const RegisterBlock &block);
 std::string zone(const State &state, uint8_t node);
 std::string overrides(const State &state);
 std::string remotes(const State &state);

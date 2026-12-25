@@ -30,6 +30,7 @@ enum class Reason : uint8_t {
 	Busy,          // too many commands are waiting
 	NoReply,
 	Unchanged,     // the fan or the bridge still has the old value
+	Running,       // an earlier command is still doing the same
 };
 
 const char *key(Outcome outcome);
@@ -130,13 +131,17 @@ public:
 	void setDemandLimit(Time limit) { demandLimit_ = limit; }
 
 	// Commands. Each returns an id, and Host::onResult() reports the result later.
-	uint32_t setMode(uint8_t node, ModeCode mode);
-	uint32_t setTimer(uint8_t node, uint8_t minutes);                 // 10, 20 or 30
-	uint32_t setDemand(uint8_t node, std::optional<uint8_t> percent); // empty: end the add-on's demand
+	uint32_t setMode(uint8_t node, ModeCode mode, Via via = Via::None);
+	uint32_t setTimer(uint8_t node, uint8_t minutes, Via via = Via::None);                 // 10, 20 or 30
+	uint32_t setDemand(uint8_t node, std::optional<uint8_t> percent, Via via = Via::None); // empty: end the add-on's demand
 	uint32_t setOverrides(std::vector<OverrideValue> values, uint32_t holdSeconds = kDefaultHold);
 	uint32_t releaseOverride(uint8_t item);
 	uint32_t releaseOverrides();
 	uint32_t writeSetting(uint8_t index, double value);
+	// These only read, one message at a time, so that other commands and the polls can go in between.
+	uint32_t readSettings();
+	uint32_t readRegisters(); // of the RF bridge and all nodes behind it, for debugging
+	const std::vector<RegisterBlock> &registers() const { return registers_; } // from the last readRegisters()
 	uint32_t resetFilter(FilterAction action);
 	uint32_t clearFaultCounts();
 	uint32_t clearFaultHistory();
@@ -152,8 +157,10 @@ public:
 	void enqueue(std::unique_ptr<Job> job);    // before the next poll
 	void enqueueLow(std::unique_ptr<Job> job); // when nothing else has to be done
 	void onZoneRead(uint8_t node, Bytes registers);
-	void onModeSent(uint8_t node, uint16_t word, uint16_t before, bool confirmed);
-	void onDemandSent(uint8_t node, std::optional<uint8_t> percent);
+	void goOnWith(Job &job, std::unique_ptr<Job> rest); // later, when nothing else has to be done. The rest reports the result.
+	void onRegistersRead(RegisterBlock block) { registers_.push_back(std::move(block)); }
+	void onModeSent(uint8_t node, uint16_t word, uint16_t before, bool confirmed, Via via);
+	void onDemandSent(uint8_t node, std::optional<uint8_t> percent, Via via);
 	void onHouseTimer(uint8_t minutes);
 	void onSpeedsChanged(); // or the desired temperature, the other setting in the menus of the display
 	std::optional<uint8_t> ownDemand(uint8_t node) const { return own(node).demand; } // set by the add-on and still valid
@@ -176,6 +183,7 @@ private:
 		uint16_t before = 0;                 // what the bridge had then
 		std::optional<uint16_t> fanWord;     // the last mode word that the fan gave the bridge
 		Time modeAt = 0;                     // the add-on's last mode
+		Via modeVia = Via::None;             // and how it came to the add-on
 		Time repairedAt = 0;
 		uint8_t forwards = 0; // how many more times to send the mode to the fan, which doesn't confirm it
 		Time timerEnd = 0; // the house only
@@ -189,6 +197,7 @@ private:
 
 	uint32_t command(std::unique_ptr<Job> job, Blocked blocked = Blocked::Pairing);
 	uint32_t refuse(Reason reason);
+	bool isRunning(uint32_t id) const; // a job with parts
 	void advance(const Frame *reply);
 	void attempt();
 	void failedTry();
@@ -242,6 +251,8 @@ private:
 	std::array<Time, static_cast<size_t>(Poll::Count)> due_{};
 	std::optional<Poll> polling_; // what job_ reads, if it is a poll
 	std::optional<Time> settingsReadAt_;
+	uint32_t settingsId_ = 0, registersId_ = 0; // the last commands to read them
+	std::vector<RegisterBlock> registers_;
 	bool speedsChanged_ = false;
 
 	struct Echo {

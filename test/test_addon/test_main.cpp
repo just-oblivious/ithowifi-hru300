@@ -149,8 +149,14 @@ static void test_json() {
 	TEST_ASSERT_EQUAL_STRING("[]", hru::json::remotes(s).c_str());
 	s.zone(hru::node::kLiving).modeWord = 0x0318;
 	s.zone(hru::node::kLiving).co2 = 612;
-	TEST_ASSERT_EQUAL_STRING("{\"mode\":\"auto\",\"demand\":null,\"timer\":0,\"co2\":612,\"valve_open\":null,\"source\":null,\"confirmed\":false}",
+	TEST_ASSERT_EQUAL_STRING("{\"mode\":\"auto\",\"demand\":null,\"timer\":0,\"co2\":612,\"valve_open\":null,\"source\":null,\"via\":null,\"confirmed\":false}",
 		hru::json::zone(s, hru::node::kLiving).c_str());
+	s.zone(hru::node::kLiving).source = hru::Source::AddOn;
+	s.zone(hru::node::kLiving).via = hru::Via::Mqtt;
+	TEST_ASSERT_TRUE(hru::json::zone(s, hru::node::kLiving).find("\"source\":\"addon\",\"via\":\"mqtt\"") != std::string::npos);
+	TEST_ASSERT_EQUAL_STRING("{\"node\":3,\"first\":41000,\"count\":2,\"values\":[0,65535]}", hru::json::registers({3, 41000, 2, {0, 0xFFFF}}).c_str());
+	TEST_ASSERT_EQUAL_STRING("{\"node\":6,\"first\":41300,\"count\":1,\"exception\":5}", hru::json::registers({6, 41300, 1, {}, 5}).c_str());
+	TEST_ASSERT_EQUAL_STRING("{\"node\":6,\"first\":41300,\"count\":1,\"exception\":null}", hru::json::registers({6, 41300, 1}).c_str());
 	s.settings[5] = {true, hru::Datatype{0x91}, 20.5, 15, 25, 0.5};
 	TEST_ASSERT_EQUAL_STRING("{\"desired_temperature\":{\"value\":20.5,\"min\":15,\"max\":25,\"step\":0.5,\"writable\":true}}",
 		hru::json::settings(s).c_str());

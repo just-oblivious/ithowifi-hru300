@@ -79,6 +79,13 @@ const char *faultText(uint8_t code) {
 	return code == 101 ? "E01" : nullptr;
 }
 
+std::optional<uint32_t> State::holdLeft(Time now) const {
+	if (!holdTime || !overrides[kHoldItem].on)
+		return std::nullopt;
+	const Time passed = now > holdReadAt ? (now - holdReadAt) / kSecond : 0;
+	return passed < *holdTime ? *holdTime - static_cast<uint32_t>(passed) : 0;
+}
+
 std::optional<ModeCode> Zone::mode() const {
 	if (!modeWord)
 		return std::nullopt;

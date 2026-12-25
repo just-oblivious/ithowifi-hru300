@@ -112,13 +112,15 @@ enum class ModeCode : uint8_t { Low = 0x01, Medium = 0x02, High = 0x03, Timer = 
 const char *key(ModeCode mode); // null for a code that the add-on never sends
 
 enum class Source : uint8_t { Unknown, AddOn, Remote };
+enum class Via : uint8_t { None, Mqtt, Web }; // how a command came to the add-on. None: the add-on itself
 
 struct Zone {
 	std::optional<uint16_t> modeWord; // the mode code, with a sequence number in the high byte
 	std::optional<uint8_t> demand;    // the demand that the fan has
 	std::optional<uint16_t> co2;
 	uint8_t timer = 0; // minutes left
-	Source source = Source::Unknown;
+	Source source = Source::Unknown; // of the last change
+	Via via = Via::None;             // only for a change by the add-on
 	bool confirmed = false; // the bridge has the last mode that the add-on sent
 	std::optional<float> valveOpen;
 
@@ -149,6 +151,7 @@ struct State {
 	Settings settings;
 	std::array<OverrideState, 33> overrides; // by item
 	std::optional<uint32_t> holdTime;        // seconds left, or the hold time when no countdown runs
+	Time holdReadAt = 0;                     // when the fan said so
 	std::array<Zone, 3> zones;               // house, living, sleeping
 	bool pairing = false;   // the fan pairs or clears remotes and sensors
 	bool zoneSetup = false; // the fan sets up the zones
@@ -158,7 +161,17 @@ struct State {
 
 	Zone &zone(uint8_t node) { return zones[node - node::kHouse]; }
 	const Zone &zone(uint8_t node) const { return zones[node - node::kHouse]; }
+	// The seconds until all overrides end. Empty when none is on.
+	std::optional<uint32_t> holdLeft(Time now) const;
 	bool inSetup() const { return pairing || zoneSetup || (status && status->mode == OperatingMode::Setup); }
+};
+
+// Consecutive registers of the RF bridge or a node behind it, as a reading for debugging found them.
+struct RegisterBlock {
+	uint8_t node = 0;
+	uint16_t first = 0, count = 0;
+	std::vector<uint16_t> values = {}; // empty when the node refused or didn't answer
+	uint8_t exception = 0;             // why it refused, 0 for no answer
 };
 
 // Each returns empty when the data doesn't have the expected length.

@@ -161,7 +161,7 @@ public:
 		}
 		if (!isAccepted(reply))
 			return noReply();
-		client.onModeSent(node_, word_, before_, true);
+		client.onModeSent(node_, word_, before_, true, zone.via);
 		return Step::finish();
 	}
 
@@ -174,7 +174,7 @@ private:
 // The bridge gets a new mode first, because the fan and the bridge compare notes. The fan gets the same word.
 class SetMode : public Job {
 public:
-	SetMode(uint8_t node, ModeCode mode, uint8_t minutes) : node_(node), mode_(mode), minutes_(minutes) {}
+	SetMode(uint8_t node, ModeCode mode, uint8_t minutes, Via via) : node_(node), mode_(mode), minutes_(minutes), via_(via) {}
 
 	Step next(Client &client, const Frame *reply) override {
 		switch (stage_) {
@@ -206,7 +206,7 @@ public:
 			confirmed_ = isAccepted(reply);
 			if (client.state().zone(node_).modeWord != seen_ || client.state().inSetup())
 				return Step::finish(Outcome::NotConfirmed, Reason::Unchanged); // a remote was faster
-			client.onModeSent(node_, word_, before_, confirmed_);
+			client.onModeSent(node_, word_, before_, confirmed_, via_);
 			stage_ = Stage::Sent;
 			return tellFan();
 		case Stage::Sent:
@@ -254,6 +254,7 @@ private:
 	uint8_t node_;
 	ModeCode mode_;
 	uint8_t minutes_;
+	Via via_;
 	Stage stage_ = Stage::Start;
 	uint16_t before_ = 0, word_ = 0;
 	std::optional<uint16_t> seen_;
@@ -263,14 +264,14 @@ private:
 // Only the fan takes a demand. The bridge refuses to store one.
 class SetDemand : public Job {
 public:
-	SetDemand(uint8_t node, std::optional<uint8_t> percent) : node_(node), percent_(percent) {}
+	SetDemand(uint8_t node, std::optional<uint8_t> percent, Via via) : node_(node), percent_(percent), via_(via) {}
 	Step next(Client &client, const Frame *) override {
 		switch (stage_++) {
 		case 0:
 			value_ = percent_ ? *percent_ : client.bridgeDemand(node_).value_or(0);
 			return tellFan();
 		case 1:
-			client.onDemandSent(node_, percent_);
+			client.onDemandSent(node_, percent_, via_);
 			seen_ = client.state().zone(node_).demand;
 			return Step::wait(kRepeatAfter);
 		case 2:
@@ -290,6 +291,7 @@ private:
 
 	uint8_t node_;
 	std::optional<uint8_t> percent_, seen_;
+	Via via_;
 	uint16_t value_ = 0;
 	int stage_ = 0;
 };
@@ -640,7 +642,89 @@ private:
 	size_t at_ = 0, part_ = 0;
 };
 
+// ---- registers ----
+
+struct RegisterRange {
+	uint8_t node;
+	uint16_t first, count;
+};
+
+// What a scan of the real unit found. A read fails when the node lacks one of its registers, so these leave out the gaps.
+std::vector<RegisterRange> registersToRead(const State &state) {
+	struct Range {
+		uint16_t first, count;
+	};
+	static constexpr Range kBridge[] = {{40000, 16}, {40016, 4}, {40023, 1}, {41100, 7}, {41118, 1}, {42000, 1}, {42100, 6}, {43000, 4}, {43006, 1}, {43900, 16}};
+	static constexpr Range kZone[] = {
+		{40050, 2}, {40071, 1}, {41000, 14}, {41018, 1}, {42000, 3}, {42100, 16}, {42116, 9}, {43000, 2}, {44001, 1}, {45018, 6}, {45025, 1}, {51000, 16}, {51016, 3},
+	};
+	static constexpr Range kDevice[] = {{40000, 16}, {40021, 2}, {40050, 2}, {40071, 1}, {40100, 1}, {40109, 1}, {41000, 1}, {41020, 1}, {41300, 1}, {41500, 1}, {51000, 2}};
+	std::vector<RegisterRange> out;
+	for (const Range &r : kBridge)
+		out.push_back({node::kBridge, r.first, r.count});
+	for (const Remote &remote : state.remotes)
+		for (const Range &r : kDevice)
+			out.push_back({remote.node, r.first, r.count});
+	for (const Range &r : kZone) // in the order in which the fan visits the zones, because each has one moment per round
+		for (uint8_t n = node::kHouse; n <= node::kSleeping; n++)
+			out.push_back({n, r.first, r.count});
+	return out;
+}
+
+class ReadRegisters : public Job {
+public:
+	explicit ReadRegisters(std::vector<RegisterRange> list, size_t at = 0, bool answered = false) : list_(std::move(list)), at_(at), answered_(answered) {}
+	Step next(Client &client, const Frame *reply) override {
+		const RegisterRange r = list_[at_];
+		if (!asked_) {
+			asked_ = true;
+			return askBridge(readRegisters(r.node, r.first, r.count), node::isZone(r.node) ? Window::ZoneNode : Window::Bridge, kTries);
+		}
+		RegisterBlock block{r.node, r.first, r.count};
+		const Bytes values = registersIn(reply);
+		for (size_t i = 0; i + 1 < values.size(); i += 2)
+			block.values.push_back(u16(values, i));
+		if (const auto rtu = reply ? Rtu::parse(*reply) : std::nullopt; rtu && rtu->isExceptionTo(Function::Read) && !rtu->body.empty())
+			block.exception = rtu->body[0];
+		client.onRegistersRead(std::move(block));
+		answered_ |= reply != nullptr;
+		if (++at_ == list_.size())
+			return answered_ ? Step::finish() : noReply();
+		client.goOnWith(*this, std::make_unique<ReadRegisters>(std::move(list_), at_, answered_));
+		return Step::finish();
+	}
+
+private:
+	static constexpr uint8_t kTries = 3;
+
+	std::vector<RegisterRange> list_;
+	size_t at_;
+	bool answered_;
+	bool asked_ = false;
+};
+
 // ---- settings, filter and faults ----
+
+class ReadSettings : public Job {
+public:
+	explicit ReadSettings(size_t at = 0, bool missed = false) : at_(at), missed_(missed) {}
+	Step next(Client &client, const Frame *reply) override {
+		if (!asked_) {
+			asked_ = true;
+			return ask(settingQuery(settingList()[at_].index), kPollTries);
+		}
+		missed_ |= !reply;
+		if (++at_ == settingList().size())
+			return missed_ ? noReply() : Step::finish();
+		client.goOnWith(*this, std::make_unique<ReadSettings>(at_, missed_));
+		return Step::finish();
+	}
+
+private:
+	size_t at_;
+	bool missed_;
+	bool asked_ = false;
+};
 
 class WriteSetting : public Job {
 public:
@@ -821,11 +905,13 @@ std::unique_ptr<Job> inject(Frame frame) { return std::make_unique<Inject>(frame
 std::unique_ptr<Job> readZone(uint8_t node) { return std::make_unique<ReadZone>(node); }
 std::unique_ptr<Job> readOverrides() { return std::make_unique<ReadOverrides>(); }
 std::unique_ptr<Job> readValves() { return std::make_unique<ReadValves>(); }
+std::unique_ptr<Job> readSettings() { return std::make_unique<ReadSettings>(); }
+std::unique_ptr<Job> readAllRegisters(const State &state) { return std::make_unique<ReadRegisters>(registersToRead(state)); }
 std::unique_ptr<Job> readRemotes() { return std::make_unique<ReadRemotes>(); }
-std::unique_ptr<Job> setMode(uint8_t node, ModeCode mode, uint8_t minutes) { return std::make_unique<SetMode>(node, mode, minutes); }
+std::unique_ptr<Job> setMode(uint8_t node, ModeCode mode, uint8_t minutes, Via via) { return std::make_unique<SetMode>(node, mode, minutes, via); }
 std::unique_ptr<Job> forwardMode(uint8_t node, uint16_t word) { return std::make_unique<ForwardMode>(node, word); }
 std::unique_ptr<Job> repeatBridgeMode(uint8_t node, uint16_t word, uint16_t before) { return std::make_unique<RepeatBridgeMode>(node, word, before); }
-std::unique_ptr<Job> setDemand(uint8_t node, std::optional<uint8_t> percent) { return std::make_unique<SetDemand>(node, percent); }
+std::unique_ptr<Job> setDemand(uint8_t node, std::optional<uint8_t> percent, Via via) { return std::make_unique<SetDemand>(node, percent, via); }
 std::unique_ptr<Job> setOverrides(std::vector<OverrideValue> values, uint32_t hold) { return std::make_unique<SetOverrides>(std::move(values), hold); }
 std::unique_ptr<Job> releaseOverride(uint8_t item) { return std::make_unique<ReleaseOverride>(item); }
 std::unique_ptr<Job> releaseOverrides() { return std::make_unique<ReleaseOverrides>(); }

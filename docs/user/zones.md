@@ -2,6 +2,8 @@
 
 You can set these for the living zone, the sleeping zone, and the whole house. You can do this on the main screen of the add-on's page. For Home Assistant or MQTT, first [connect the add-on to MQTT](mqtt.md).
 
+On the main screen, each zone shows where its last change of a mode or a demand came from: a remote, MQTT, or the web page. The CO₂ sensors and the unit itself count as a remote.
+
 ## Use Home Assistant
 
 The device **HRU 300** has these controls for each zone and for the house:

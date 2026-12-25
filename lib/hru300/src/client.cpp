@@ -2,6 +2,7 @@
 #include "client.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "jobs.h"
 
@@ -48,6 +49,7 @@ const char *text(Reason reason) {
 	case Reason::Busy: return "too many commands are waiting";
 	case Reason::NoReply: return "no reply";
 	case Reason::Unchanged: return "the old value is still there";
+	case Reason::Running: return "the add-on is already reading them";
 	}
 	return "";
 }
@@ -99,24 +101,24 @@ uint32_t Client::command(std::unique_ptr<Job> job, Blocked blocked) {
 	return lastId_;
 }
 
-uint32_t Client::setMode(uint8_t node, ModeCode mode) {
+uint32_t Client::setMode(uint8_t node, ModeCode mode, Via via) {
 	const bool forHouse = mode == ModeCode::Low || mode == ModeCode::High || mode == ModeCode::Auto;
 	if (!node::isZone(node) || mode == ModeCode::Timer || !isSafeMode(static_cast<uint8_t>(mode)) ||
 		(node == node::kHouse && !forHouse))
 		return refuse(Reason::Invalid);
-	return state_.duoZone ? command(jobs::setMode(node, mode, 0), Blocked::Setup) : refuse(Reason::NotReady);
+	return state_.duoZone ? command(jobs::setMode(node, mode, 0, via), Blocked::Setup) : refuse(Reason::NotReady);
 }
 
-uint32_t Client::setTimer(uint8_t node, uint8_t minutes) {
+uint32_t Client::setTimer(uint8_t node, uint8_t minutes, Via via) {
 	if (!node::isZone(node) || (minutes != 10 && minutes != 20 && minutes != 30))
 		return refuse(Reason::Invalid);
-	return state_.duoZone ? command(jobs::setMode(node, ModeCode::Timer, minutes), Blocked::Setup) : refuse(Reason::NotReady);
+	return state_.duoZone ? command(jobs::setMode(node, ModeCode::Timer, minutes, via), Blocked::Setup) : refuse(Reason::NotReady);
 }
 
-uint32_t Client::setDemand(uint8_t node, std::optional<uint8_t> percent) {
+uint32_t Client::setDemand(uint8_t node, std::optional<uint8_t> percent, Via via) {
 	if (!node::isZone(node) || percent.value_or(0) > 100)
 		return refuse(Reason::Invalid);
-	return state_.duoZone ? command(jobs::setDemand(node, percent), Blocked::Setup) : refuse(Reason::NotReady);
+	return state_.duoZone ? command(jobs::setDemand(node, percent, via), Blocked::Setup) : refuse(Reason::NotReady);
 }
 
 uint32_t Client::setOverrides(std::vector<OverrideValue> values, uint32_t holdSeconds) {
@@ -153,6 +155,39 @@ uint32_t Client::writeSetting(uint8_t index, double value) {
 	return info && info->writable ? command(jobs::writeSetting(index, value)) : refuse(Reason::Invalid);
 }
 
+bool Client::isRunning(uint32_t id) const {
+	return id && ((job_ && job_->id == id) || std::ranges::any_of(low_, [id](const auto &job) { return job->id == id; }));
+}
+
+uint32_t Client::readSettings() {
+	if (!state_.device)
+		return refuse(Reason::NotReady);
+	if (!state_.device->isSupported())
+		return refuse(Reason::Unsupported);
+	if (state_.pairing)
+		return refuse(Reason::Pairing);
+	if (isRunning(settingsId_))
+		return refuse(Reason::Running);
+	std::erase_if(low_, [](const auto &job) { return !job->id; }); // the client's own reads of settings
+	settingsReadAt_ = now_;
+	speedsChanged_ = false;
+	enqueueLow(jobs::readSettings());
+	return settingsId_ = low_.back()->id = ++lastId_;
+}
+
+// Only reads, so any unit is fine.
+uint32_t Client::readRegisters() {
+	if (state_.pairing)
+		return refuse(Reason::Pairing);
+	if (!bus_.isPolling(now_))
+		return refuse(Reason::NotReady);
+	if (isRunning(registersId_))
+		return refuse(Reason::Running);
+	registers_.clear();
+	enqueueLow(jobs::readAllRegisters(state_));
+	return registersId_ = low_.back()->id = ++lastId_;
+}
+
 uint32_t Client::resetFilter(FilterAction action) { return command(jobs::resetFilter(action)); }
 uint32_t Client::clearFaultCounts() { return command(jobs::clearFaultCounts()); }
 uint32_t Client::clearFaultHistory() { return command(jobs::clearFaultHistory()); }
@@ -183,6 +218,11 @@ Refusal Client::inject(const Frame &frame, uint32_t &id) {
 
 void Client::enqueue(std::unique_ptr<Job> job) { commands_.push_back(std::move(job)); }
 void Client::enqueueLow(std::unique_ptr<Job> job) { low_.push_back(std::move(job)); }
+
+void Client::goOnWith(Job &job, std::unique_ptr<Job> rest) {
+	rest->id = std::exchange(job.id, 0);
+	enqueueLow(std::move(rest));
+}
 
 // ---- the bus ----
 
@@ -284,6 +324,7 @@ void Client::decode(const Frame &frame) {
 			state_.overrides[d[0]] = {true, d[18] != 0, u32(d, 1)};
 			if (d[0] == kHoldItem) {
 				state_.holdTime = u32(d, 1);
+				state_.holdReadAt = now_;
 				if (d[18] && *state_.holdTime) { // read it again as soon as the overrides have ended
 					Time &due = due_[static_cast<size_t>(Poll::Hold)];
 					due = std::min(due, now_ + (*state_.holdTime + 1) * kSecond);
@@ -347,6 +388,7 @@ void Client::decodeTunnel(const Frame &frame, const Rtu &rtu) {
 				own(rtu.node).bridgeDemand = value <= 100 ? std::optional<uint8_t>(value) : std::nullopt;
 				zone.demand = own(rtu.node).bridgeDemand;
 				zone.source = Source::Remote;
+				zone.via = Via::None;
 				break;
 			case reg::kZoneCo2: zone.co2 = value == kNone ? std::nullopt : std::optional(value); break;
 			case reg::kTimer:
@@ -393,12 +435,16 @@ void Client::adoptMode(uint8_t node, uint16_t word, bool fromRemote) {
 	mine.wanted.reset();
 	mine.forwards = 0;
 	// Auto-night, and auto for the house, change the other zones too.
-	bool follows = false;
+	uint8_t leader = 0;
 	for (uint8_t other = node::kHouse; other <= node::kSleeping; other++)
-		follows |= other != node && own(other).modeAt && now_ - own(other).modeAt < kZonesFollow;
+		if (other != node && own(other).modeAt && now_ - own(other).modeAt < kZonesFollow && (!leader || own(other).modeAt > own(leader).modeAt))
+			leader = other;
 	const auto mode = zone.mode();
-	follows = follows && !fromRemote && (mode == ModeCode::Auto || mode == ModeCode::AutoNight);
-	zone.source = first ? zone.source : follows ? Source::AddOn : Source::Remote;
+	const bool follows = leader && !fromRemote && (mode == ModeCode::Auto || mode == ModeCode::AutoNight);
+	if (!first) {
+		zone.source = follows ? Source::AddOn : Source::Remote;
+		zone.via = follows ? own(leader).modeVia : Via::None;
+	}
 	zone.confirmed = true;
 	if (mode != ModeCode::Timer) {
 		zone.timer = 0;
@@ -460,11 +506,12 @@ void Client::forwardMode(uint8_t node, uint16_t word) {
 	enqueue(jobs::forwardMode(node, word));
 }
 
-void Client::onModeSent(uint8_t node, uint16_t word, uint16_t before, bool confirmed) {
+void Client::onModeSent(uint8_t node, uint16_t word, uint16_t before, bool confirmed, Via via) {
 	Zone &zone = state_.zone(node);
 	Own &mine = own(node);
 	zone.modeWord = word;
 	zone.source = Source::AddOn;
+	zone.via = mine.modeVia = via;
 	zone.confirmed = confirmed;
 	mine.wanted = confirmed ? std::nullopt : std::optional(word);
 	mine.before = before;
@@ -480,14 +527,16 @@ void Client::onModeSent(uint8_t node, uint16_t word, uint16_t before, bool confi
 	changed(Part::Zones);
 }
 
-void Client::onDemandSent(uint8_t node, std::optional<uint8_t> percent) {
+void Client::onDemandSent(uint8_t node, std::optional<uint8_t> percent, Via via) {
 	Zone &zone = state_.zone(node);
 	Own &mine = own(node);
+	if (percent || mine.demand) {
+		zone.source = Source::AddOn;
+		zone.via = via;
+	}
 	mine.demand = percent;
 	mine.demandAt = now_;
 	zone.demand = percent ? percent : mine.bridgeDemand;
-	if (percent)
-		zone.source = Source::AddOn;
 	changed(Part::Zones);
 }
 
@@ -515,7 +564,7 @@ void Client::watchTimers() {
 	for (uint8_t node = node::kHouse; node <= node::kSleeping; node++)
 		if (own(node).demand && now_ - own(node).demandAt >= demandLimit_) {
 			own(node).demand.reset(); // so that this happens once
-			enqueue(jobs::setDemand(node, std::nullopt));
+			enqueue(jobs::setDemand(node, std::nullopt, Via::None));
 		}
 }
 
@@ -544,7 +593,7 @@ void Client::watchPairing() {
 			results_.push_back({job->id, outcome, Reason::Pairing});
 		return job->id != 0;
 	};
-	for (auto *queue : {&injected_, &commands_})
+	for (auto *queue : {&injected_, &commands_, &low_})
 		std::erase_if(*queue, [&](std::unique_ptr<Job> &job) { return drop(job, Outcome::Refused); });
 	if (job_ && !job_->whilePairing) {
 		drop(job_, Outcome::NotConfirmed);

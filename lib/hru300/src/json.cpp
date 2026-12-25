@@ -142,7 +142,16 @@ std::string zone(const State &s, uint8_t node) {
 	if (node != node::kHouse)
 		o.maybe("co2", z.co2).maybe("valve_open", z.valveOpen);
 	o.text("source", z.source == Source::AddOn ? "addon" : z.source == Source::Remote ? "remote" : nullptr);
+	o.text("via", z.via == Via::Mqtt ? "mqtt" : z.via == Via::Web ? "web" : nullptr);
 	return o.flag("confirmed", z.confirmed).done();
+}
+
+std::string registers(const RegisterBlock &b) {
+	Object o;
+	o.add("node", b.node).add("first", b.first).add("count", b.count);
+	if (b.values.empty())
+		return o.raw("exception", b.exception ? std::to_string(b.exception) : "null").done();
+	return o.raw("values", array(b.values, [](uint16_t value) { return std::to_string(value); })).done();
 }
 
 std::string overrides(const State &s) {

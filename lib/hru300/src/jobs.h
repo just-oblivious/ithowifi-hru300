@@ -22,11 +22,15 @@ std::unique_ptr<Job> readOverrides();
 std::unique_ptr<Job> readValves();
 std::unique_ptr<Job> readRemotes();
 
-std::unique_ptr<Job> setMode(uint8_t node, ModeCode mode, uint8_t minutes);
+// Both read one part, and then leave the rest to a next job.
+std::unique_ptr<Job> readSettings();
+std::unique_ptr<Job> readAllRegisters(const State &state);
+
+std::unique_ptr<Job> setMode(uint8_t node, ModeCode mode, uint8_t minutes, Via via);
 // Sends a mode to the fan, unless the zone has another one by then.
 std::unique_ptr<Job> forwardMode(uint8_t node, uint16_t word);
 std::unique_ptr<Job> repeatBridgeMode(uint8_t node, uint16_t word, uint16_t before);
-std::unique_ptr<Job> setDemand(uint8_t node, std::optional<uint8_t> percent);
+std::unique_ptr<Job> setDemand(uint8_t node, std::optional<uint8_t> percent, Via via);
 std::unique_ptr<Job> setOverrides(std::vector<OverrideValue> values, uint32_t holdSeconds);
 std::unique_ptr<Job> releaseOverride(uint8_t item);
 std::unique_ptr<Job> releaseOverrides();

@@ -285,19 +285,19 @@ uint32_t releaseOverrides() {
 	return command([] { return client->releaseOverrides(); });
 }
 
-uint32_t setMode(uint8_t node, hru::ModeCode mode) {
-	return command([&] { return client->setMode(node, mode); });
+uint32_t setMode(uint8_t node, hru::ModeCode mode, hru::Via via) {
+	return command([&] { return client->setMode(node, mode, via); });
 }
 
-uint32_t setTimer(uint8_t node, uint8_t minutes) {
-	return command([&] { return client->setTimer(node, minutes); });
+uint32_t setTimer(uint8_t node, uint8_t minutes, hru::Via via) {
+	return command([&] { return client->setTimer(node, minutes, via); });
 }
 
-uint32_t setDemand(uint8_t node, std::optional<uint8_t> percent) {
+uint32_t setDemand(uint8_t node, std::optional<uint8_t> percent, hru::Via via) {
 	return command([&] {
 		if (hru::node::isZone(node) && client->state().duoZone) // else the client refuses it
 			demands.touched[node - hru::node::kHouse] = true;
-		return client->setDemand(node, percent);
+		return client->setDemand(node, percent, via);
 	});
 }
 
@@ -315,6 +315,14 @@ uint32_t clearFaultHistory() {
 
 uint32_t writeSetting(uint8_t index, double value) {
 	return command([&] { return client->writeSetting(index, value); });
+}
+
+uint32_t readSettings() {
+	return command([] { return client->readSettings(); });
+}
+
+uint32_t readRegisters() {
+	return command([] { return client->readRegisters(); });
 }
 
 void allowInjection(bool allowed) {
@@ -372,6 +380,13 @@ std::unique_ptr<hru::State> state() {
 		*copy = client->state();
 	}
 	return copy;
+}
+
+std::vector<hru::RegisterBlock> registers() {
+	if (!client)
+		return {};
+	const Lock lock;
+	return client->registers();
 }
 
 std::string diagnostics() {

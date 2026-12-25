@@ -84,6 +84,8 @@ If the bridge doesn't confirm the mode, the fan still gets it, the outcome is `n
 
 **Settings.** The fan stores most values without checking them. The client reads the setting first, compares the new value with the range that the fan reports, writes it, and reads it back. A value has to be on a step of the range as well. The range of a fan speed depends on other settings, so the client reads all fan speeds again after it has changed one. It does the same when the display changes a setting in its menu, and reads all settings once an hour.
 
+**Long readings.** `readSettings` and `readRegisters` need many messages. They read one part at a time and put the rest at the end of the queue, so commands and polls go in between. `readRegisters` asks only for registers that a scan of the real unit has found, because one missing register makes the whole read fail. Each zone has one safe moment in each round of the fan, so this takes about half a minute. Pairing ends both.
+
 ## What the guard blocks
 
 The guard refuses every message that changes something and that it doesn't know. It also refuses these queries, which aren't read-only:

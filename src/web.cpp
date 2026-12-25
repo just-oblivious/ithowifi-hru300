@@ -192,6 +192,27 @@ esp_err_t getSettings(httpd_req_t *request) {
 	return httpd_resp_send_chunk(request, nullptr, 0);
 }
 
+// The registers of the RF bridge that the command registers/read has found. Sent in parts, because it is long.
+esp_err_t getRegisters(httpd_req_t *request) {
+	httpd_resp_set_type(request, "application/json");
+	httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+	std::string out = "[";
+	for (const hru::RegisterBlock &block : bus::registers()) {
+		if (out != "[")
+			out += ',';
+		out += hru::json::registers(block);
+		if (out.size() < 1200)
+			continue;
+		if (httpd_resp_send_chunk(request, out.data(), static_cast<ssize_t>(out.size())) != ESP_OK)
+			return ESP_FAIL;
+		out.clear();
+	}
+	out += ']';
+	if (httpd_resp_send_chunk(request, out.data(), static_cast<ssize_t>(out.size())) != ESP_OK)
+		return ESP_FAIL;
+	return httpd_resp_send_chunk(request, nullptr, 0);
+}
+
 // The messages since the start, one per line: milliseconds, 1 if it is valid, and the bytes.
 esp_err_t getFirstMessages(httpd_req_t *request) {
 	httpd_resp_set_type(request, "text/tab-separated-values");
@@ -539,6 +560,11 @@ Part parts[] = {
 	{"status", hru::json::status},
 	{"zones", zones},
 	{"overrides", hru::json::overrides},
+	// Counts down every second. On its own, so that the page doesn't draw everything again.
+	{"hold_left", [](const hru::State &s) {
+		const auto left = s.holdLeft(static_cast<hru::Time>(esp_timer_get_time()));
+		return left ? std::to_string(*left) : std::string("null");
+	}},
 	{"remotes", hru::json::remotes},
 	// What the page needs to know right away. The rest is in /api/info.
 	{"addon", [](const hru::State &) {
@@ -670,6 +696,7 @@ void begin() {
 	add("/api/bus", HTTP_POST, postBus);
 	add("/api/bus/first", HTTP_GET, getFirstMessages);
 	add("/api/settings", HTTP_GET, getSettings);
+	add("/api/registers", HTTP_GET, getRegisters);
 	add("/api/firmware", HTTP_POST, postFirmware);
 	add("/api/wifi", HTTP_GET, getWifi);
 	add("/api/wifi", HTTP_POST, postWifi);
