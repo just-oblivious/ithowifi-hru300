@@ -70,6 +70,7 @@ The whole firmware of the add-on also ran in QEMU, connected to the simulated fa
 | Writing the desired temperature, over MQTT and from Home Assistant | The fan and the state had the value. |
 | Settings with a value outside the range or between two steps, settings that can't be changed, and other settings than the desired temperature over MQTT | The add-on refused them, and no setting left it. |
 | Another upper limit for the low speed, from the page | The page got the new range of the low speed. |
+| A sensor with the entity ID of an old ithowifi sensor, in Home Assistant 2026.12.3 | Home Assistant refused the ID while the old entity existed. After its removal, the history and the statistics went on under the old ID. |
 
 ## What still needs the real unit
 

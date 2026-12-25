@@ -2,6 +2,8 @@
 
 You need an MQTT broker in your network. For Home Assistant, set up its MQTT integration with the same broker first.
 
+If Home Assistant already uses ithowifi, follow [Move Home Assistant from ithowifi](move-home-assistant.md).
+
 1. Open the add-on's page, and then open **MQTT**.
 2. Under **Broker**, enter the name or the address of the broker.
 3. If the broker asks for a login, enter the username and the password. The connection isn't encrypted.
