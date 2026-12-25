@@ -19,6 +19,7 @@ namespace bus {
 struct Traffic {
 	uint32_t milliseconds;
 	bool valid; // the length and the checksum are right
+	bool own;   // from the add-on, which uses the address of the display
 	std::vector<uint8_t> bytes;
 };
 
@@ -45,6 +46,11 @@ uint32_t resetFilter(hru::FilterAction action);
 uint32_t clearFaultCounts();
 uint32_t clearFaultHistory();
 uint32_t writeSetting(uint8_t index, double value);
+// Sends a message for debugging, given without its checksum, also while reading is paused. It passes the same checks as every
+// other message. Returns why it is refused, or empty, and then the id is for the result.
+std::string inject(std::vector<uint8_t> bytes, uint32_t &id);
+// Whether inject() works. Off after every restart.
+void allowInjection(bool allowed);
 std::vector<hru::Result> takeResults();
 
 // Ends a demand that hasn't been sent again for this many minutes. 0 switches it off. False when it is too long.

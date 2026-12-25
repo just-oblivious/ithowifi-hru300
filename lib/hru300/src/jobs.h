@@ -16,6 +16,7 @@ Frame filterReset(FilterAction action);
 
 std::unique_ptr<Job> read(Frame query);
 std::unique_ptr<Job> send(Frame frame); // without an answer
+std::unique_ptr<Job> inject(Frame frame); // once, with an answer if there is one
 std::unique_ptr<Job> readZone(uint8_t node);
 std::unique_ptr<Job> readOverrides();
 std::unique_ptr<Job> readValves();

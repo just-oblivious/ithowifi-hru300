@@ -91,7 +91,7 @@ A website that is open in your browser can send requests to the add-on. The add-
 | `/api/info` | GET | the firmware, the network, and the counters of the bus |
 | `/api/state` | GET | everything that is known about the unit |
 | `/api/settings` | GET | the settings of the unit with their ranges and explanations |
-| `/api/bus` | POST | `{"reading": true}` or `false`, `{"control": true}` or `false`, or `{"demand_limit": 60}` in minutes |
+| `/api/bus` | POST | `{"reading": true}` or `false`, `{"control": true}` or `false`, `{"injection": true}` or `false`, or `{"demand_limit": 60}` in minutes |
 | `/api/bus/first` | GET | the messages since the start: milliseconds, `1` if the message is valid, and the bytes |
 | `/api/firmware` | POST | `{"action": "keep"}`, `"previous"`, or `"restart"` |
 | `/api/wifi` | POST | new WiFi settings, or `{"forget": true}` |
@@ -114,9 +114,13 @@ The add-on sends these objects:
 | `state` | the parts of the state that have changed: `device`, `status`, `zones`, `overrides`, `remotes`, and `addon`. A new page gets all of them. |
 | `results` | for each finished command its `id`, `outcome`, and `reason` |
 | `log` | new log lines. If `whole_log` is true, they replace the ones that the page has. |
-| `bus` | new bus messages: milliseconds, `1` if the message is valid, and the bytes |
+| `bus` | new bus messages: milliseconds, `0` for a damaged message, `1` for a whole one, or `2` for one from the add-on, and the bytes |
 
 Every page gets the same objects, so a page ignores results with an unknown `id`.
+
+A page has one command that MQTT doesn't have. `inject` sends a message on the bus for debugging. Its payload is the message in hexadecimal without the checksum, such as `8280A4010400`. It works only after `{"injection": true}`, which every restart switches off, and it passes the same checks as every other message.
+
+The page decodes the messages itself. The add-on only sends the bytes.
 
 ### Password
 

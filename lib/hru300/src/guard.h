@@ -15,6 +15,7 @@ enum class Refusal : uint8_t {
 	None,
 	Address,
 	Message,       // the class or its length
+	Override,      // changed without the client, which has to count them
 	Setting,       // left out, or can't be changed
 	SettingRange,  // out of range, or the range is not known yet
 	OverrideItem,

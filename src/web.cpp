@@ -180,7 +180,7 @@ esp_err_t getSettings(httpd_req_t *request) {
 		char value[120] = "";
 		if (s.known)
 			snprintf(value, sizeof value, ",\"value\":%g,\"min\":%g,\"max\":%g,\"step\":%g", s.value, s.low, s.high, s.step);
-		out += "{\"group\":" + quoted(name(info.group)) + ",\"key\":" + quoted(info.key) + ",\"name\":" + quoted(info.name) + ",\"unit\":" + quoted(info.unit) +
+		out += "{\"index\":" + std::to_string(info.index) + ",\"group\":" + quoted(name(info.group)) + ",\"key\":" + quoted(info.key) + ",\"name\":" + quoted(info.name) + ",\"unit\":" + quoted(info.unit) +
 			",\"effect\":" + quoted(info.effect) + ",\"writable\":" + (info.writable ? "true" : "false") + value + "}";
 		out += &info == &hru::settingList().back() ? "]" : ",";
 		if (out.size() < 1200 && out.back() != ']')
@@ -303,9 +303,13 @@ esp_err_t postBus(httpd_req_t *request) {
 			return reply(request, "400 Bad Request", "Enter 0 to 1440 minutes.");
 		return reply(request, "200 OK", "Stored.");
 	}
+	if (const cJSON *injection = cJSON_GetObjectItem(json.get(), "injection"); cJSON_IsBool(injection)) {
+		bus::allowInjection(cJSON_IsTrue(injection));
+		return reply(request, "200 OK", "");
+	}
 	const cJSON *reading = cJSON_GetObjectItem(json.get(), "reading");
 	if (!cJSON_IsBool(reading))
-		return reply(request, "400 Bad Request", "Send \"reading\" or \"control\" as true or false, or \"demand_limit\" in minutes.");
+		return reply(request, "400 Bad Request", "Send \"reading\", \"control\", or \"injection\" as true or false, or \"demand_limit\" in minutes.");
 	bus::setReading(cJSON_IsTrue(reading));
 	return reply(request, "200 OK", "");
 }
@@ -485,7 +489,7 @@ std::string logAndTraffic(uint32_t &logNumber, uint32_t &busNumber, bool wholeLo
 	out += "],\"bus\":[";
 	for (const bus::Traffic &m : messages) {
 		char head[40];
-		snprintf(head, sizeof head, "%s[%" PRIu32 ",%d,\"", out.back() == '[' ? "" : ",", m.milliseconds, m.valid);
+		snprintf(head, sizeof head, "%s[%" PRIu32 ",%d,\"", out.back() == '[' ? "" : ",", m.milliseconds, m.valid + m.own); // 0: damaged, 1: whole, 2: from the add-on
 		out += head;
 		for (uint8_t b : m.bytes) {
 			char text[3];

@@ -139,8 +139,9 @@ public:
 	uint32_t clearFaultCounts();
 	uint32_t clearFaultHistory();
 
-	// Sends a frame as it is. It passes the same check as every other frame.
-	Refusal inject(const Frame &frame);
+	// Sends a frame as it is, for debugging, also while the client is paused. It passes the same check and waits for the same
+	// moments as every other frame. The id is for the result, and stays 0 when the check refuses the frame.
+	Refusal inject(const Frame &frame, uint32_t &id);
 
 	// The rest is for the jobs.
 	State &edit() { return state_; }
@@ -220,6 +221,7 @@ private:
 	Time restoreAt_ = 0; // when to give the fan its modes and demands back, 0 for never
 	bool seenLiving_ = false, seenSleeping_ = false;
 
+	std::deque<std::unique_ptr<Job>> injected_;
 	std::deque<std::unique_ptr<Job>> commands_;
 	std::deque<std::unique_ptr<Job>> low_;
 	std::deque<Result> results_; // reported from tick(), after the caller has got its id

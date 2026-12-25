@@ -77,5 +77,7 @@ The guard refuses every message that changes something and that it doesn't know.
 
 - class `0x4F38`, which halts the fan
 - class `0x4F33` for menu 3, which starts the zone set-up
+- classes `0x4F35`, `0x4F36`, `0x4F37`, `0x4F40`, and `0x4ABC`, which belong to updates, restarts, and the radio
+- settings and overrides with an unusual length, and more than 16 registers at once
 
-`Client::inject` sends frames for debugging and passes through the same guard.
+`Client::inject` sends a frame for debugging, also while the client is paused. The frame passes through the same guard and waits for the same moments as every other frame, because a zone that is read at the wrong moment can overwrite a setting of the fan. It goes out once, without retries. `inject` refuses changes of overrides, because the client has to count them. Settings need the same permission as elsewhere.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bus_task.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cinttypes>
 #include <deque>
@@ -38,6 +39,11 @@ constexpr int64_t kAfterRestart = 10 * 1000000;
 constexpr UBaseType_t kPriority = 15; // above the web server, below the WiFi task
 
 std::atomic<bool> control{false}; // overrides and settings
+std::atomic<bool> injection{false};
+
+// What the add-on has sent and not seen on the bus yet. Only for the bus task.
+std::deque<hru::Frame> sent;
+constexpr size_t kMaxSent = 4;
 
 bool isReset(const hru::Frame &frame) {
 	return frame.is(hru::cls::kFaultCounts, hru::Type::Change) || frame.is(hru::cls::kFaultHistory, hru::Type::Change) ||
@@ -77,7 +83,12 @@ public:
 		const sender::Result result = sender::send(frame.bytes());
 		if (result != sender::Result::Sent)
 			ESP_LOGD(kTag, "class %04X: %s", static_cast<unsigned>(frame.messageClass()), sender::text(result));
-		return result == sender::Result::Sent;
+		if (result != sender::Result::Sent)
+			return false;
+		sent.push_back(frame);
+		if (sent.size() > kMaxSent)
+			sent.pop_front();
+		return true;
 	}
 	void onResult(const hru::Result &result) override {
 		if (results.size() >= kMaxResults) // nobody asks for them
@@ -152,7 +163,11 @@ void take(const sniffer::Capture &capture) {
 	const auto time = static_cast<uint32_t>(capture.end / 1000);
 	if (first)
 		first->add(time, frame.has_value(), bytes);
-	latest.push_back({time, frame.has_value(), {bytes.begin(), bytes.end()}});
+	const auto mine = frame ? std::ranges::find(sent, *frame) : sent.end();
+	const bool own = mine != sent.end();
+	if (own)
+		sent.erase(mine);
+	latest.push_back({time, frame.has_value(), own, {bytes.begin(), bytes.end()}});
 	total++;
 	if (latest.size() > kTraffic)
 		latest.pop_front();
@@ -302,6 +317,27 @@ uint32_t writeSetting(uint8_t index, double value) {
 	return command([&] { return client->writeSetting(index, value); });
 }
 
+void allowInjection(bool allowed) {
+	injection = allowed;
+	ESP_LOGW(kTag, "sending messages for debugging is %s", allowed ? "on" : "off");
+}
+
+std::string inject(std::vector<uint8_t> bytes, uint32_t &id) {
+	if (!injection)
+		return "sending messages is switched off";
+	if (!client || !ready)
+		return "the bus is not in use";
+	bytes.push_back(hru::checksum(bytes));
+	const auto frame = hru::Frame::parse(bytes);
+	if (!frame)
+		return "the length doesn't fit";
+	const Lock lock;
+	const hru::Refusal refusal = client->inject(*frame, id);
+	if (refusal == hru::Refusal::None)
+		ESP_LOGW(kTag, "debug message %02X%02X, type %u, for %02X", bytes[2], bytes[3], frame->type(), frame->dest());
+	return hru::text(refusal);
+}
+
 bool setDemandLimit(uint32_t minutes) {
 	if (!client || minutes > kMaxDemandLimit)
 		return false;
@@ -341,12 +377,12 @@ std::unique_ptr<hru::State> state() {
 std::string diagnostics() {
 	const sniffer::Counters in = ready ? sniffer::counters() : sniffer::Counters{};
 	const sender::Counters out = sender::counters();
-	char text[520];
+	char text[560];
 	snprintf(text, sizeof text,
-		"{\"board\":\"0x%02X\",\"ready\":%s,\"reading\":%s,\"control\":%s,\"demand_limit\":%" PRIu32 ",\"valid\":%" PRIu32 ",\"damaged\":%" PRIu32 ",\"timeouts\":%" PRIu32
+		"{\"board\":\"0x%02X\",\"ready\":%s,\"reading\":%s,\"control\":%s,\"injection\":%s,\"demand_limit\":%" PRIu32 ",\"valid\":%" PRIu32 ",\"damaged\":%" PRIu32 ",\"timeouts\":%" PRIu32
 		",\"overruns\":%" PRIu32 ",\"longest_us\":%" PRIu32 ",\"sent\":%" PRIu32 ",\"busy\":%" PRIu32 ",\"collisions\":%" PRIu32
 		",\"no_answer\":%" PRIu32 ",\"send_timeouts\":%" PRIu32 "}",
-		boardId.load(), ready ? "true" : "false", reading ? "true" : "false", control ? "true" : "false", demandLimit, valid, damaged, in.timeouts, in.overruns, in.longest,
+		boardId.load(), ready ? "true" : "false", reading ? "true" : "false", control ? "true" : "false", injection ? "true" : "false", demandLimit, valid, damaged, in.timeouts, in.overruns, in.longest,
 		out.sent, out.busy, out.collisions, out.noAnswer, out.timeouts);
 	return text;
 }

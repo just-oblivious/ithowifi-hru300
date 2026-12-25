@@ -39,6 +39,40 @@
 	th { font-weight: 600; font-size: .85rem; color: var(--soft) }
 	tr:last-child td { border-bottom: 0 }
 	.scroll { overflow-x: auto }
+	.tools label { white-space: nowrap }
+	.tools, .tools > span { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem }
+	#find { width: 9rem }
+	#inject input[type=number] { width: 5.5rem }
+	#inject input[name=value] { width: 9rem }
+	#traffic { height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; margin: .5rem 0 0; font-size: 12.5px; background: var(--back) }
+	#traffic summary { display: grid; grid-template-columns: 5.2rem 3.7rem 9rem minmax(0, 1fr); gap: .6rem; padding: .08rem .5rem; cursor: pointer; list-style: none; font-variant-numeric: tabular-nums }
+	#traffic summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+	#traffic summary span:first-child { color: var(--soft); text-align: right }
+	.fromFan { --source: light-dark(#a84a12, #ee8b55) }
+	.fromDisplay { --source: light-dark(#7a3fb0, #c49cf2) }
+	.fromBridge { --source: light-dark(#23733a, #6cc79c) }
+	.fromAdd-on { --source: var(--accent) }
+	.fromOther { --source: var(--soft) }
+	#traffic summary { border-left: 3px solid var(--source) }
+	#traffic summary span:nth-child(2), #sources span { color: var(--source); font-weight: 600 }
+	#sources input { accent-color: var(--source) }
+	#traffic .mine { background: color-mix(in srgb, var(--accent) 12%, transparent) }
+	#traffic [open], #traffic summary:hover { background: color-mix(in srgb, var(--ink) 8%, transparent) }
+	#traffic .details { padding: .2rem .5rem .6rem 6.3rem }
+	#traffic .bad { color: var(--bad) }
+	#traffic code { color: var(--soft); overflow-wrap: anywhere }
+	#traffic h3 { margin: .5rem 0 .1rem }
+	#traffic small { color: var(--soft) }
+	#traffic .details div { display: grid; grid-template-columns: 7rem minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.2fr); gap: .6rem; border-top: 1px solid var(--line) }
+	@media (max-width: 800px) {
+		#traffic summary { grid-template-columns: 4.6rem 3.7rem minmax(0, 1fr); gap: 0 .5rem; border-bottom: 1px solid var(--line) }
+		#traffic summary span:last-child { grid-column: 2 / -1; white-space: normal }
+		#traffic .details { padding-left: .5rem }
+		#traffic .details div { grid-template-columns: 5rem minmax(0, 1fr) minmax(0, 1fr) }
+		#traffic small { grid-column: 2 / -1 }
+		#traffic small:empty { display: none }
+	}
+	.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; margin-top: 1rem; align-items: start }
 	pre { height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: .5rem; margin: .5rem 0 0; font-size: 12px; background: var(--back) }
 	pre .bad { color: var(--bad) }
 	button, input, select { font: inherit; color: inherit }
@@ -290,18 +324,28 @@
 
 <div class="screen" id="debug" hidden>
 	<section class="card"><h2>Messages on the bus</h2>
-		<button id="reading">Pause reading</button> <button id="save">Save</button> <span id="count"></span>
-		<a href="/api/bus/first" download="first.tsv">Save the first messages after the start</a>
-		<pre id="traffic"></pre></section>
-	<section class="card"><h2>Bus</h2><table id="bus"></table></section>
-	<section class="card"><h2>Add-on</h2><table id="info"></table></section>
-	<section class="card"><h2>Unit</h2><table id="raw"></table></section>
+		<div class="tools"><button id="hold2">Hold the log</button><button id="reading">Pause reading</button><button id="save">Save</button>
+			<input id="find" type="search" placeholder="Find" aria-label="Find"><span id="count" class="note"></span></div>
+		<div class="tools"><span id="sources" role="group" aria-label="Show the messages from"></span>
+			<label><input type="checkbox" id="polling"> Also what the fan asks the bridge</label><label><input type="checkbox" id="ours"> Only the add-on and its answers</label></div>
+		<div id="traffic" tabindex="0"></div>
+		<p class="note">Click on a message to see what it means. The fan asks the bridge something many times each second, so those messages are hidden at first. <a href="/api/bus/first" download="first.tsv">Save the first messages after the start</a></p></section>
+	<section class="card"><h2>Send a message</h2>
+		<div class="bar"><p>For testing. The add-on refuses messages that it doesn't know or that can harm the unit. Settings also need the permission under <b>Settings</b>, and overrides can't be sent here. This is off after every restart.</p><button id="injection"></button></div>
+		<form id="inject" class="tools" hidden>
+			<label>To <select name="to"><option value="fan">Fan</option><option value="bridge">Bridge</option></select></label>
+			<span data-to="fan"><label>Class <input name="class" value="2401" size="5"></label> <label>Type <select name="type"><option value="4">Query</option><option value="5">Report</option><option value="6">Change</option></select></label>
+				<label>Data <input name="data" size="30" placeholder="hexadecimal"></label></span>
+			<span data-to="bridge" hidden><label>Node <input name="node" type="number" min="1" max="255" value="3"></label> <label>Register <input name="register" value="A028" size="5"></label>
+				<label>Number <input name="count" type="number" min="1" max="16" value="1"></label> <label>New value <input name="value" type="number" min="0" max="65535" placeholder="empty: read"></label></span>
+			<button>Send</button></form></section>
+	<div class="pair"><section class="card"><h2>Bus</h2><table id="bus"></table></section>
+	<section class="card"><h2>Add-on</h2><table id="info"></table></section></div>
 </div>
 </main>
 
 <script>
 const $ = id => document.getElementById(id)
-const messages = []
 let info = {}, socket, unit = {}
 
 function say(text) {
@@ -664,9 +708,6 @@ function show() {
 	showAlerts()
 	showLists()
 	showSetup()
-	if ($('debug').hidden) return
-	const {addon, device = {}, status = {}, zones: z = {}, overrides = {}, remotes = []} = unit
-	table($('raw'), [...Object.entries(device), ...Object.entries(status), ...Object.entries(z), ['overrides', overrides], ...remotes.map(r => ['remote ' + r.node, r])])
 }
 
 // ---- the other screens
@@ -676,6 +717,644 @@ function append(element, lines, limit = 500) {
 	element.append(...lines.map(([text, bad]) => make('div', {textContent: text, className: bad ? 'bad' : ''})))
 	while (element.childElementCount > limit) element.firstChild.remove()
 	if (atEnd) element.scrollTop = element.scrollHeight
+}
+
+// ---- the messages on the bus and what their bytes mean
+
+const kTunnel = 0x4F3A
+const kClasses = {
+	0x10E0: 'Device', 0x10E1: 'Serial number', 0x10E2: 'Article', 0x22F3: 'Boost', 0x2400: 'Status format', 0x2401: 'Status', 0x2410: 'Setting', 0x31D9: 'RF fan status', 0x31DA: 'RF status',
+	0x4101: 'Virtual remote', 0x413F: 'Clock', 0x4200: 'Fault counts', 0x4205: 'Fault history', 0x4210: 'Counters', 0x4ABC: 'Restart', 0x4F30: 'Override', 0x4F31: 'Display content', 0x4F32: 'Menu layout',
+	0x4F33: 'Menu item', 0x4F34: 'Dialog', 0x4F35: 'Firmware block', 0x4F36: 'Start the bootloader', 0x4F37: 'Start the application', 0x4F38: 'Settings image', 0x4F3A: 'Registers', 0x4F3B: 'USB carrier',
+	0x4F3D: 'Filter reset key', 0x4F3F: 'State variables', 0x4F40: 'Wireless telegram', 0x4F41: 'Wireless devices',
+}
+const kClassNotes = {
+	0x4F3C: 'The display asks this now and then. The fan never answers it.', 0x413F: 'The fan ignores this message.', 0x10E1: 'The fan always answers 01 to 08, not a real serial number.',
+	0x4F36: 'The fan restarts into its bootloader.', 0x4F35: 'Only the bootloader takes this.', 0x4F37: 'Only the bootloader takes this.',
+	...Object.fromEntries([0x10E2, 0x31DA, 0x31D9, 0x4101].map(n => [n, 'This fan ignores it.'])),
+}
+const kTypes = {0: 'query', 1: 'report', 2: 'change', 4: 'query', 5: 'report', 6: 'change'}
+const kAddresses = {0x80: 'display', 0x82: 'fan', 0xB0: 'service tool over USB'}
+const kNodes = {1: 'Bridge', 2: 'House', 3: 'Living zone', 4: 'Sleeping zone'}
+const kExceptions = {1: 'function not supported', 2: 'no such register', 3: 'value not accepted', 4: 'device failure', 5: 'register known, no value'}
+const kFunctions = {
+	3: 'read registers', 4: 'read input registers', 6: 'write one register', 0x10: 'write registers', 0x41: 'update of the bridge: start or end', 0x42: 'update of the bridge: block of firmware', 0x66: 'report changed registers',
+}
+const kModeCodes = {0: 'off', 1: 'low', 2: 'medium', 3: 'high', 0x15: 'away', 0x16: 'absolute minimum', 0x17: 'absolute maximum', 0x18: 'auto', 0x19: 'auto-night'}
+for (let n = 4; n < 11; n++) kModeCodes[n] = 'speed ' + n
+for (let n = 11; n < 21; n++) kModeCodes[n] = 'timer ' + (n - 10)
+
+const hex = (n, digits = 2) => n.toString(16).toUpperCase().padStart(digits, '0')
+const spaced = bytes => bytes.map(b => hex(b)).join(' ')
+const number = bytes => bytes.reduce((sum, b) => sum * 256 + b, 0)
+const lowFirst = bytes => number([...bytes].reverse())
+const signed = (n, size) => n >= 2 ** (8 * size - 1) ? n - 2 ** (8 * size) : n
+const ascii = bytes => String.fromCharCode(...bytes).split('\0')[0].trim()
+const faultCode = n => n ? ({0: 'W', 1: 'B', 2: 'E'})[Math.min(2, Math.floor((n - 1) / 50))] + String(n > 100 ? n - 100 : n > 50 ? n - 50 : n).padStart(2, '0') : 'none'
+const amountOf = (n, unit = '') => (Math.abs(n) < 1e6 ? String(Number(n.toPrecision(6))) : Math.round(n).toLocaleString('en').replaceAll(',', ' ')).replace('-', '−') + (unit && ' ' + unit)
+
+// A value of 4 bytes with its data type: bit 7 is the sign, bits 4 to 6 the size, and bits 0 to 3 the scale.
+const kScales = [1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, .1, .01, 1, 1, 1, 256, 2]
+const sizeOf = type => ({0: 1, 1: 2, 2: 4, 7: 4})[type >> 4 & 7] ?? 4
+function typed(bytes, type) {
+	if ((type >> 4 & 7) === 7) return new DataView(Uint8Array.from(bytes).buffer).getFloat32(0)
+	const size = sizeOf(type), n = number(bytes.slice(4 - size))
+	return (type & 128 ? signed(n, size) : n) / kScales[type & 15]
+}
+function typeName(type) {
+	const scale = type & 15, size = sizeOf(type)
+	return (type >> 4 & 7) === 7 ? 'floating point' : `${type & 128 ? 'signed' : 'unsigned'}, ${size} byte${size > 1 ? 's' : ''}, ` +
+		(scale === 15 ? 'in halves' : scale === 12 ? 'on or off' : scale < 9 ? `in steps of ${amountOf(1 / kScales[scale])}` : `scale ${scale}`)
+}
+
+// ---- the registers of the bridge and its nodes: name, kind, and note
+
+const kIdentity = {
+	40000: ['RF ID, low part', 'id'], 40001: ['RF ID, high part', 'id', 'the ID is the low byte of this, then 9C40'], 40002: ['Device type', 'hex'], 40004: ['Firmware version', 'hex'], 40009: ['Year', 'u'],
+	40010: ['Day and month', 'date'], ...Object.fromEntries([0, 1, 2, 3, 4].map(i => [40011 + i, ['Name', 'text']])), 40021: ['Sensor type ID, low word', 'hex'], 40022: ['Sensor type ID, high word', 'hex'],
+	40100: ['Last heard by the bridge', 's', 'seconds ago'], 40109: ['Signal', 'dBm'],
+}
+const kZoneRegisters = {
+	41000: ['Demand', '%', 'used in auto and auto-night'], 41006: ['Mode', 'mode', 'the sequence number goes up to repeat a command'], 41010: ['CO₂ of the zone', 'ppm'], 41013: ['Timer, minutes left', 'min'],
+	41018: ['Mode of the node', 'mode', 'inferred'], 42000: ['Status bits', 'bits'], 42001: ['Extract fan speed', '%'], 42002: ['Supply fan speed', '%'], 42101: ['Extract temperature', '°C'],
+	42103: ['Outside air temperature (T_blend)', '°C'], 42105: ['Outside air temperature (T_blend)', '°C'], 42107: ['Exhaust temperature', '°C'], 42109: ['Humidity inside', '%'], 42110: ['Humidity outside', '%'],
+	42111: ['CO₂', 'ppm'], 42113: ['Air quality', '%'], 42114: ['Learning of remotes', 'learn'], 42115: ['Speeds that the unit has', 'caps'], 42118: ['Bypass open', '%'], 42119: ['Supply flow', 'flow'],
+	42121: ['Extract flow', 'flow'], 42124: ['Air quality is based on', 'basis'], 43000: ['Inhabitants', 'u', 'setting 34'], 43001: ['Floors', 'u', 'setting 85'],
+	44001: ['Longest time out of auto', 'min', 'setting 82'], 45025: ['Longest time out of auto', 'min', 'setting 82'], 45018: ['Lowest speed', 'rpm', 'setting 0'], 45019: ['Lowest value of setting 0', 'rpm'],
+	45020: ['Lowest speed at all', 'rpm'], 45021: ['Highest speed', 'rpm', 'setting 1'], 45022: ['Highest value of setting 1', 'rpm'], 45023: ['Full scale of the motor', 'rpm'],
+}
+const kRemoteRegisters = {41000: ['Demand of the device', '%'], 41020: ['Button', 'mode', 'the sequence number goes up with every press'], 41021: ['Timer button', 'min'], 41300: ['CO₂', 'ppm']}
+const kBridgeRegisters = {
+	42000: ['Speed of the serial line', 'baud'], 42100: ['Counter of this hour', 'u', 'about one for each poll round, inferred'], 42101: ['Counter of the hour before', 'u'], 42102: ['Value of this hour', 'float', 'meaning unknown'],
+	42104: ['Value of the hour before', 'float', 'meaning unknown'], 43901: ['Number of nodes', 'u'], ...Object.fromEntries([...Array(9).keys()].map(i => [43902 + i, ['Node in the list', 'u']])),
+	46000: ['Update', 'u', '2 starts the update of the bridge, inferred'],
+}
+const isWide = kind => kind === 'float' || kind === '°C' || kind === 'flow' // two registers, the low word first
+const registerInfo = (node, n) => (node === 1 ? kBridgeRegisters : node < 5 ? kZoneRegisters : kRemoteRegisters)[n] ?? kIdentity[n]
+
+function registerValue(kind, words) {
+	const [w, high] = words
+	if (kind === 'float' || kind === '°C') {
+		const v = typed([high >> 8, high & 255, w >> 8, w & 255], 0x70)
+		return Number.isNaN(v) ? 'not set' : v.toFixed(2).replace('-', '−') + (kind === 'float' ? '' : ' °C')
+	}
+	if (kind === 'flow') return w === 0xFFFF && high === 0x7FFF ? 'not available' : amountOf(high * 65536 + w)
+	if (kind === 'mode') return (kModeCodes[w & 255] ?? 'code ' + hex(w & 255)) + (w >> 8 ? `, sequence number ${w >> 8}` : '')
+	if (kind === 'hex') return hex(w, 4)
+	if (kind === 'id') return hex(w & (w < 256 ? 255 : 65535), w < 256 ? 2 : 4)
+	if (kind === 'dBm') return amountOf(signed(w, 2), 'dBm')
+	if (kind === 'date') return w ? `day ${w >> 8}, month ${w & 255}` : 'not set'
+	if (kind === 'text') return `"${ascii([w >> 8, w & 255])}"`
+	if (w === 0xFFFF) return ({learn: 'off', '%': 'none'})[kind] ?? 'not available'
+	if (kind === 'learn') return w ? String(w) : 'running'
+	if (kind === 'bits') return [w & 1 && 'frost protection', w & 2 && 'filter warning', w & ~3 && 'unknown bits ' + hex(w & ~3, 4)].filter(Boolean).join(', ') || 'none set'
+	if (kind === 'caps') return `${hex(w, 4)}, auto-night ${w & 8 ? 'allowed' : 'not allowed'}`
+	if (kind === 'basis') return w === 0x40 ? 'CO₂' : hex(w, 4)
+	if (kind === 'baud') return w === 9 ? '115200 baud' : 'code ' + w
+	return amountOf(w, kind === 'u' ? '' : kind)
+}
+
+// Consecutive registers: {n, words, name, value, note}
+function registers(node, first, words) {
+	const out = []
+	for (let i = 0; i < words.length;) {
+		const n = first + i, before = registerInfo(node, n - 1)
+		let [name, kind, note = ''] = registerInfo(node, n) ?? [], size = isWide(kind) ? 2 : 1
+		if (i + size > words.length) [size, kind, note] = [1, 'hex', 'low word only'] // the question was for only half of it
+		const own = words.slice(i, i + size)
+		if (!kind && isWide(before?.[1])) [name, note] = [before[0], 'high word only']
+		out.push({n, words: own, name, note, value: kind ? registerValue(kind, own) : hex(own[0], 4) + (own[0] === 0xFFFF ? '' : ` = ${own[0]}`)})
+		i += size
+	}
+	return out
+}
+
+function registerLabel(node, n, count = 1) {
+	const names = [...new Set(registers(node, n, Array(Math.min(count, 125)).fill(0)).map(r => r.name).filter(Boolean))]
+	return hex(n, 4) + (names.length ? ' ' + names.slice(0, 3).join(', ') + (names.length > 3 ? ' and more' : '') : '')
+}
+const nodeName = n => kNodes[n] ?? `Node ${n}` + (unit.remotes?.find(r => r.node === n)?.name ? ` (${unit.remotes.find(r => r.node === n).name})` : '')
+
+function crc16(bytes) {
+	let crc = 0xFFFF
+	for (const b of bytes) {
+		crc ^= b
+		for (let i = 0; i < 8; i++) crc = crc & 1 ? crc >> 1 ^ 0xA001 : crc >> 1
+	}
+	return [crc & 255, crc >> 8]
+}
+function crc8(bytes) {
+	let crc = 255
+	for (const b of bytes) {
+		crc ^= b
+		for (let i = 0; i < 8; i++) crc = crc & 128 ? (crc << 1 ^ 7) & 255 : crc << 1
+	}
+	return crc
+}
+
+const word = (f, at) => f[at] << 8 | f[at + 1]
+const wordsIn = bytes => Array.from({length: bytes.length >> 1}, (_, i) => word(bytes, 2 * i))
+const isWhole = f => f.length > 4 && crc16(f.slice(0, -2)).join() === f.slice(-2).join()
+
+// Whether a Modbus message has the length that its function and its own counts ask for.
+function isShaped(f, answer) {
+	const size = f.length, code = f[1]
+	if (code & 128) return size === 5
+	if ((code === 3 || code === 4) && (size !== 8 || answer)) return size === 5 + f[2] && !(f[2] & 1)
+	if (code === 3 || code === 4 || code === 6) return size === 8
+	if (code === 0x10) return size === 8 || (size > 9 && size === 9 + f[6] && f[6] === 2 * word(f, 4))
+	return code !== 0x66 || size === 5 + 4 * f[2]
+}
+const answers = (f, ask) => ask && f[0] === ask[0] && (f[1] & 127) === ask[1] && isShaped(f, true) && (f[1] & 128 || (f[1] !== 3 && f[1] !== 4) || f[2] === 2 * ask[5])
+
+// ---- the parts of a message. Each decoder gets the data and accounts for every byte: add(bytes, name, value, note)
+
+const kStatus = [ // name, bytes, signed, divisor, unit, and note
+	['Fault', 1, 0, 1, 'fault'], ['Operating mode', 1, 0, 1, 'mode'], ['Outside sensor temperature', 2, 1, 100, '°C'], ['Outside air temperature (T_blend)', 2, 1, 100, '°C'], ['Supply flow', 2, 0, 10, 'm³/h'],
+	['Supply temperature', 2, 1, 100, '°C'], ['Extract temperature', 2, 1, 100, '°C'], ['Exhaust temperature', 2, 1, 100, '°C'], ['Extract flow', 2, 0, 10, 'm³/h'], ['Relative fan speed', 1, 0, 2, '%'],
+	['Absolute fan speed', 1, 0, 2, '%'], ['Control hysteresis', 1, 0, 1, 'K'], ['Cooling timer', 1, 0, 1, 'h', 'how long the house is cooled'], ['Heating timer', 1, 0, 1, 'h', 'how long the house is heated'],
+	['Supply mass flow', 2, 0, 100, 'kg/h'], ['Extract mass flow', 2, 0, 100, 'kg/h'], ['Bypass position', 1, 0, 2, '%', '100 = closed for heat recovery, 0 = fully open'], ['Desired temperature', 1, 0, 1, '°C'],
+	['Frost hysteresis', 1, 0, 10, 'K'], ['Frost valve', 2, 0, 1, 'steps', 'closed at 1400, opens toward 0'], ['Hours of too cold air', 2, 0, 1, 'h'], ['Lower speed because of frost', 2, 0, 1, 'rpm'],
+	['Frost sample timer', 2, 0, 1, 'min'], ['Fan speed, measured', 2, 0, 1, 'rpm'], ['Extract flow probe, heated sensor', 2, 1, 100, '°C'], ['Supply flow probe, heated sensor', 2, 1, 100, '°C'], ['Desired flow', 2, 0, 1, 'm³/h'],
+	['Busy adjusting', 1, 0, 1, ''], ['Fan current', 2, 0, 1, 'mA', 'the name in the service tool, doubtful'], ['Desired fan current', 2, 0, 1, 'mA'], ['Highest humidity', 1, 0, 2, '%', '127.5 = none'], ['Highest CO₂', 2, 0, 1, 'ppm', '65535 = none'],
+]
+const kOverrideItems = [ // name and unit
+	['Hold time of all overrides', 's'], ['Extract temperature', '°C'], ['Outside sensor temperature', '°C'], ['Supply temperature', '°C'], ['CEC', '°C'], ['Outside air temperature (T_blend)', '°C'], ['Supply flow probe, heated sensor', '°C'],
+	['Exhaust temperature', '°C'], ['Extract flow probe, heated sensor', '°C'], ['Supply flow', 'm³/h'], ['Extract flow', 'm³/h'], ['Flow measurement', ''], ['3-speed switch', ''], ['Fan speed', 'rpm'], ['Fan on or off', ''],
+	['Relative fan speed', '%'], ['Absolute fan speed', '%'], ['Frost valve', '%'], ['Bypass', '%'], ['Sleeping zone valve', '%'], ['Living zone valve', '%'], ['Frost valve', 'steps'], ['Bypass', 'steps'], ['Sleeping zone valve', 'steps'],
+	['Living zone valve', 'steps'], ['Frost valve, voltage', 'V'], ['Bypass, voltage', 'V'], ['Sleeping zone valve, voltage', 'V'], ['Living zone valve, voltage', 'V'], ['tWDrawEnergy', 'h'], ['tAddEnergy', 'h'], ['tEfrost', 'h'], ['tFrost;Sample', 'h'],
+]
+const kRunCounters = [
+	['Operating days', 'days', 'clears the run time'], ['Operating hours', 'h', 'clears the run time'], ['Filter timer', 'days', 'filter cleaned'], ['Filter cleaned', 'times', 'filter replaced'], ['Lifespan', 'h', 'clears the lifespan'],
+]
+const kMotor = {0: 'version', 1: 'command 01', 5: 'read item', 0x0C: 'start', 0x0D: 'stop', 0x0E: 'set speed', 0x12: 'five values'}
+const kMotorItems = {
+	1: 'state', 3: 'error bits', 4: 'error bits', 7: 'temperature', 8: 'temperature', 34: 'percentage', 36: 'percentage', 39: 'speed', 40: 'speed', 41: 'speed', 42: 'measured speed', 43: 'speed', 44: 'speed asked for',
+}
+// Two bits for each icon: the lower one for on, and the higher one for blinking. Null: no icon reacts.
+const kIconBits = ['drop', 'filter', null, null, 'moon', 'sun', 'flame', 'frost', 'bar 2', 'bar 3', 'gear', 'hand', 'clock', 'thermometer', 'fan', 'bar 1']
+const kIconNotes = {filter: 'W01 is up', frost: 'frost protection', gear: 'a warning or fault is up', clock: 'a boost is running', fan: 'the fan runs'}
+const kLedColors = ['white', 'red', 'yellow', 'blue', 'green']
+const kLedPatterns = ['off', 'steady', 'blinks, 1 s on and 1 s off', 'short flash every few seconds', 'blinks fast, 0.25 s on and off']
+const kMenus = ['temperatures', 'desired temperature', 'speed levels', 'zone set-up', 'filter']
+const kMenuNotes = {'0.0': 'T_blend, the air after the frost valve', '0.1': 'extract temperature', '1.0': 'setting 5', '2.0': 'setting 0', '2.1': 'setting 2', '2.2': 'setting 1', '4.0': '1 = filter cleaned', '4.1': '1 = filter replaced'}
+const kDialogs = {0x00100000: 'zone: learn', 0x10100000: 'zone: set', 0x10500000: 'zone: check'}
+
+// The settings that the add-on doesn't use. The calibration of the factory stays out of the page.
+const kOtherSettings = {14: 'Set-up helper', 17: 'Reserved', 25: 'Reserved', 28: 'Mass balance', 46: 'Sample time of the balance, not used', 47: 'Desired efficiency, not used', 48: 'Highest bypass flow, not used', 49: 'T_blend for the highest bypass flow, not used'}
+const isCalibration = i => (i >= 36 && i <= 44) || (i >= 57 && i <= 81)
+let settingNames = []
+const settingName = i => settingNames[i]?.name ?? kOtherSettings[i] ?? (isCalibration(i) ? 'Calibration' : 'unknown')
+
+const iconsIn = d => kIconBits.flatMap((name, i) => {
+	const bits = number(d.slice(0, 4)) / 4 ** i & 3
+	return bits ? [[name ?? 'bit ' + 2 * i, bits > 1]] : []
+})
+const clockTime = d => new Date(Date.UTC(2002, 0, 1) + number(d.slice(1, 5)) * 1000).toISOString().slice(0, 19).replace('T', ' ')
+
+// d is a value, the lowest, the highest, the step, and the data type.
+function addRange(add, d, unit) {
+	for (const [i, name] of ['Lowest', 'Highest', 'Step'].entries()) add(d.slice(4 * i + 4, 4 * i + 8), name, amountOf(typed(d.slice(4 * i + 4, 4 * i + 8), d[16]), unit))
+	add([d[16]], 'Data type', typeName(d[16]))
+}
+
+// Each returns false when it doesn't know the length. kind is 4 for a query, 5 for a report, and 6 for a change.
+const kDecoders = {
+	0x10E0(add, d, kind, from) {
+		if (d.length !== 9) return false
+		add(d.slice(0, 2), 'Fixed', spaced(d.slice(0, 2)), 'meaning unknown')
+		add([d[2]], 'Group', d[2], ({7: 'fan', 4: 'display'})[d[2]])
+		add([d[3]], 'Type', d[3], from === 'display' ? 'the fan checks for 5 and 6' : d[2] === 7 && d[3] === 1 ? 'HRU ECO 250/300' : '')
+		add([d[4]], 'Hardware', d[4])
+		add([d[5]], 'Firmware', d[5], d[2] === 7 && d[3] === 1 && d[5] === 10 ? 'v3.11.2' : '')
+		add([d[6]], 'Unknown', d[6])
+		add(d.slice(7), 'Number', hex(word(d, 7), 4), word(d, 7) === 0x63F9 ? 'in the name of the firmware file, HMI_63F9.bin' : 'meaning unknown')
+	},
+	0x2400(add, d) {
+		if (d.length !== kStatus.length) return false
+		for (const [i, b] of d.entries()) add([b], kStatus[i][0], typeName(b))
+	},
+	0x2401(add, d) {
+		if (d.length !== kStatus.reduce((sum, field) => sum + field[1], 0)) return false
+		let at = 0
+		for (const [name, size, isSigned, divisor, unit, note] of kStatus) {
+			const raw = d.slice(at, at += size), n = isSigned ? signed(number(raw), size) : number(raw), isBroken = unit === '°C' && n === -0x8000
+			add(raw, name, unit === 'fault' ? faultCode(n) : unit === 'mode' ? Object.values(kModes)[n]?.[0] ?? n : amountOf(n / divisor, unit), isBroken ? 'no reading: the sensor is open or shorted' : note)
+		}
+	},
+	0x2410(add, d, kind) {
+		if (d.length !== 19) return false
+		const i = d[17], unit = settingNames[i]?.unit
+		if (kind === 5 && isCalibration(i)) add(d.slice(0, 17), 'Value', 'not decoded', 'calibration of the factory')
+		else if (kind === 5) {
+			add(d.slice(0, 4), 'Value', amountOf(typed(d.slice(0, 4), d[16]), unit), i === 12 ? 'the fan answers with ten times the value' : '')
+			addRange(add, d, unit)
+		} else if (kind === 6) {
+			add(d.slice(0, 4), 'New value', number(d.slice(0, 4)), 'without scale: the data type of the setting has it')
+			add(d.slice(4, 17), 'Not used', '')
+		} else add(d.slice(0, 17), 'Not used', '')
+		add([i], 'Setting', `${i}, ${settingName(i)}`)
+		add([d[18]], 'Not used', '')
+	},
+	0x22F3(add, d) {
+		if (d.length !== 4) return false
+		add([d[0]], 'Unit', ['minutes', 'hours'][d[0] >> 6] ?? 'unknown')
+		add([d[1]], 'Duration', d[1], 'the fan stops at 30 minutes')
+		add(d.slice(2), 'Not used', '')
+	},
+	0x413F(add, d) {
+		if (d.length !== 7) return false
+		add([d[0]], 'Unknown', d[0])
+		add(d.slice(1, 5), 'Time', clockTime(d), 'seconds since 2002, local time')
+		add(d.slice(5), 'Unknown', spaced(d.slice(5)))
+	},
+	0x4200(add, d, kind) {
+		if (d.length !== 7) return false
+		add([d[0]], 'Number of counters', d[0])
+		for (const [i, name] of ['B01', 'B02', 'B03', 'B04', 'B05', 'E01'].entries()) add([d[i + 1]], name, kind === 6 ? d[i + 1] === 1 ? 'clear' : 'leave' : `${d[i + 1]} times`)
+	},
+	0x4205(add, d, kind) {
+		if (!(kind === 4 && d.length === 2) && !(kind === 5 && d.length === 52)) return false
+		add([d[0]], 'First entry', d[0])
+		add([d[1]], 'Number of entries', d[1])
+		if (kind === 4) return
+		for (let i = 0; i < Math.min(d[1], 10); i++) {
+			const entry = d.slice(2 + 5 * i, 7 + 5 * i)
+			add(entry, `Entry ${d[0] + i}`, entry[0] ? `${faultCode(entry[0])} after ${(number(entry.slice(1)) / 86400).toFixed(2)} days of operation` : 'empty')
+		}
+		if (d[1] < 10) add(d.slice(2 + 5 * d[1]), 'Not asked for', 'left over from another message')
+	},
+	0x4210(add, d, kind) {
+		if (d.length !== 11) return false
+		add([d[0]], 'Number of counters', d[0])
+		for (const [i, [name, unit, reset]] of kRunCounters.entries()) add(d.slice(1 + 2 * i, 3 + 2 * i), name, kind === 6 ? word(d, 1 + 2 * i) === 1 ? reset : 'leave' : amountOf(word(d, 1 + 2 * i), unit))
+	},
+	0x4ABC(add, d) {
+		if (d.length !== 1) return false
+		add(d, 'What', ['restart', 'write the defaults, then restart'][d[0]] ?? 'unknown', d[0] === 1 ? 'a factory reset, inferred' : '')
+	},
+	0x4F30(add, d, kind) {
+		const [name, unit] = kOverrideItems[d[0]] ?? []
+		if ((d.length !== 1 && d.length !== 19) || !name) return false
+		add([d[0]], 'Item', `${d[0]}, ${name}${unit ? ` (${unit})` : ''}`, d[0] >= 17 && d[0] <= 20 ? '100 = closed, 0 = open' : '')
+		if (d.length === 1) return
+		if (kind === 6) {
+			add(d.slice(1, 5), 'New value', number(d.slice(1, 5)), 'without scale')
+			add(d.slice(5, 18), 'Not used', '')
+		} else {
+			add(d.slice(1, 5), 'Value', amountOf(typed(d.slice(1, 5), d[17]), unit), d[0] ? 'the value of the override, not of the part itself' : '')
+			addRange(add, d.slice(1), unit)
+		}
+		add([d[18]], 'Override', d[18] ? 'on' : 'off')
+	},
+	0x4F31(add, d) {
+		if (d.length !== 16) return false
+		const icons = iconsIn(d), bars = icons.filter(([name]) => name.startsWith('bar')).length
+		add(d.slice(0, 4), 'Icons', icons.map(([name, blinks]) => name + (blinks ? ' blinking' : '')).join(', ') || 'none', 'two bits for each icon: on, and blinking')
+		for (const [name] of icons) if (kIconNotes[name]) add([], name, kIconNotes[name])
+		if (bars) add([], 'Bars', (icons.some(([name]) => name === 'clock') ? ['at least 10 minutes left', 'at least 20 minutes left', '30 minutes left'] : ['low', 'medium or auto', 'high'])[bars - 1])
+		add([d[4]], 'Color of the LED', kLedColors[d[4]] ?? `${d[4]}, off`)
+		add([d[5]], 'Pattern of the LED', kLedPatterns[d[5]] ?? `${d[5]}, not seen lit`)
+		add(d.slice(6, 10), 'Number', d[10] === 0x61 ? 'none' : amountOf(typed(d.slice(6, 10), d[10])))
+		add([d[10]], 'Data type', d[10] === 0x61 ? 'no number' : typeName(d[10]))
+		add(d.slice(11), 'Text', ascii(d.slice(11)))
+	},
+	0x4F32(add, d) {
+		if (d.length !== 9 && d.length !== 11) return false
+		const items = ['', 'desired temperature', 'speed levels', d.length === 11 ? 'zones' : 'filter', 'filter']
+		add([d[0]], 'Items in menu 0', d[0], 'temperatures; the layout of this message is inferred')
+		add([d[1]], 'Number of other menus', d[1])
+		add([d[2]], 'Items in menu 1', d[2], items[1])
+		for (let at = 3, i = 2; at < d.length - 2; at += 2, i++) {
+			add([d[at]], 'Menu', d[at])
+			add([d[at + 1]], `Items in menu ${d[at]}`, d[at + 1], items[i])
+		}
+		add(d.slice(-2), 'Unknown', spaced(d.slice(-2)), 'other values change nothing on the display')
+	},
+	0x4F33(add, d, kind) {
+		if (d.length !== 2 && d.length !== 29) return false
+		add([d[0]], 'Menu', `${d[0]}, ${kMenus[d[0]] ?? 'unknown'}`)
+		add([d[1]], 'Item', d[1])
+		if (d.length === 2) return
+		const unit = ascii(d.slice(24)).replace('RPM', 'rpm')
+		add(d.slice(2, 6), kind === 6 ? 'New value' : 'Value', amountOf(typed(d.slice(2, 6), d[18]), unit), kMenuNotes[`${d[0]}.${d[1]}`])
+		addRange(add, d.slice(2), unit)
+		add(d.slice(19, 24), 'Label', ascii(d.slice(19, 24)))
+		add(d.slice(24), 'Unit', ascii(d.slice(24)) || 'none')
+	},
+	0x4F34(add, d, kind, from) {
+		if (d.length !== 32) return false
+		const dialog = number(d.slice(1, 5)), answer = from === 'display'
+		if (answer) add([d[0]], 'Answer', ({3: 'select', 4: 'leave', 5: 'value changed'})[d[0]] ?? d[0], 'in the zone set-up')
+		else add([d[0]], 'What', ({0: 'close the dialog', 2: 'open or update the dialog'})[d[0]] ?? d[0])
+		add(d.slice(1, 5), 'Dialog', (!answer && kDialogs[dialog]) || hex(dialog, 8))
+		add(d.slice(5, 9), 'Value', number(d.slice(5, 9)), answer ? 'in the zone set-up: 3 = next item, 1 = previous item' : '')
+		for (const [i, name] of ['Lowest', 'Highest', 'Step'].entries()) add(d.slice(9 + 4 * i, 13 + 4 * i), name, number(d.slice(9 + 4 * i, 13 + 4 * i)), 'inferred')
+		add([d[21]], 'Unknown', d[21])
+		add(d.slice(22, 27), 'First text', ascii(d.slice(22, 27)))
+		add(d.slice(27), 'Second text', ascii(d.slice(27)))
+	},
+	0x4F35(add, d, kind) {
+		if (kind === 5 && d.length === 1) return add(d, 'Result', d[0] ? 'taken' : 'refused')
+		if (d.length < 2) return false
+		add(d.slice(0, 2), 'Block', word(d, 0))
+		add(d.slice(2), 'Data', d.length > 2 ? 'firmware' : 'none: this ends the transfer, inferred')
+	},
+	0x4F38(add, d, kind) {
+		if (kind !== 5 || d.length < 3) return false
+		add(d.slice(0, 2), 'Place in the image', word(d, 0))
+		add([d[2]], 'Number of bytes', d[2], d[2] ? '' : '0 = the end')
+		if (d.length > 3) add(d.slice(3), 'Data', 'chip ID, 110 settings, and a CRC')
+	},
+	0x4F3A(add, d, kind, from, ask, part) {
+		if (d.length < 2) return false
+		add([d[0]], 'To', ({1: 'the motor controller of the fan', 2: 'the RF bridge (Modbus)'})[d[0]] ?? 'unknown')
+		if (d[0] === 2 && d.length > 5) addModbus(add, part, d.slice(1), ask, from === 'display')
+		else if (d[0] === 1) addMotor(add, part, d.slice(1))
+		else add(d.slice(1), 'Data', 'unknown')
+	},
+	0x4F3B(add, d, kind, from, ask, part) {
+		if (d.length < 2) return false
+		add([d[0]], 'Piece', `${d[0] >> 2 & 7} of ${d[0] >> 5}`)
+		if (d[0] >> 5 === 1 && d.length > 7) addMessage(add, part, d.slice(1), 'service tool', null, 'Message inside')
+		else add(d.slice(1), 'Data', 'part of a message', 'at most 54 bytes in each piece')
+	},
+	0x4F3D(add, d) {
+		if (d.length !== 1 && d.length !== 2) return false
+		add([d[0]], 'Key', ({1: 'arrow up: reset W01, filter cleaned', 2: 'arrow down: reset W02, filter replaced'})[d[0]] ?? d[0])
+		if (d.length === 2) add([d[1]], 'Result', ['nothing to reset: the warning isn\'t up', 'done', 'unknown key'][d[1]] ?? d[1])
+	},
+	0x4F40(add, d) {
+		if (!d.length) return false
+		add([d[0]], 'Kind', ({0xA5: 'sensor', 0xD4: 'teach-in', 0xD5: 'contact', 0xF6: 'rocker switch'})[d[0]] ?? 'unknown', 'EnOcean, inferred')
+		if (d.length > 1) add(d.slice(1), 'Telegram', 'not decoded')
+	},
+	0x4F41(add, d, kind) {
+		const what = {0xFE: 'start learn mode, 120 s', 0xFF: 'stop learn mode', 0xEE: 'act on the current mode'}[d[1]]
+		if (d.length !== 9) return false
+		if (what && kind !== 4) {
+			add([d[0]], 'Not used', '')
+			add([d[1]], 'What', what)
+			add(d.slice(2), 'Not used', '')
+			return
+		}
+		add([d[0]], 'Devices learned', d[0])
+		add([d[1]], 'Place in the table', d[1])
+		add(d.slice(2), 'Entry', d.slice(2).every(b => b === 255) ? 'empty' : spaced(d.slice(2)), 'layout unknown')
+	},
+}
+
+// answer: it comes from the bridge. ask: the question of an answer, which doesn't name its registers itself.
+function addModbus(add, part, f, ask, answer) {
+	part('Modbus')
+	const code = f[1], body = f.slice(2, -2), end = f.slice(-2)
+	add([f[0]], 'Node', `${f[0]}, ${nodeName(f[0])}`)
+	if (!isWhole(f)) return add(f.slice(1), 'Rest', 'not a whole message', 'the checksum doesn\'t fit')
+	add([code], 'Function', (kFunctions[code & 127] ?? `${hex(code & 127)}, unknown`) + (code & 128 ? ', refused' : ''), code === 0x66 ? 'Itho\'s own; the node sends it without a question' : '')
+	if (!isShaped(f, answer)) {
+		add(body, 'Data', 'not decoded', 'the length doesn\'t fit the function')
+		return add(end, 'Checksum', 'correct', 'CRC-16')
+	}
+	const addRegisters = (first, words, at, single) => {
+		for (const r of registers(f[0], first, words)) {
+			add(f.slice(at, at += 2 * r.words.length), single ? r.name ?? 'Unknown' : `${hex(r.n, 4)} ${r.name ?? 'Unknown'}`, r.value, single ? r.note : [r.n, r.note].filter(Boolean).join(' · '))
+		}
+	}
+	let sections = false
+	const start = title => { part(title); sections = true }
+	if (code & 128) add([f[2]], 'Reason', kExceptions[f[2]] ?? 'code ' + f[2])
+	else if ((code === 3 || code === 4) && f.length === 8 && !answer) {
+		add(f.slice(2, 4), 'First register', registerLabel(f[0], word(f, 2)), String(word(f, 2)))
+		add(f.slice(4, 6), 'Number of registers', word(f, 4))
+		if (word(f, 4) > 1) for (const r of registers(f[0], word(f, 2), Array(Math.min(word(f, 4), 125)).fill(0))) add([], hex(r.n, 4), r.name ?? 'Unknown', 'asked for')
+	} else if (code === 3) {
+		add([f[2]], 'Number of bytes', f[2])
+		if (ask?.[0] === f[0] && ask[1] === 3 && 2 * word(ask, 4) === f[2]) {
+			start('Registers')
+			addRegisters(word(ask, 2), wordsIn(f.slice(3, -2)), 3)
+		} else add(f.slice(3, -2), 'Values', wordsIn(f.slice(3, -2)).map(w => hex(w, 4)).join(' '), 'the question isn\'t in the log, so the registers aren\'t known')
+	} else if (code === 6) {
+		add(f.slice(2, 4), 'Register', registerLabel(f[0], word(f, 2)), word(f, 2) + (answer ? '; repeated as confirmation' : ''))
+		sections = true
+		addRegisters(word(f, 2), [word(f, 4)], 4, true)
+	} else if (code === 0x10) {
+		add(f.slice(2, 4), 'First register', registerLabel(f[0], word(f, 2), word(f, 4)), String(word(f, 2)))
+		add(f.slice(4, 6), 'Number of registers', word(f, 4), f.length > 8 ? '' : 'confirms the write')
+		if (f.length > 8) {
+			add([f[6]], 'Number of bytes', f[6])
+			start('Registers')
+			addRegisters(word(f, 2), wordsIn(f.slice(7, -2)), 7)
+		}
+	} else if (code === 0x66) {
+		add([f[2]], 'Number of registers', f[2])
+		start('Registers')
+		for (let at = 3; at < f.length - 5; at += 4) {
+			const [r] = registers(f[0], word(f, at), [word(f, at + 2)])
+			add(f.slice(at, at + 4), `${hex(r.n, 4)} ${r.name ?? 'Unknown'}`, r.value, [r.n, r.note].filter(Boolean).join(' · '))
+		}
+	} else if (code === 0x41 && body.length >= 6) {
+		add(f.slice(2, 4), 'Step', ({1: 'start', 3: 'end'})[word(f, 2)] ?? word(f, 2))
+		add(f.slice(4, 8), word(f, 2) === 3 ? 'Length of the file' : 'Zero', word(f, 6) * 65536 + word(f, 4), 'low word first')
+		if (f.length > 10) add(f.slice(8, -2), 'Rest', '')
+	} else if (code === 0x42 && body.length > 6) {
+		add(f.slice(2, 6), 'Place in the file', word(f, 4) * 65536 + word(f, 2), 'low word first')
+		add([f[6]], 'Zero', f[6])
+		add([f[7]], 'Number of bytes', f[7])
+		add(f.slice(8, -2), 'Data', 'encrypted firmware')
+	} else if (body.length) add(body, 'Data', 'unknown')
+	if (sections) part('Modbus checksum')
+	add(end, 'Checksum', 'correct', 'CRC-16')
+}
+
+function addMotor(add, part, f) {
+	part('Motor controller')
+	if (f.length < 4 || f.length !== f[1] + 3 || crc8(f.slice(0, -1)) !== f.at(-1)) return add(f, 'Data', 'not a whole message')
+	const reply = f[0] === 0x82, d = f.slice(3, -1), item = lowFirst(d.slice(0, 2))
+	add([f[0]], 'Direction', reply ? 'reply' : 'question')
+	add([f[1]], 'Length', f[1])
+	add([f[2]], 'Command', kMotor[f[2]] ?? `${hex(f[2])}, unknown`)
+	if (d.length && f[2] === 5) reply ? add(d, 'Value', lowFirst(d), 'low byte first; the question says of what') : add(d, 'Item', `${item}, ${kMotorItems[item] ?? 'unknown'}`)
+	else if (d.length > 1 && !reply && (f[2] === 0x0C || f[2] === 0x0E)) {
+		const at = f[2] === 0x0C ? 1 : 0
+		if (at) add([d[0]], 'Unknown', '')
+		add(d.slice(at, at + 2), 'Speed', `${Math.round(lowFirst(d.slice(at, at + 2)) * 2515 / 0x3FFF)} rpm`, '16383 = 2515 rpm')
+		if (d.length > at + 2) add(d.slice(at + 2), 'Rest', 'unknown')
+	} else if (d.length) add(d, 'Data', 'unknown')
+	add([f.at(-1)], 'Checksum', 'correct', 'CRC-8')
+}
+
+function addMessage(add, part, f, source, ask, title = 'I²C message') {
+	part(title)
+	if (f.length < 7 || f.length !== f[5] + 7) return add(f, 'Data', 'not a whole message')
+	const id = word(f, 2) & 0x7FFF, d = f.slice(6, -1), own = source === 'add-on'
+	add([f[0]], 'To', kAddresses[f[0]] ?? 'address ' + hex(f[0]), source === 'answer' ? 'the add-on listens to this address too' : '')
+	add([f[1]], 'From', own ? 'add-on' : kAddresses[f[1]] ?? 'address ' + hex(f[1]), own ? 'it uses the address of the display' : '')
+	// The add-on speaks as the display to the fan, and as the fan to the bridge.
+	const from = own ? f[0] === 0x82 ? 'display' : 'fan' : source === 'service tool' ? source : f[1] === 0x80 ? 'display' : f[1] === 0x82 ? 'fan' : ''
+	add(f.slice(2, 4), 'Message', `${hex(id, 4)} ${kClasses[id] ?? 'unknown'}`, kClassNotes[id])
+	add([f[4]], 'Type', kTypes[f[4]] ?? `${f[4]}, unknown`)
+	add([f[5]], 'Data length', f[5])
+	if (d.length) {
+		part(id === kTunnel ? 'Tunnel' : kClasses[id] ?? 'Data')
+		if ((kDecoders[id]?.(add, d, f[4], from, ask, part) ?? !!kDecoders[id]) === false) add(d, 'Data', 'not decoded', 'no known layout of this length')
+		part('I²C checksum')
+	}
+	add([f.at(-1)], 'Checksum', number(f) >= 0 && f.reduce((sum, b) => sum + b, 0) % 256 === 0 ? 'correct' : 'wrong')
+}
+
+// [[title, [[bytes, name, value, note], ...]], ...]
+function decode(f, source, ask) {
+	const parts = []
+	addMessage((bytes, name, value, note = '') => { parts.at(-1)[1].push([spaced(bytes), name, String(value), note]) }, title => parts.push([title, []]), f, source, ask)
+	return parts.filter(([, rows]) => rows.length)
+}
+
+// ---- one line for each message
+
+function modbusLine(f, ask, answer) {
+	const node = nodeName(f[0]), code = f[1], n = word(f, 2)
+	const list = all => [...all.filter(r => r.name), ...all.filter(r => !r.name)].slice(0, 3).map(r => `${r.name ?? hex(r.n, 4)} ${r.name ? r.value : hex(r.words[0], 4)}`).join(', ') + (all.length > 3 ? ` and ${all.length - 3} more` : '')
+	if (!isShaped(f, answer)) return `${node}: function ${hex(code)}`
+	if (code & 128) return `${node} refuses: ${kExceptions[f[2]] ?? 'code ' + f[2]}`
+	if ((code === 3 || code === 4) && f.length === 8 && !answer) return `${node}: read ${registerLabel(f[0], n, word(f, 4))}`
+	if (code === 3) return ask?.[0] === f[0] && 2 * word(ask, 4) === f[2] ? `${node}: ${list(registers(f[0], word(ask, 2), wordsIn(f.slice(3, -2))))}` : `${node} answers ${wordsIn(f.slice(3, -2)).map(w => hex(w, 4)).join(' ')}`
+	if ((code === 0x10 && f.length === 8) || (code === 6 && answer)) return `${node} took the write to ${hex(n, 4)}`
+	if (code === 6) return `${node}: write ${list(registers(f[0], n, [word(f, 4)]))}`
+	if (code === 0x10) return `${node}: write ${list(registers(f[0], n, wordsIn(f.slice(7, -2))))}`
+	if (code === 0x66) return `${node} reports ${list(Array.from({length: f[2]}, (_, i) => registers(f[0], word(f, 3 + 4 * i), [word(f, 5 + 4 * i)])[0]))}`
+	return `${node}: function ${hex(code)}`
+}
+
+function summary(m) {
+	if (!m.state) return m.bytes === '00' ? 'A single 00: the fan had sent nothing for 30 s' : `${m.f.length} bytes, damaged: the length or the checksum is wrong`
+	const {f, class: id, type, data: d} = m, fromDisplay = m.own ? f[0] === 0x82 : f[1] === 0x80
+	const rows = () => decode(f, m.own ? 'add-on' : '').find(([title]) => title === kClasses[id])?.[1] ?? [], pick = names => names.map(name => rows().find(row => row[1] === name)).filter(Boolean).map(([, name, value]) => `${name} ${value}`).join(', ')
+	if (id === kTunnel) return d[0] === 2 && isWhole(d.slice(1)) ? modbusLine(d.slice(1), m.ask, fromDisplay) : d[0] === 1 ? `Motor controller: ${kMotor[d[3]] ?? 'unknown'}` : `${d.length} bytes`
+	if (id === 0x4F31 && d.length === 16) return `${d[10] === 0x61 ? '' : amountOf(typed(d.slice(6, 10), d[10])) + ' '}${ascii(d.slice(11))}, icons: ${iconsIn(d).map(([name]) => name).join(', ') || 'none'}`
+	if (id === 0x4F33 && d.length === 29) return `${ascii(d.slice(19, 24)) || `${d[0]}.${d[1]}`} ${type === 6 ? 'set to' : 'is'} ${amountOf(typed(d.slice(2, 6), d[18]), ascii(d.slice(24)))}`
+	if (id === 0x4F33 && d.length === 2) return `Menu ${d[0]}, item ${d[1]}`
+	if (id === 0x4F30 && kOverrideItems[d[0]] && (d.length === 1 || d.length === 19)) {
+		const [name, unit] = kOverrideItems[d[0]]
+		if (d.length === 1) return `${d[0]}, ${name}`
+		if (d[0] === 0) return type === 6 && !d[18] ? 'Release all overrides' : `${name}: ${number(d.slice(1, 5))} s`
+		if (type === 6) return `${name}: ${d[18] ? `on, ${number(d.slice(1, 5))} without scale` : 'release'}`
+		return `${name}: ${d[18] ? 'on' : 'off'}, ${amountOf(typed(d.slice(1, 5), d[17]), unit)}`
+	}
+	if (id === 0x2410 && d.length === 19) {
+		const name = `${d[17]}, ${settingName(d[17])}`
+		return type === 5 ? name + (isCalibration(d[17]) ? '' : ': ' + amountOf(typed(d.slice(0, 4), d[16]), settingNames[d[17]]?.unit)) : type === 6 ? `${name}: ${number(d.slice(0, 4))} without scale` : name
+	}
+	if (id === 0x2401 && type === 5) return pick(['Operating mode', 'Fan speed, measured', 'Outside air temperature (T_blend)', 'Fault'])
+	if (id === 0x10E0 && type === 5) return pick(['Group', 'Type', 'Hardware', 'Firmware'])
+	if (id === 0x4F34 && d.length === 32) return `${!fromDisplay && d[0] === 0 ? 'closed ' : fromDisplay ? 'answer ' : ''}${ascii(d.slice(22, 27))} ${ascii(d.slice(27))}`
+	if (id === 0x413F && d.length === 7) return clockTime(d)
+	if ([0x4200, 0x4210, 0x4F3D, 0x4F41, 0x4ABC, 0x22F3, 0x4205].includes(id) && d.length) return rows().filter(([, name]) => !/^(Number of|Not |First)/.test(name)).slice(0, 6).map(([, name, value]) => `${name} ${value}`).join(', ')
+	return d.length ? `${d.length} byte${d.length > 1 ? 's' : ''}` : ''
+}
+
+const asked = {} // the last question for each node of the bridge, and of the add-on for each class of the fan
+let sending = '' // the message from the form that isn't on the bus yet
+
+function parse([ms, state, bytes]) {
+	const f = bytes.match(/../g)?.map(x => parseInt(x, 16)) ?? [], m = {ms, state, bytes, f, data: [], source: 'Other'}
+	if (!state) return m
+	Object.assign(m, {class: word(f, 2) & 0x7FFF, type: f[4], data: f.slice(6, -1), own: state === 2})
+	m.source = m.own ? 'Add-on' : f[1] === 0x82 ? 'Fan' : f[1] !== 0x80 ? 'Other' : m.class === kTunnel ? 'Bridge' : 'Display' // the display passes on what the bridge says
+	if (m.own && sending && bytes.startsWith(sending)) {
+		m.mine = true
+		sending = ''
+	}
+	const rtu = m.class === kTunnel && m.data[0] === 2 && isWhole(m.data.slice(1)) && m.data.slice(1)
+	if (rtu && rtu[1] !== 0x66 && m.source !== 'Bridge') asked['node' + rtu[0]] = {rtu, own: m.own, mine: m.mine}
+	else if (rtu && answers(rtu, asked['node' + rtu[0]]?.rtu)) {
+		const question = asked['node' + rtu[0]]
+		Object.assign(m, {ask: question.rtu, answer: question.own, mine: question.mine})
+	} else if (m.own) asked[m.class] = m
+	else if (m.source === 'Fan' && m.type === 5 && asked[m.class]) {
+		Object.assign(m, {answer: true, mine: asked[m.class].mine})
+		delete asked[m.class]
+	}
+	return m
+}
+
+function details(m) {
+	const parts = m.state ? decode(m.f, m.own ? 'add-on' : m.answer ? 'answer' : '', m.ask) : []
+	return make('div', {className: 'details'}, make('code', {textContent: spaced(m.f)}), ...parts.flatMap(([title, rows]) => [make('h3', {textContent: title}),
+		...rows.map(row => make('div', {}, ...row.map((value, i) => make(['code', 'span', 'b', 'small'][i], {textContent: value}))))]))
+}
+
+// ---- the log of these messages
+
+const messages = [], kRows = 500
+let drawn = 0, received = 0, held = false
+
+function onBus(list) {
+	messages.push(...list.map(parse))
+	received += list.length
+	if (messages.length > 100000) messages.splice(0, 25000)
+	drawLog()
+}
+
+const isShown = m => {
+	const words = $('find').value.toLowerCase().split(/\s+/).filter(Boolean)
+	if (!$('source' + m.source).checked) return false
+	if (!$('polling').checked && m.class === kTunnel && !m.own && !m.answer) return false
+	if ($('ours').checked && !m.own && !m.answer) return false
+	const all = words.length && `${m.source} ${kClasses[m.class] ?? ''} ${hex(m.class ?? 0, 4)} ${kTypes[m.type] ?? ''} ${summary(m)} ${m.bytes}`.toLowerCase()
+	return words.every(word => all.includes(word))
+}
+
+function drawRow(m) {
+	const row = make('details', {className: m.mine ? 'mine' : m.state ? '' : 'bad'}, make('summary', {},
+		...[(m.ms / 1000).toFixed(3), m.source, m.state ? `${kClasses[m.class] ?? hex(m.class, 4)}${m.type === 5 ? '' : ' ' + (kTypes[m.type] ?? '')}` : '', summary(m)].map(value => make('span', {textContent: value}))))
+	row.classList.add('from' + m.source)
+	row.ontoggle = () => { // an open message would scroll away
+		if (row.open && row.childElementCount === 1) row.append(details(m))
+		if (row.open) hold(true)
+	}
+	return row
+}
+
+function drawLog(again = false) {
+	$('count').textContent = `${received} since this page was opened`
+	if ($('debug').hidden || (held && !again)) return
+	const log = $('traffic'), atEnd = again || log.scrollTop + log.clientHeight >= log.scrollHeight - 20
+	const from = again ? 0 : Math.max(0, messages.length - (received - drawn)), rows = []
+	for (let i = messages.length - 1; i >= from && rows.length < kRows; i--) if (isShown(messages[i])) rows.unshift(drawRow(messages[i]))
+	drawn = received
+	if (again) log.replaceChildren()
+	log.append(...rows)
+	while (log.childElementCount > kRows) log.firstChild.remove()
+	if (atEnd) log.scrollTop = log.scrollHeight
+}
+
+function hold(on) {
+	if (held === on) return
+	held = on
+	$('hold2').textContent = held ? 'Follow the log' : 'Hold the log'
+	if (!held) drawLog(true)
+}
+
+async function openDebug() {
+	drawLog(true)
+	if (!settingNames.length) try {
+		for (const s of await (await fetch('/api/settings')).json()) settingNames[s.index] = s
+		drawLog(true)
+	} catch { settingNames = [] }
+}
+
+// The bytes of the message in the form, without the checksum. Null if they aren't right.
+function composed(form) {
+	const read = name => form.elements[name].value.replace(/\s|0x/gi, ''), bytesOf = value => /^([0-9a-f]{2})*$/i.test(value) ? value.match(/../g)?.map(x => parseInt(x, 16)) ?? [] : null
+	const word = value => /^[0-9a-f]{1,4}$/i.test(value) ? [parseInt(value, 16) >> 8, parseInt(value, 16) & 255] : null
+	if (form.elements.to.value === 'fan') {
+		const kind = word(read('class')), data = bytesOf(read('data'))
+		return kind && data && data.length <= 128 ? [0x82, 0x80, kind[0] | 0x80, kind[1], Number(form.elements.type.value), data.length, ...data] : null
+	}
+	const register = word(read('register')), count = Number(form.elements.count.value), value = form.elements.value.value.trim(), node = Number(form.elements.node.value)
+	if (!register || !(node >= 1 && node <= 255) || (value && !(value >= 0 && value <= 65535))) return null
+	const rtu = value ? [node, 16, ...register, 0, 1, 2, value >> 8, value & 255] : [node, 3, ...register, 0, count], data = [2, ...rtu, ...crc16(rtu)]
+	return [0x80, 0x80, kTunnel >> 8 | 0x80, kTunnel & 255, 5, data.length, ...data]
 }
 
 async function post(path, body) {
@@ -875,6 +1554,8 @@ async function refresh() {
 		table($('info'), Object.entries(rest))
 		table($('bus'), Object.entries(bus))
 		$('reading').textContent = bus.reading ? 'Pause reading' : 'Go on reading'
+		$('injection').textContent = bus.injection ? 'Stop sending' : 'Allow sending'
+		$('inject').hidden = !bus.injection
 		$('trial').hidden = !info.trial
 		$('left').textContent = Math.floor(info.trial_seconds / 60) + ' min ' + info.trial_seconds % 60 + ' s'
 		$('previous1').textContent = $('previous2').textContent = info.previous || 'nothing'
@@ -898,11 +1579,7 @@ function connect() {
 		results?.forEach(finish)
 		if (whole_log) $('lines').replaceChildren()
 		if (log.length) append($('lines'), log.map(text => [text, text.startsWith('E')]))
-		if (!bus.length) return
-		messages.push(...bus)
-		if (messages.length > 200000) messages.splice(0, 50000)
-		$('count').textContent = messages.length + ' messages since this page was opened'
-		append($('traffic'), bus.map(([ms, valid, bytes]) => [(ms / 1000).toFixed(3) + '  ' + bytes.replace(/../g, '$& '), !valid]))
+		if (bus.length) onBus(bus)
 	}
 	socket.onopen = () => {
 		if (connect.lost && !connect.expected) say('Connected again.')
@@ -926,12 +1603,28 @@ function navigate() {
 	for (const link of document.querySelectorAll('nav a')) link.hash === '#' + name ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current')
 	$('alerts').hidden = name !== 'unit'
 	if (name === 'settings') showSettings().catch(() => {})
-	for (const id of ['lines', 'traffic']) $(id).scrollTop = $(id).scrollHeight
+	if (name === 'debug') openDebug()
+	$('lines').scrollTop = $('lines').scrollHeight
 	scrollTo(0, 0)
 	show()
 }
 
 $('reading').onclick = () => post('/api/bus', {reading: !info.bus.reading})
+$('hold2').onclick = () => hold(!held)
+for (const source of ['Fan', 'Display', 'Bridge', 'Add-on', 'Other'])
+	$('sources').append(make('label', {className: 'from' + source}, make('input', {type: 'checkbox', id: 'source' + source, checked: true}), make('span', {textContent: source})))
+for (const input of [...$('sources').querySelectorAll('input'), $('ours'), $('find'), $('polling')]) input.oninput = () => drawLog(true)
+$('injection').onclick = () => post('/api/bus', {injection: !info.bus.injection})
+$('inject').onsubmit = async event => {
+	event.preventDefault()
+	const bytes = composed(event.target)
+	if (!bytes) return say('Check the fields. The class, the register, and the data are hexadecimal.')
+	hold(false)
+	sending = bytes.map(b => hex(b)).join('')
+	if (await command('inject', sending)) say('Sent.')
+	else sending = ''
+}
+$('inject').elements.to.onchange = () => { for (const part of $('inject').querySelectorAll('[data-to]')) part.hidden = part.dataset.to !== $('inject').elements.to.value }
 $('limit').onsubmit = event => {
 	event.preventDefault()
 	post('/api/bus', {demand_limit: Number(event.target.minutes.value)})
@@ -946,7 +1639,7 @@ $('release').onclick = () => press($('release'), 'overrides', 'release')
 for (const button of document.querySelectorAll('[data-firmware]'))
 	button.onclick = () => (!button.dataset.ask || confirm(button.dataset.ask)) && post('/api/firmware', {action: button.dataset.firmware})
 $('save').onclick = () => {
-	const text = messages.map(([ms, valid, bytes]) => `${ms}\t${valid ? 'ok' : 'bad'}\t${bytes}\n`).join('')
+	const text = messages.map(m => `${m.ms}\t${m.state ? 'ok' : 'bad'}\t${m.bytes}\n`).join('')
 	make('a', {href: URL.createObjectURL(new Blob([text])), download: 'bus.tsv'}).click()
 }
 $('upload').onclick = () => {

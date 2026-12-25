@@ -153,11 +153,25 @@ uint32_t Client::resetFilter(FilterAction action) { return command(jobs::resetFi
 uint32_t Client::clearFaultCounts() { return command(jobs::clearFaultCounts()); }
 uint32_t Client::clearFaultHistory() { return command(jobs::clearFaultHistory()); }
 
-Refusal Client::inject(const Frame &frame) {
-	const Refusal r = check(frame, state_.settings);
-	if (r == Refusal::None)
-		transmit(frame);
-	return r;
+Refusal Client::inject(const Frame &frame, uint32_t &id) {
+	id = 0;
+	if (frame.is(cls::kOverride, Type::Change))
+		return Refusal::Override;
+	if (const Refusal r = check(frame, state_.settings); r != Refusal::None)
+		return r;
+	const auto rtu = Rtu::parse(frame);
+	const bool changes = rtu ? !rtu->is(Function::Read) : frame.type() != static_cast<uint8_t>(Type::Query);
+	if (changes && !(state_.device && state_.device->isSupported()))
+		id = refuse(state_.device ? Reason::Unsupported : Reason::NotReady);
+	else if (frame.is(cls::kSetting, Type::Change) && !allowed_)
+		id = refuse(Reason::NotAllowed);
+	else if (injected_.size() >= kMaxCommands)
+		id = refuse(Reason::Busy);
+	else {
+		injected_.push_back(jobs::inject(frame));
+		id = injected_.back()->id = ++lastId_;
+	}
+	return Refusal::None;
 }
 
 void Client::enqueue(std::unique_ptr<Job> job) { commands_.push_back(std::move(job)); }
@@ -571,9 +585,12 @@ void Client::tick(Time now) {
 
 	switch (phase_) {
 	case Phase::Idle:
-		if (paused_ || waitUntil_)
+		if (waitUntil_ || (paused_ && injected_.empty()))
 			return;
-		if (!commands_.empty()) {
+		if (!injected_.empty()) {
+			job_ = std::move(injected_.front());
+			injected_.pop_front();
+		} else if (!commands_.empty()) {
 			job_ = std::move(commands_.front());
 			commands_.pop_front();
 		} else {

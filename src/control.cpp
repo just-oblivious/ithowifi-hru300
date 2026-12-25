@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cJSON.h>
+#include <charconv>
 #include <memory>
 
 #include <client.h>
@@ -99,6 +100,23 @@ std::string startSetting(Origin origin, const std::string &payload, std::vector<
 	return "";
 }
 
+// For debugging, on the page only: a message in hexadecimal, without its checksum.
+std::string startInjection(const std::string &payload, std::vector<uint32_t> &ids) {
+	std::vector<uint8_t> bytes;
+	for (size_t i = 0; i < payload.size(); i += 2) {
+		uint8_t b = 0;
+		const char *end = payload.data() + std::min(i + 2, payload.size());
+		if (std::from_chars(payload.data() + i, end, b, 16).ptr != payload.data() + i + 2)
+			return "the message isn't hexadecimal";
+		bytes.push_back(b);
+	}
+	uint32_t id = 0;
+	std::string problem = bus::inject(std::move(bytes), id);
+	if (problem.empty())
+		ids.push_back(id);
+	return problem;
+}
+
 std::string startReset(const std::string &command, const std::string &payload, std::vector<uint32_t> &ids) {
 	const bool filter = command == "filter";
 	if (filter && payload == "cleaned")
@@ -120,6 +138,8 @@ std::string start(Origin origin, const std::string &command, const std::string &
 		problem = startOverrides(payload, ids);
 	else if (command == "settings")
 		problem = startSetting(origin, payload, ids);
+	else if (command == "inject" && origin == Origin::Page)
+		problem = startInjection(payload, ids);
 	else if (command == "filter" || command == "faults")
 		problem = startReset(command, payload, ids);
 	else if (const auto node = command.starts_with("zone/") ? commands::findZone(command.substr(5)) : std::nullopt)

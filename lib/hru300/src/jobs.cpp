@@ -85,6 +85,30 @@ private:
 	bool sent_ = false;
 };
 
+class Inject : public Job {
+public:
+	explicit Inject(Frame frame) : frame_(frame) {}
+	Step next(Client &, const Frame *reply) override {
+		const auto rtu = Rtu::parse(frame_);
+		const bool toFan = frame_.dest() == kFan;
+		const bool answered = !toFan || frame_.type() == static_cast<uint8_t>(Type::Query); // the fan confirms no changes
+		if (asked_)
+			return !reply ? noReply() : Step::finish(answered ? Outcome::Done : Outcome::Sent);
+		asked_ = true;
+		Exchange e;
+		e.frame = frame_;
+		// An answer about a zone at another moment can overwrite a setting of the fan.
+		e.window = toFan ? Window::Fan : rtu->is(Function::Read) && node::isZone(rtu->node) ? Window::ZoneNode : Window::Bridge;
+		e.tries = 1;
+		e.expectsReply = answered;
+		return Step::send(e);
+	}
+
+private:
+	Frame frame_;
+	bool asked_ = false;
+};
+
 class ForwardMode : public Job {
 public:
 	ForwardMode(uint8_t node, uint16_t word) : node_(node), word_(word) {}
@@ -780,6 +804,7 @@ Frame filterReset(FilterAction action) {
 
 std::unique_ptr<Job> read(Frame query) { return std::make_unique<Read>(query); }
 std::unique_ptr<Job> send(Frame frame) { return std::make_unique<Send>(frame); }
+std::unique_ptr<Job> inject(Frame frame) { return std::make_unique<Inject>(frame); }
 std::unique_ptr<Job> readZone(uint8_t node) { return std::make_unique<ReadZone>(node); }
 std::unique_ptr<Job> readOverrides() { return std::make_unique<ReadOverrides>(); }
 std::unique_ptr<Job> readValves() { return std::make_unique<ReadValves>(); }
