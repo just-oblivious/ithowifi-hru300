@@ -149,4 +149,8 @@ const char *text(Refusal refusal) {
 	return "";
 }
 
+bool isAllowedWhilePairing(const Frame &frame) {
+	return frame.dest() == kFan && (frame.messageClass() == cls::kOverride || frame.is(cls::kStatus, Type::Query));
+}
+
 } // namespace hru

@@ -24,6 +24,7 @@ enum class Reason : uint8_t {
 	NotAllowed,    // overrides and settings are switched off
 	Unsupported,   // another unit or another fan firmware
 	Setup,         // the unit is in zone set-up
+	Pairing,       // the unit pairs or clears remotes and sensors
 	Calibrating,   // the fan may still be driving its valves to their end stops
 	Invalid,       // unknown item, or a value out of range
 	Busy,          // too many commands are waiting
@@ -90,6 +91,7 @@ public:
 	virtual ~Job() = default;
 	virtual Step next(Client &client, const Frame *reply) = 0;
 	uint32_t id = 0; // 0 for the client's own jobs, which report no result
+	bool whilePairing = false; // sends only what isAllowedWhilePairing()
 };
 
 struct Periods {
@@ -182,7 +184,10 @@ private:
 	Own &own(uint8_t node) { return own_[node - node::kHouse]; }
 	const Own &own(uint8_t node) const { return own_[node - node::kHouse]; }
 
-	uint32_t command(std::unique_ptr<Job> job, bool setupMatters = false);
+	// When a command has to wait for the user: never, while the unit pairs devices, or also during zone set-up.
+	enum class Blocked : uint8_t { Never, Pairing, Setup };
+
+	uint32_t command(std::unique_ptr<Job> job, Blocked blocked = Blocked::Pairing);
 	uint32_t refuse(Reason reason);
 	void advance(const Frame *reply);
 	void attempt();
@@ -197,6 +202,8 @@ private:
 	void sendDemand(uint8_t node, uint8_t percent);
 	void onFanRestart();
 	void watchTimers();
+	void watchPairing();
+	std::unique_ptr<Job> takeJob(std::deque<std::unique_ptr<Job>> &queue);
 	void restoreAfterRestart();
 	void pickPoll();
 	std::unique_ptr<Job> makePoll(Poll poll);
@@ -218,6 +225,7 @@ private:
 	bool fanWasSilent_ = false;
 	Time restartedAt_ = 0;
 	Time valvesReadyAt_ = 0;
+	bool demandsLost_ = false; // pairing may have cost the fan the add-on's demands
 	Time restoreAt_ = 0; // when to give the fan its modes and demands back, 0 for never
 	bool seenLiving_ = false, seenSleeping_ = false;
 

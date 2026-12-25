@@ -64,13 +64,13 @@ static void test_zones() {
 	expect(Refusal::None, report(node::kHouse, reg::kDemand, 100));
 	expect(Refusal::Demand, report(node::kHouse, reg::kDemand, 101));
 	expect(Refusal::Timer, report(node::kHouse, reg::kTimer, 31));
-	expect(Refusal::Register, report(node::kLiving, reg::kPairing, 0));
+	expect(Refusal::Register, report(node::kLiving, reg::kZoneSetup, 0));
 	expect(Refusal::Register, report(node::kBridge, reg::kMode, 0x0118));
 	expect(Refusal::Register, report(6, reg::kDemand, 10));
 	expect(Refusal::Register, writeRegister(node::kLiving, 0xA000, 1));
 	const Register secondIsBad[] = {{reg::kDemand, 10}, {reg::kMode, 0x0100}};
 	expect(Refusal::Mode, reportRegisters(node::kLiving, secondIsBad));
-	expect(Refusal::None, readRegisters(node::kLiving, reg::kPairing, 1));
+	expect(Refusal::None, readRegisters(node::kLiving, reg::kZoneSetup, 1));
 }
 
 static void test_messages() {

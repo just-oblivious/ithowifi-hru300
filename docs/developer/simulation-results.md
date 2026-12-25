@@ -2,7 +2,13 @@
 
 The protocol library ran in a simulation of the unit. The simulation and the test program aren't in this repository.
 
-Run of 2026-12-25: 572 checks, no failures.
+Last run on 2026-12-25: 572 checks, 3 failures. All three were on the bad bus, and the version without the silence during pairing fails them in the same way:
+
+- After a timer for the house, the fan didn't run faster.
+- The state didn't follow a change on the display within 10 s.
+- The simulated bridge didn't come back after its silence, so the next mode was `not_confirmed`. This differs from one start of the simulation to the next.
+
+An earlier run on the same day had no failures.
 
 ## Setup
 
@@ -38,6 +44,8 @@ For comparison, 21 of 79 queries failed on a real unit.
 | Blocked messages | none reached the bus |
 | The fan, the display, and the library start together | the first query came after the fan's first request to a node, also on the bad bus |
 | Several minutes of mode changes during normal reading | the display didn't restart, and settings 34, 82, and 85 kept their values |
+| Learning in the wireless menu and in the zone menu, and clearing all devices | Nothing went to the bridge meanwhile. Commands were refused at once, and an override was renewed. The new list of devices was there within 13 s. |
+| Recordings of a real unit played into the library: two pairing sessions, a clearing of all devices, and 17 minutes without pairing | The library was silent during pairing and clearing, and never in the 17 minutes. |
 
 Commands that the unit confirmed took 2.7 s on the perfect bus and 4.5 s on the bad bus (median). The slowest took 16 s.
 

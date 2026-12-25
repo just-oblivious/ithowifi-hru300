@@ -21,12 +21,17 @@ public:
 
 	bool isPolling(Time now) const { return lastPoll_ && now - *lastPoll_ < kPollingStopped; }
 	uint8_t polledNode() const { return node_; }
+	// The fan pairs or clears remotes and sensors. It then asks the bridge for its list of devices about every second, and
+	// otherwise only when it starts. A message to the bridge now can cost the fan an answer.
+	bool isPairing(Time now) const { return lastPairing_ && now < *lastPairing_ + kPairingEnds; }
 
 	static constexpr Time kPollingStopped = 4 * kSecond;
+	static constexpr Time kPairingEnds = 2 * kSecond;
 
 private:
 	std::optional<Time> lastFrame_;
 	std::optional<Time> lastPoll_; // the fan's last request
+	std::optional<Time> lastPairing_;
 	bool answered_ = true;
 	uint8_t node_ = 0;
 	uint8_t previousNode_ = 0;

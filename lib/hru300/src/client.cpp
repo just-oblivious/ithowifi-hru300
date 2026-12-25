@@ -42,6 +42,7 @@ const char *text(Reason reason) {
 	case Reason::NotAllowed: return "overrides and settings are switched off";
 	case Reason::Unsupported: return "this unit or its firmware is not supported";
 	case Reason::Setup: return "the unit is in zone set-up";
+	case Reason::Pairing: return "the unit is pairing or clearing remotes and sensors";
 	case Reason::Calibrating: return "the valves may still be moving to their end stops after a start, try again in 90 s";
 	case Reason::Invalid: return "unknown item, or value out of range";
 	case Reason::Busy: return "too many commands are waiting";
@@ -81,16 +82,19 @@ uint32_t Client::refuse(Reason reason) {
 	return lastId_;
 }
 
-uint32_t Client::command(std::unique_ptr<Job> job, bool setupMatters) {
+uint32_t Client::command(std::unique_ptr<Job> job, Blocked blocked) {
 	if (!state_.device)
 		return refuse(Reason::NotReady);
 	if (!state_.device->isSupported())
 		return refuse(Reason::Unsupported);
-	if (setupMatters && state_.inSetup())
+	if (blocked != Blocked::Never && state_.pairing)
+		return refuse(Reason::Pairing);
+	if (blocked == Blocked::Setup && state_.inSetup())
 		return refuse(Reason::Setup);
 	if (commands_.size() >= kMaxCommands)
 		return refuse(Reason::Busy);
 	job->id = ++lastId_;
+	job->whilePairing = blocked == Blocked::Never;
 	commands_.push_back(std::move(job));
 	return lastId_;
 }
@@ -100,19 +104,19 @@ uint32_t Client::setMode(uint8_t node, ModeCode mode) {
 	if (!node::isZone(node) || mode == ModeCode::Timer || !isSafeMode(static_cast<uint8_t>(mode)) ||
 		(node == node::kHouse && !forHouse))
 		return refuse(Reason::Invalid);
-	return state_.duoZone ? command(jobs::setMode(node, mode, 0), true) : refuse(Reason::NotReady);
+	return state_.duoZone ? command(jobs::setMode(node, mode, 0), Blocked::Setup) : refuse(Reason::NotReady);
 }
 
 uint32_t Client::setTimer(uint8_t node, uint8_t minutes) {
 	if (!node::isZone(node) || (minutes != 10 && minutes != 20 && minutes != 30))
 		return refuse(Reason::Invalid);
-	return state_.duoZone ? command(jobs::setMode(node, ModeCode::Timer, minutes), true) : refuse(Reason::NotReady);
+	return state_.duoZone ? command(jobs::setMode(node, ModeCode::Timer, minutes), Blocked::Setup) : refuse(Reason::NotReady);
 }
 
 uint32_t Client::setDemand(uint8_t node, std::optional<uint8_t> percent) {
 	if (!node::isZone(node) || percent.value_or(0) > 100)
 		return refuse(Reason::Invalid);
-	return state_.duoZone ? command(jobs::setDemand(node, percent), true) : refuse(Reason::NotReady);
+	return state_.duoZone ? command(jobs::setDemand(node, percent), Blocked::Setup) : refuse(Reason::NotReady);
 }
 
 uint32_t Client::setOverrides(std::vector<OverrideValue> values, uint32_t holdSeconds) {
@@ -131,16 +135,16 @@ uint32_t Client::setOverrides(std::vector<OverrideValue> values, uint32_t holdSe
 	};
 	if (now_ < valvesReadyAt_ && std::ranges::any_of(values, isValve))
 		return refuse(Reason::Calibrating);
-	return command(jobs::setOverrides(std::move(values), holdSeconds));
+	return command(jobs::setOverrides(std::move(values), holdSeconds), Blocked::Never);
 }
 
 uint32_t Client::releaseOverride(uint8_t item) {
 	if (!allowed_)
 		return refuse(Reason::NotAllowed);
-	return findOverride(item) ? command(jobs::releaseOverride(item)) : refuse(Reason::Invalid);
+	return findOverride(item) ? command(jobs::releaseOverride(item), Blocked::Never) : refuse(Reason::Invalid);
 }
 
-uint32_t Client::releaseOverrides() { return allowed_ ? command(jobs::releaseOverrides()) : refuse(Reason::NotAllowed); }
+uint32_t Client::releaseOverrides() { return allowed_ ? command(jobs::releaseOverrides(), Blocked::Never) : refuse(Reason::NotAllowed); }
 
 uint32_t Client::writeSetting(uint8_t index, double value) {
 	if (!allowed_)
@@ -165,11 +169,14 @@ Refusal Client::inject(const Frame &frame, uint32_t &id) {
 		id = refuse(state_.device ? Reason::Unsupported : Reason::NotReady);
 	else if (frame.is(cls::kSetting, Type::Change) && !allowed_)
 		id = refuse(Reason::NotAllowed);
+	else if (state_.pairing && !isAllowedWhilePairing(frame))
+		id = refuse(Reason::Pairing);
 	else if (injected_.size() >= kMaxCommands)
 		id = refuse(Reason::Busy);
 	else {
 		injected_.push_back(jobs::inject(frame));
 		id = injected_.back()->id = ++lastId_;
+		injected_.back()->whilePairing = isAllowedWhilePairing(frame);
 	}
 	return Refusal::None;
 }
@@ -180,7 +187,7 @@ void Client::enqueueLow(std::unique_ptr<Job> job) { low_.push_back(std::move(job
 // ---- the bus ----
 
 bool Client::transmit(const Frame &frame) {
-	if (check(frame, state_.settings) != Refusal::None)
+	if (check(frame, state_.settings) != Refusal::None || (bus_.isPairing(now_) && !isAllowedWhilePairing(frame)))
 		return false;
 	echoes_.push_back({frame, now_ + kEchoLimit});
 	if (host_.send(frame))
@@ -311,8 +318,8 @@ void Client::decodeTunnel(const Frame &frame, const Rtu &rtu) {
 			return u16(rtu.body, 5 + 2 * (number - first));
 		};
 		// For the house this register is always 0.
-		if (const auto pairing = value(reg::kPairing); pairing && rtu.node != node::kHouse && state_.pairing != (*pairing == 0)) {
-			state_.pairing = *pairing == 0;
+		if (const auto setup = value(reg::kZoneSetup); setup && rtu.node != node::kHouse && state_.zoneSetup != (*setup == 0)) {
+			state_.zoneSetup = *setup == 0;
 			changed(Part::Device);
 		}
 		if (const auto word = value(reg::kMode)) {
@@ -503,13 +510,60 @@ void Client::watchTimers() {
 		if (!left)
 			house.timerEnd = 0;
 	}
-	if (!demandLimit_)
+	if (!demandLimit_ || state_.pairing)
 		return;
 	for (uint8_t node = node::kHouse; node <= node::kSleeping; node++)
 		if (own(node).demand && now_ - own(node).demandAt >= demandLimit_) {
 			own(node).demand.reset(); // so that this happens once
 			enqueue(jobs::setDemand(node, std::nullopt));
 		}
+}
+
+// ---- pairing ----
+
+void Client::watchPairing() {
+	const bool pairing = bus_.isPairing(now_);
+	if (pairing == state_.pairing)
+		return;
+	state_.pairing = pairing;
+	changed(Part::Device);
+	changed(Part::Status);
+	if (!pairing) {
+		demandsLost_ = true;
+		for (Own &mine : own_)
+			mine.repairedAt = 0; // the next reading of a zone gives the fan its mode again
+		for (const Poll poll : {Poll::Status, Poll::House, Poll::Living, Poll::Sleeping, Poll::Remotes})
+			due_[static_cast<size_t>(poll)] = now_;
+		return;
+	}
+	// The user's commands end now, because pairing can take hours. The client's own jobs wait.
+	const auto drop = [this](std::unique_ptr<Job> &job, Outcome outcome) {
+		if (!job || job->whilePairing)
+			return false;
+		if (job->id)
+			results_.push_back({job->id, outcome, Reason::Pairing});
+		return job->id != 0;
+	};
+	for (auto *queue : {&injected_, &commands_})
+		std::erase_if(*queue, [&](std::unique_ptr<Job> &job) { return drop(job, Outcome::Refused); });
+	if (job_ && !job_->whilePairing) {
+		drop(job_, Outcome::NotConfirmed);
+		if (polling_)
+			due_[static_cast<size_t>(*polling_)] = now_;
+		polling_.reset();
+		job_.reset();
+		phase_ = Phase::Idle;
+	}
+}
+
+// The first job of a queue, or while pairing the first one that may run.
+std::unique_ptr<Job> Client::takeJob(std::deque<std::unique_ptr<Job>> &queue) {
+	const auto it = std::ranges::find_if(queue, [this](const auto &job) { return !state_.pairing || job->whilePairing; });
+	if (it == queue.end())
+		return nullptr;
+	auto job = std::move(*it);
+	queue.erase(it);
+	return job;
 }
 
 // ---- restarts ----
@@ -579,26 +633,29 @@ void Client::tick(Time now) {
 	wasPolling_ = polling;
 	if (polling || now >= waitUntil_)
 		waitUntil_ = 0;
-	if (restoreAt_ && now >= restoreAt_)
+	watchPairing();
+	if (restoreAt_ && now >= restoreAt_ && !state_.inSetup())
 		restoreAfterRestart();
+	if (demandsLost_ && !state_.inSetup()) {
+		demandsLost_ = false;
+		// A sensor that has just joined reports 0 to the fan. After a start of the fan, restoreAfterRestart() does this.
+		for (uint8_t node = node::kHouse; node <= node::kSleeping && !restoreAt_; node++)
+			if (own(node).demand.value_or(0))
+				sendDemand(node, *own(node).demand);
+	}
 	watchTimers();
 
 	switch (phase_) {
 	case Phase::Idle:
 		if (waitUntil_ || (paused_ && injected_.empty()))
 			return;
-		if (!injected_.empty()) {
-			job_ = std::move(injected_.front());
-			injected_.pop_front();
-		} else if (!commands_.empty()) {
-			job_ = std::move(commands_.front());
-			commands_.pop_front();
-		} else {
+		job_ = takeJob(injected_);
+		if (!job_ && !paused_)
+			job_ = takeJob(commands_);
+		if (!job_ && !paused_) {
 			pickPoll();
-			if (!job_ && !low_.empty()) {
-				job_ = std::move(low_.front());
-				low_.pop_front();
-			}
+			if (!job_)
+				job_ = takeJob(low_);
 		}
 		if (job_)
 			advance(nullptr);
@@ -726,13 +783,17 @@ std::unique_ptr<Job> Client::makePoll(Poll poll) {
 }
 
 void Client::pickPoll() {
-	const auto first = std::ranges::min_element(due_);
+	auto first = std::ranges::min_element(due_);
+	if (state_.pairing) // the others wait
+		first = std::ranges::min(due_.begin() + static_cast<int>(Poll::Status), due_.begin() + static_cast<int>(Poll::Hold), {}, [](auto at) { return *at; });
 	if (*first > now_)
 		return;
 	const Poll poll = static_cast<Poll>(first - due_.begin());
 	job_ = makePoll(poll);
-	if (job_)
+	if (job_) {
 		polling_ = poll;
+		job_->whilePairing = poll == Poll::Status || poll == Poll::Hold;
+	}
 	if (poll == Poll::Settings)
 		*first = now_ + (settingsReadAt_ ? kSettingsCheck : kSecond);
 	else

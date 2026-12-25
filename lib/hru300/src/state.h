@@ -150,14 +150,15 @@ struct State {
 	std::array<OverrideState, 33> overrides; // by item
 	std::optional<uint32_t> holdTime;        // seconds left, or the hold time when no countdown runs
 	std::array<Zone, 3> zones;               // house, living, sleeping
-	bool pairing = false;
+	bool pairing = false;   // the fan pairs or clears remotes and sensors
+	bool zoneSetup = false; // the fan sets up the zones
 	bool duoZone = false;   // the fan polls the nodes of both zones
 	std::optional<bool> liveValves; // the patched fan firmware that reports the valve positions
 	std::vector<Remote> remotes;
 
 	Zone &zone(uint8_t node) { return zones[node - node::kHouse]; }
 	const Zone &zone(uint8_t node) const { return zones[node - node::kHouse]; }
-	bool inSetup() const { return pairing || (status && status->mode == OperatingMode::Setup); }
+	bool inSetup() const { return pairing || zoneSetup || (status && status->mode == OperatingMode::Setup); }
 };
 
 // Each returns empty when the data doesn't have the expected length.

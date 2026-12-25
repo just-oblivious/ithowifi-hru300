@@ -103,7 +103,7 @@ std::string status(const State &s) {
 	Object o;
 	if (s.status) {
 		const Status &x = *s.status;
-		o.add("fault", x.fault).text("mode", key(x.mode));
+		o.add("fault", x.fault).text("mode", key(s.pairing ? OperatingMode::Pairing : x.mode)); // the fan doesn't always tell it
 		o.maybe("outside_temperature", x.outsideTemperature).maybe("intake_temperature", x.intakeTemperature);
 		o.add("supply_flow", x.supplyFlow).maybe("supply_temperature", x.supplyTemperature);
 		o.maybe("extract_temperature", x.extractTemperature).maybe("exhaust_temperature", x.exhaustTemperature);

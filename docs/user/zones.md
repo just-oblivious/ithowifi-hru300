@@ -25,6 +25,10 @@ Send a JSON object to `hru300/zone/living/set`, `hru300/zone/sleeping/set`, or `
 
 [MQTT topics](mqtt-topics.md#zone) lists the modes. The outcome of the command arrives on `hru300/result`.
 
+## While you pair remotes
+
+While the unit pairs or clears remotes and sensors, the operating mode is **Pairing**. The add-on then refuses modes, demands, and timers, because its messages can disturb the pairing. Overrides keep working. Set the mode again about two seconds after you have left the menu of the unit.
+
 ## Modes that affect both zones
 
 - If you set one zone to auto-night, the other one follows. If you then set one zone to another mode, the other one goes to auto.

@@ -31,6 +31,10 @@ const char *text(Refusal refusal);
 
 Refusal check(const Frame &frame, const Settings &settings);
 
+// While the fan pairs devices, only these messages may go out: the query for its status, and overrides, which would
+// otherwise end after their hold time.
+bool isAllowedWhilePairing(const Frame &frame);
+
 // The mode codes that the fan can handle. Some of the others halt it.
 bool isSafeMode(uint8_t code);
 

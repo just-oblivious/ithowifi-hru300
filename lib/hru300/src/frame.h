@@ -29,6 +29,7 @@ inline constexpr uint16_t kOverride = 0x4F30;
 inline constexpr uint16_t kDisplayContent = 0x4F31;
 inline constexpr uint16_t kMenu = 0x4F33;
 inline constexpr uint16_t kTunnel = 0x4F3A;
+inline constexpr uint16_t kPairing = 0x4F41; // the wireless menu of the display
 } // namespace cls
 
 enum class Type : uint8_t { Query = 4, Report = 5, Change = 6 };

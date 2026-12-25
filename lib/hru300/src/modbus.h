@@ -26,8 +26,12 @@ inline constexpr uint16_t kZoneCo2 = 0xA032;
 inline constexpr uint16_t kTimer = 0xA035;
 inline constexpr uint16_t kButton = 0xA03C;
 inline constexpr uint16_t kSensorCo2 = 0xA154;
-inline constexpr uint16_t kPairing = 0xA482;
+inline constexpr uint16_t kZoneSetup = 0xA482; // the fan writes 0 while it sets up the zones
+inline constexpr uint16_t kLearn = 0x9C86;       // the fan writes 1 to let devices join a zone, and 200 to stop
+inline constexpr uint16_t kLearnStatus = 0x9C87;
+inline constexpr uint16_t kRemoveNode = 0xA987;
 inline constexpr uint16_t kNodeCount = 0xAB7D;
+inline constexpr uint16_t kNodeList = 0xAB7E;
 } // namespace reg
 
 inline constexpr uint16_t kNone = 0xFFFF; // a register without a value

@@ -14,14 +14,37 @@ constexpr Time kStagger = 3 * kMillisecond;
 // The fan stays away from a node for at least 0.53 s, and the answer has to come back within that time.
 constexpr Time kAfterLeaving = 100 * kMillisecond;
 
+// The display opens learning or clears all devices. This comes just before the fan's first message about it.
+bool startsPairing(const Frame &frame) {
+	const Bytes d = frame.data();
+	return frame.source() == kDisplay && frame.messageClass() == cls::kPairing && d.size() >= 2 && (d[1] == 0xFE || d[1] == 0xEE);
+}
+
+bool isAboutPairing(const Rtu &request) {
+	if (request.body.size() < 2)
+		return false;
+	switch (u16(request.body, 0)) {
+	case reg::kLearn:
+	case reg::kLearnStatus: return node::isZone(request.node);
+	case reg::kRemoveNode:
+	case reg::kNodeCount:
+	case reg::kNodeList: return request.node == node::kBridge;
+	default: return false;
+	}
+}
+
 } // namespace
 
 void BusTracker::onFrame(const Frame &frame, Time at) {
 	lastFrame_ = at;
+	if (startsPairing(frame))
+		lastPairing_ = at;
 	const auto rtu = Rtu::parse(frame);
 	if (!rtu)
 		return;
 	if (frame.source() == kFan) {
+		if (isAboutPairing(*rtu))
+			lastPairing_ = at;
 		lastPoll_ = at;
 		answered_ = false;
 		if (rtu->node != node_) {

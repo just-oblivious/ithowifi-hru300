@@ -53,6 +53,19 @@ The add-on shares address `0x80` with the display, so frames for the display arr
 | No reply from the fan | 500 ms timeout and a 300 ms pause. A command tries 10 times. A poll tries 4 times and comes back after 15 s. |
 | No reply from the bridge | The same timeout and pause, with 8 tries. |
 
+## Silence during pairing
+
+A message to the bridge while the fan pairs devices can cost the fan an answer. The client notices pairing by these signs:
+
+- The display sends class `0x4F41` with `00 FE` (learn) or `00 EE` (clear all).
+- The fan uses register `0x9C86` or `0x9C87` of a zone, or `0xA987`, `0xAB7D`, or `0xAB7E` of the bridge.
+
+Pairing ends 2 s after the last sign, so the client doesn't depend on a message that says so. The fan also reads its list of devices when it starts, which gives about 2 s of silence.
+
+During pairing, `Client::transmit` lets only overrides and the query for the status pass, because an override would otherwise end after its hold time. The client refuses all other commands with `Reason::Pairing`. A command that was running ends as `not_confirmed`, and its change may have reached the unit. Zone set-up blocks only modes, demands, and timers.
+
+Afterwards the client reads the zones and the list of devices, and gives the fan its modes and the add-on's demands again.
+
 ## Procedures that need more than one message
 
 **Modes.** The bridge gets a new mode first and the fan gets the same mode word after it, twice. The fan doesn't confirm a mode, so `done` means that the bridge has it. If the fan refuses a mode, it gives the bridge another one. The client therefore reads the zone at the end, and sends the mode to the fan again after that reading. A zone's mode goes out once more after the next one. The fan ignores a mode word that it already has.
