@@ -15,7 +15,9 @@ You can now [set the mode, the demand, or a timer](zones.md) and [reset the filt
 
 ## Allow overrides and settings
 
-With a wrong value, an [override](overrides.md) or a [setting](settings.md) can switch off the frost protection of the unit. The add-on therefore refuses both until you allow them.
+[Overrides](overrides.md) and [settings](settings.md) change how the unit works at a low level. The add-on refuses both until you allow them.
+
+**Warning:** A wrong value can damage the unit, switch off its protections, such as the one against frost, or upset the ventilation of your house. Only allow them if you know what you are doing.
 
 1. On the add-on's page, open **MQTT** or **Settings**.
 2. Click **Allow overrides and settings**, and confirm.

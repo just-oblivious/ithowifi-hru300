@@ -90,6 +90,7 @@
 	#led.blink { animation: blink var(--blink, 1s) step-end infinite }
 
 	/* settings */
+	.risk { border-left: 4px solid var(--bad); padding-left: .7rem; margin: 0 0 .7rem }
 	.bar { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem }
 	.bar > * { margin: 0 }
 	.bar p { flex: 1 1 20rem }
@@ -186,7 +187,8 @@
 
 <div class="screen" id="settings" hidden>
 	<section class="card"><h2>Settings of the unit</h2>
-	<div class="bar"><p>The unit keeps these after a power cut, so write down the old value before you change one. <span class="permission"></span></p><button class="control"></button></div></section>
+	<p class="risk"></p>
+	<div class="bar"><p>The unit keeps its settings after a power cut, so write down the old value before you change one. <span class="permission"></span></p><button class="control"></button></div></section>
 	<div id="settinglist"></div>
 </div>
 
@@ -203,7 +205,8 @@
 		<button>Store</button>
 	</form></section>
 	<section class="card"><h2>Overrides and settings</h2>
-	<p class="permission"></p><button class="control"></button></section>
+	<p class="risk"></p>
+	<div class="bar"><p class="permission"></p><button class="control"></button></div></section>
 	<section class="card"><h2>Demands</h2>
 	<form id="limit"><label>End a demand that isn't sent again within <input name="minutes" type="number" min="0" max="1440" value="0" required size="5"> minutes</label> (0: never) <button>Store</button></form></section>
 </div>
@@ -769,7 +772,9 @@ $('limit').onsubmit = event => {
 	event.preventDefault()
 	post('/api/bus', {demand_limit: Number(event.target.minutes.value)})
 }
-for (const button of document.querySelectorAll('.control')) button.onclick = () => (unit.addon?.control || confirm('Allow overrides and settings? With the wrong value, the unit can no longer protect its heat exchanger from frost.')) &&
+const kRisk = 'Overrides and settings change how the unit works at a low level. A wrong value can damage the unit, switch off its protections, such as the one against frost, or upset the ventilation of your house. Use them with care, and only if you know what you are doing.'
+for (const text of document.querySelectorAll('.risk')) text.append(make('b', {textContent: 'Warning: '}), kRisk)
+for (const button of document.querySelectorAll('.control')) button.onclick = () => (unit.addon?.control || confirm(`${kRisk}\n\nAllow overrides and settings?`)) &&
 	post('/api/bus', {control: !unit.addon?.control})
 for (const button of document.querySelectorAll('[data-filter]'))
 	button.onclick = () => confirm(`Did you ${button.dataset.filter === 'cleaned' ? 'clean' : 'replace'} the filter? You can't undo this.`) && press(button, 'filter', button.dataset.filter)

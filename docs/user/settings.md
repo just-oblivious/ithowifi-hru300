@@ -2,7 +2,7 @@
 
 The unit keeps its settings after a power cut. Write down the old value before you change one.
 
-**Warning:** The unit accepts almost any value, also one that doesn't suit your house. If you raise the frost protection times or lower the frost protection temperature, the heat exchanger can freeze. An installer has set the flows under "Commissioning" for your ducts.
+**Warning:** The unit accepts almost any value, also one that damages it or doesn't suit your house. Only change a setting if you know what it does. For example, if you raise the frost protection times or lower the frost protection temperature, the heat exchanger can freeze. An installer has set the flows under "Commissioning" for your ducts.
 
 ## Use the add-on's page
 

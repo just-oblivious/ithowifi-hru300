@@ -2,7 +2,7 @@
 
 An override replaces the value of a sensor, or sets the fan speed or a valve. The fan ends all overrides after their hold time, which is 10 minutes unless you choose another one. To keep an override on, send it again before that.
 
-**Warning:** The unit uses the outside air temperature for its frost protection. If you override it with a temperature that is too warm, the heat exchanger can freeze.
+**Warning:** The unit bases its control on these values, so a wrong one can damage it or upset the ventilation of your house. For example, the unit uses the outside air temperature for its frost protection. If you override it with a temperature that is too warm, or hold the frost valve closed in frost, the heat exchanger can freeze.
 
 First [connect the add-on to MQTT and allow overrides and settings](mqtt.md#allow-overrides-and-settings).
 
