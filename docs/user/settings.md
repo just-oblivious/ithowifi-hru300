@@ -4,7 +4,7 @@ The unit keeps its settings after a power cut. Write down the old value before y
 
 **Warning:** The unit accepts almost any value, also one that doesn't suit your house. If you raise the frost protection times or lower the frost protection temperature, the heat exchanger can freeze. An installer has set the flows under "Commissioning" for your ducts.
 
-First [connect the add-on to MQTT and allow changes](mqtt.md#allow-changes).
+First [connect the add-on to MQTT and allow overrides and settings](mqtt.md#allow-overrides-and-settings).
 
 ## Use Home Assistant
 

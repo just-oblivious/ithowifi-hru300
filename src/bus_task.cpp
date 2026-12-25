@@ -37,7 +37,7 @@ constexpr int64_t kAfterPowerCut = 90 * 1000000;    // the sensors have then rep
 constexpr int64_t kAfterRestart = 10 * 1000000;
 constexpr UBaseType_t kPriority = 15; // above the web server, below the WiFi task
 
-std::atomic<bool> control{false};
+std::atomic<bool> control{false}; // overrides and settings
 
 bool isReset(const hru::Frame &frame) {
 	return frame.is(hru::cls::kFaultCounts, hru::Type::Change) || frame.is(hru::cls::kFaultHistory, hru::Type::Change) ||
@@ -50,24 +50,27 @@ bool isSetting(const hru::Frame &frame) {
 	return info && info->writable;
 }
 
-// The library refuses changes until allowWrites(). This is a second lock that doesn't depend on it.
-bool mayLeave(const hru::Frame &frame) {
+// The library checks this too. This is a second lock that doesn't depend on it.
+bool mayLeave(const hru::Frame &frame, bool knownUnit) {
 	if (frame.messageClass() == hru::cls::kMenu) // even a query can change something here
-		return control && isReset(frame);
+		return knownUnit && isReset(frame);
 	const auto rtu = hru::Rtu::parse(frame);
 	const bool forZone = rtu && hru::node::isZone(rtu->node);
 	if (frame.dest() == hru::kFan)
 		return frame.type() == static_cast<uint8_t>(hru::Type::Query) ||
-			(control && (frame.is(hru::cls::kOverride, hru::Type::Change) || isReset(frame) || isSetting(frame) || (forZone && rtu->is(hru::Function::Report))));
-	return rtu && (rtu->is(hru::Function::Read) || (control && forZone && rtu->is(hru::Function::Write)));
+			(knownUnit && (isReset(frame) || (forZone && rtu->is(hru::Function::Report)))) ||
+			(knownUnit && control && (frame.is(hru::cls::kOverride, hru::Type::Change) || isSetting(frame)));
+	return rtu && (rtu->is(hru::Function::Read) || (knownUnit && forZone && rtu->is(hru::Function::Write)));
 }
 
 std::atomic<uint32_t> changes{0};
 
+bool isUnitKnown(); // under the mutex
+
 class Bus : public hru::Host {
 public:
 	bool send(const hru::Frame &frame) override {
-		if (!mayLeave(frame)) {
+		if (!mayLeave(frame, isUnitKnown())) {
 			ESP_LOGE(kTag, "refused to send a change");
 			return false;
 		}
@@ -88,6 +91,7 @@ public:
 Bus host;
 SemaphoreHandle_t mutex;
 hru::Client *client = nullptr;
+bool isUnitKnown() { return client && client->state().device && client->state().device->isSupported(); }
 std::atomic<uint8_t> boardId{0};
 std::atomic<bool> ready{false}, reading{true};
 std::atomic<uint32_t> statusAt{0}; // in milliseconds, 0 for never
@@ -112,7 +116,7 @@ struct Demands {
 uint32_t demandLimit = 0; // minutes
 
 void keepDemands(void *) {
-	if (!control || !ready || !reading || !isAnswering())
+	if (!ready || !reading || !isAnswering())
 		return;
 	uint32_t now = 0;
 	{
@@ -193,7 +197,7 @@ void begin() {
 	mutex = xSemaphoreCreateMutex();
 	client = new hru::Client(host);
 	control = storage::number("control").value_or(0) == 1;
-	client->allowWrites(control);
+	client->allowOverridesAndSettings(control);
 	demandLimit = std::min(storage::number("demand_limit").value_or(0), kMaxDemandLimit);
 	client->setDemandLimit(demandLimit * hru::kMinute);
 	demands.saved = storage::number("demands").value_or(Demands::kNone);
@@ -230,13 +234,13 @@ bool allowControl(bool allowed) {
 		return false;
 	{
 		const Lock lock;
-		if (allowed && !(client->state().device && client->state().device->isSupported()))
+		if (allowed && !isUnitKnown())
 			return false;
 		control = allowed;
-		client->allowWrites(allowed);
+		client->allowOverridesAndSettings(allowed);
 	}
 	storage::setNumber("control", allowed);
-	ESP_LOGW(kTag, "changes to the unit are %s", allowed ? "allowed" : "off");
+	ESP_LOGW(kTag, "overrides and settings are %s", allowed ? "allowed" : "off");
 	return true;
 }
 
@@ -276,7 +280,7 @@ uint32_t setTimer(uint8_t node, uint8_t minutes) {
 
 uint32_t setDemand(uint8_t node, std::optional<uint8_t> percent) {
 	return command([&] {
-		if (hru::node::isZone(node) && control && client->state().duoZone) // else the client refuses it
+		if (hru::node::isZone(node) && client->state().duoZone) // else the client refuses it
 			demands.touched[node - hru::node::kHouse] = true;
 		return client->setDemand(node, percent);
 	});

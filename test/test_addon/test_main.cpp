@@ -204,11 +204,9 @@ static void test_discovery() {
 	const auto zones = findEntities(s);
 	TEST_ASSERT_TRUE(zones.contains("homeassistant/sensor/hru300_0a0b0c/living_co2/config"));
 	TEST_ASSERT_FALSE(zones.contains("homeassistant/sensor/hru300_0a0b0c/sleeping_co2/config"));
-	TEST_ASSERT_FALSE(zones.contains("homeassistant/button/hru300_0a0b0c/filter_replaced/config"));
+	TEST_ASSERT_TRUE(zones.contains("homeassistant/button/hru300_0a0b0c/filter_replaced/config")); // without permission
+	TEST_ASSERT_TRUE(zones.contains("homeassistant/select/hru300_0a0b0c/living_mode/config"));
 	const auto controls = findEntities(s, true);
-	TEST_ASSERT_TRUE(controls.contains("homeassistant/button/hru300_0a0b0c/filter_replaced/config"));
-	TEST_ASSERT_EQUAL(zones.size() + 3 * 5 + 4, controls.size()); // mode, demand and three timers for each zone, and four resets
-	TEST_ASSERT_TRUE(controls.contains("homeassistant/select/hru300_0a0b0c/living_mode/config"));
 	hru::Remote remote;
 	s.remotes.push_back(remote); // the bridge hasn't told its identity yet
 	remote.rfId = 0x34560012;

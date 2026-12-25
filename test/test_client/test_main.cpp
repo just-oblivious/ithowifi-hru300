@@ -48,7 +48,7 @@ struct Unit : Host {
 				registers[{n, r}] = 0;
 			registers[{n, reg::kMode}] = 0x0118;
 		}
-		client.allowWrites(true);
+		client.allowOverridesAndSettings(true);
 	}
 
 	void later(Frame f, uint64_t delay = 5) { pending.emplace_back(ms + delay, f); }
@@ -387,14 +387,15 @@ static void test_refusals() {
 	expect(Outcome::Refused, u.outcome(u.client.setOverrides({{12, 1}})));
 	expect(Outcome::Refused, u.outcome(u.client.writeSetting(45, 1)));
 	expect(Outcome::Refused, u.outcome(u.client.writeSetting(5, 3001)));
-	u.client.allowWrites(false);
+	u.client.allowOverridesAndSettings(false);
 	u.sent.clear();
-	expect(Outcome::Refused, u.outcome(u.client.setMode(node::kLiving, ModeCode::High)));
+	expect(Outcome::Refused, u.outcome(u.client.setOverrides({{5, 5}})));
+	expect(Outcome::Refused, u.outcome(u.client.releaseOverrides()));
+	expect(Outcome::Refused, u.outcome(u.client.writeSetting(5, 21)));
 	u.run(330);
-	for (const Frame &f : u.sent) {
-		const auto rtu = Rtu::parse(f);
-		TEST_ASSERT_TRUE_MESSAGE(f.type() == 4 || (rtu && rtu->is(Function::Read)), hex(f).c_str());
-	}
+	for (const Frame &f : u.sent)
+		TEST_ASSERT_FALSE_MESSAGE(f.is(cls::kOverride, Type::Change) || f.is(cls::kSetting, Type::Change), hex(f).c_str());
+	expect(Outcome::Done, u.outcome(u.client.setMode(node::kLiving, ModeCode::High))); // needs no permission
 }
 
 static void test_mode_of_the_fan_is_not_sent_back() {

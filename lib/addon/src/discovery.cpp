@@ -150,10 +150,16 @@ struct Writer {
 		send("binary_sensor", key, out + category(flags), device());
 	}
 
+	// Entities for overrides and settings only exist when the user has allowed those.
+	void guarded(const char *component, const std::string &key, const std::string &name, const std::string &topicName, const std::string &fields, uint8_t flags) const {
+		if (addOn.control)
+			control(component, key, name, topicName, fields, flags);
+		else
+			publish(topic(component, key), "");
+	}
+
 	// An entity that changes the unit.
 	void control(const char *component, const std::string &key, const std::string &name, const std::string &topicName, const std::string &fields, uint8_t flags) const {
-		if (!addOn.control)
-			return publish(topic(component, key), "");
 		send(component, key, "\"name\":" + quoted(name) + ",\"command_topic\":" + quoted("~/" + topicName + "/set") +
 			(flags & kConfig ? ",\"entity_category\":\"config\"" : "") + (flags & kHidden ? ",\"enabled_by_default\":false," : ",") + fields, device());
 	}
@@ -244,11 +250,11 @@ void overrides(const hru::State &state, const Writer &w) {
 		std::string name = o.name;
 		if (name[1] >= 'a')
 			name[0] = static_cast<char>(name[0] - 'A' + 'a');
-		w.control("number", "override_" + key, "Override " + name, "overrides",
+		w.guarded("number", "override_" + key, "Override " + name, "overrides",
 			"\"state_topic\":\"~/overrides\",\"value_template\":" + quoted("{% set v = (value_json.get('" + key + "') or {}).get('value') %}{{ v if v is none else v | round(1) }}") +
 			",\"command_template\":" + quoted("{\"" + key + "\": {{ value }}}") + ",\"mode\":\"box\",\"unit_of_measurement\":" + quoted(o.unit) + "," + range, kConfig | kHidden);
 	}
-	w.control("button", "release_overrides", "Release overrides", "overrides", "\"payload_press\":\"release\"", kConfig);
+	w.guarded("button", "release_overrides", "Release overrides", "overrides", "\"payload_press\":\"release\"", kConfig);
 }
 
 // Home Assistant hides them at first, except the one that people change now and then.
@@ -261,14 +267,14 @@ void settings(const hru::State &state, const Writer &w) {
 		const uint8_t flags = kConfig | (info.index == kDesiredTemperature ? 0 : kHidden);
 		const std::string from = "\"state_topic\":\"~/settings\",\"value_template\":";
 		if (info.index == kNightBoost) {
-			w.control("switch", "setting_" + key, info.name, "settings", from + quoted("{% set v = " + value + " %}{{ none if v is none else 'ON' if v else 'OFF' }}") +
+			w.guarded("switch", "setting_" + key, info.name, "settings", from + quoted("{% set v = " + value + " %}{{ none if v is none else 'ON' if v else 'OFF' }}") +
 				",\"payload_on\":" + quoted("{\"" + key + "\": 1}") + ",\"payload_off\":" + quoted("{\"" + key + "\": 0}") +
 				",\"state_on\":\"ON\",\"state_off\":\"OFF\"", flags);
 			continue;
 		}
 		char range[90];
 		snprintf(range, sizeof range, "\"min\":%g,\"max\":%g,\"step\":%g", s.low, s.high, s.step);
-		w.control("number", "setting_" + key, info.name, "settings", from + quoted("{{ " + value + " }}") + ",\"command_template\":" +
+		w.guarded("number", "setting_" + key, info.name, "settings", from + quoted("{{ " + value + " }}") + ",\"command_template\":" +
 			quoted("{\"" + key + "\": {{ value }}}") + ",\"mode\":\"box\"," + (*info.unit ? "\"unit_of_measurement\":" + quoted(info.unit) + "," : "") + range, flags);
 	}
 }

@@ -1,6 +1,6 @@
 # Set the mode, the demand, or a timer
 
-You can set these for the living zone, the sleeping zone, and the whole house. First [connect the add-on to MQTT and allow changes](mqtt.md#allow-changes).
+You can set these for the living zone, the sleeping zone, and the whole house. You can do this on the main screen of the add-on's page. For Home Assistant or MQTT, first [connect the add-on to MQTT](mqtt.md).
 
 ## Use Home Assistant
 

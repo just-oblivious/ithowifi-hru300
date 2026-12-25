@@ -11,16 +11,16 @@ In Home Assistant, the unit appears as the device **HRU 300** under **Settings >
 
 Home Assistant hides the values that few people need. To see one, open the device, select the entity, and enable it.
 
-## Allow changes
+You can now [set the mode, the demand, or a timer](zones.md) and [reset the filter warning and the fault history](filter-and-faults.md).
 
-The add-on only reads until you allow it to change the unit.
+## Allow overrides and settings
 
-1. On the add-on's page, click **Allow changes**.
-2. Confirm that the add-on is in an HRU ECO 300.
+With a wrong value, an [override](overrides.md) or a [setting](settings.md) can switch off the frost protection of the unit. The add-on therefore refuses both until you allow them.
 
-You can then [set the mode, the demand, or a timer](zones.md), [override a sensor or a valve](overrides.md), [change a setting of the unit](settings.md), and [reset the filter warning and the fault history](filter-and-faults.md). The add-on remembers your choice after a restart.
+1. On the add-on's page, open **MQTT**.
+2. Click **Allow overrides and settings**, and confirm.
 
-To go back to reading only, open **MQTT** on the page and click **Stop allowing changes**. Overrides that are on then end after their hold time. Modes and demands stay as they are.
+The add-on remembers your choice after a restart. To refuse them again, click **Stop allowing overrides and settings**. Overrides that are on then end after their hold time. Settings that you changed keep their new value.
 
 ## If it doesn't connect
 

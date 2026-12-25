@@ -4,15 +4,15 @@ The unit counts the days since the filter was last cleaned or replaced. It shows
 
 **Warning:** You can't undo a reset. Each **Filter cleaned** adds one to the number of cleanings, and the unit uses that number to decide when the filter needs replacing.
 
-First [connect the add-on to MQTT and allow changes](mqtt.md#allow-changes).
+You can reset the filter warning on the main screen of the add-on's page. For Home Assistant or MQTT, and to clear the faults, first [connect the add-on to MQTT](mqtt.md).
 
 ## Reset the filter warning
 
 1. Clean or replace the filter.
-2. In Home Assistant, open the device **HRU 300**.
+2. Open the add-on's page, or the device **HRU 300** in Home Assistant.
 3. If you cleaned the filter, press **Filter cleaned**. If you replaced it, press **Filter replaced**.
 
-**Filter warning** then turns off. If it stays on after **Filter cleaned**, the unit wants a new filter, and only **Filter replaced** ends the warning.
+The filter warning then goes away. If it stays on after **Filter cleaned**, the unit wants a new filter, and only **Filter replaced** ends the warning.
 
 ## Clear the faults
 

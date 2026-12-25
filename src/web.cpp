@@ -212,7 +212,7 @@ esp_err_t postBus(httpd_req_t *request) {
 		const bool allowed = cJSON_IsTrue(control);
 		if (!bus::allowControl(allowed))
 			return reply(request, "409 Conflict", "The add-on hasn't found an HRU ECO 300 with a firmware that it knows.");
-		return reply(request, "200 OK", allowed ? "The add-on can now change the unit." : "The add-on only reads now. Overrides that are on end after their hold time. Modes and demands stay.");
+		return reply(request, "200 OK", allowed ? "Overrides and settings are on." : "Overrides and settings are off. Overrides that are on end after their hold time. Changed settings stay.");
 	}
 	if (const cJSON *limit = cJSON_GetObjectItem(json.get(), "demand_limit")) {
 		if (!cJSON_IsNumber(limit) || limit->valueint < 0 || !bus::setDemandLimit(static_cast<uint32_t>(limit->valueint)))

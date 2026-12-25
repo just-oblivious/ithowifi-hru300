@@ -39,7 +39,7 @@ Commands such as `setMode` return an id. `onResult` reports one of these outcome
 | `refused` | The library sent no change to the unit. |
 | `not_confirmed` | The library got no confirmation, or the unit kept its old value. The command may still have had an effect. |
 
-The client only reads until the firmware calls `allowWrites(true)`. It refuses commands for any fan firmware other than v3.11.2. With changes allowed, the client also corrects the modes and demands of the zones by itself.
+The client refuses commands for any fan firmware other than v3.11.2. It also refuses overrides and changes of settings until the firmware calls `allowOverridesAndSettings(true)`. On a unit that it knows, the client corrects the modes and demands of the zones by itself.
 
 ## Timing
 

@@ -60,7 +60,7 @@ The whole firmware of the add-on also ran in QEMU, connected to the simulated fa
 | A demand of 60 % for the living zone | The fan ran faster. |
 | A timer for the sleeping zone, ended by a remote | The state showed both changes. |
 | A time limit of one minute | Both demands ended. |
-| Commands with a wrong value, and commands before the user allows changes | The add-on refused them, and nothing but queries left it. |
+| Commands with a wrong value, and overrides and settings before the user allows them | The add-on refused them. Only the modes that the zones already had left it. |
 | A power cut of the fan, the display, and the add-on | The add-on sent the demand again after 91 s. |
 | A restart of the fan only | The add-on sent the demand again after 42 s. |
 | A sensor's first report of 0 after a start | The demand of the add-on stayed. |

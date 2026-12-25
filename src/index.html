@@ -106,6 +106,9 @@
 	.demand { display: grid; grid-template-columns: auto 1fr 3.2em auto; align-items: center; gap: .6rem; margin-top: .5rem }
 	.demand output { text-align: right }
 	#remotes { white-space: nowrap }
+	#history { margin-top: .6rem }
+	#history summary { cursor: pointer }
+	#history th:last-child, #history td:last-child { text-align: right; padding-right: 0 }
 
 	@media (max-width: 800px) {
 		#unit { grid-template-columns: minmax(0, 1fr) }
@@ -144,13 +147,13 @@
 	</div>
 	<div>
 		<section class="card first"><h2>Ventilation</h2>
-			<div id="locked"><p class="note">The add-on only reads the unit now.</p><button class="control">Allow changes</button></div>
 			<div id="zones"></div>
 		</section>
 		<section class="card"><h2>Filter</h2><dl id="filter"></dl>
 			<p><button data-filter="cleaned">Filter cleaned</button> <button data-filter="replaced">Filter replaced</button></p>
 		</section>
-		<section class="card"><h2>Faults</h2><dl id="faults"></dl></section>
+		<section class="card"><h2>Faults</h2><dl id="faults"></dl>
+			<details id="history"><summary></summary><table></table></details></section>
 		<section class="card"><h2>Add-on</h2><dl id="addon"></dl></section>
 	</div>
 </div>
@@ -169,8 +172,9 @@
 		<label>Home Assistant discovery prefix <input name="prefix" maxlength="64" placeholder="empty: no discovery"></label><br>
 		<button>Store</button>
 	</form></section>
-	<section class="card"><h2>Changes to the unit</h2>
-	<p id="controltext"></p><button class="control">Allow changes</button>
+	<section class="card"><h2>Overrides and settings</h2>
+	<p id="controltext"></p><button id="control">Allow overrides and settings</button></section>
+	<section class="card"><h2>Demands</h2>
 	<form id="limit"><label>End a demand that isn't sent again within <input name="minutes" type="number" min="0" max="1440" value="0" required size="5"> minutes</label> (0: never) <button>Store</button></form></section>
 </div>
 
@@ -491,8 +495,7 @@ function drawZones() {
 }
 
 function showZones() {
-	const may = unit.addon?.control === true
-	$('locked').hidden = may || !unit.addon
+	const may = unit.device?.supported === true, all = unit.addon?.control === true
 	for (const [zone, z] of Object.entries(zones)) {
 		const s = unit.zones?.[zone]
 		if (!s) continue
@@ -512,9 +515,10 @@ function showZones() {
 			z.demand.textContent = (s.demand ?? 0) + ' %'
 		}
 	}
-	for (const button of document.querySelectorAll('[data-filter], #release')) button.disabled = !may
-	for (const button of document.querySelectorAll('.control')) button.textContent = may ? 'Stop allowing changes' : 'Allow changes'
-	$('controltext').textContent = may ? 'Home Assistant, MQTT, and this page can change the unit.' : 'The add-on only reads the unit.'
+	for (const button of document.querySelectorAll('[data-filter]')) button.disabled = !may
+	$('release').hidden = !all
+	$('control').textContent = all ? 'Stop allowing overrides and settings' : 'Allow overrides and settings'
+	$('controltext').textContent = all ? 'Home Assistant and MQTT can override sensors and valves, and change the settings of the unit.' : 'Home Assistant and MQTT can\'t override sensors and valves, or change the settings of the unit. Modes, demands, and resets always work.'
 }
 
 // ---- the rest of the main screen
@@ -536,7 +540,7 @@ function showLists() {
 	const s = unit.status ?? {}, set = Object.entries(unit.overrides ?? {}).filter(([key, value]) => kOverrides[key] && known(value))
 	$('overridden').hidden = !set.length
 	$('overrides').replaceChildren(...set.map(([key, value]) => {
-		const end = make('button', {textContent: 'End', disabled: !unit.addon?.control, onclick: () => press(end, 'overrides', {[key]: null})})
+		const end = make('button', {textContent: 'End', hidden: !unit.addon?.control, onclick: () => press(end, 'overrides', {[key]: null})})
 		return make('tr', {}, make('td', {textContent: kOverrides[key][0]}), make('td', {textContent: known(value.value) ? `${+value.value.toFixed(1)} ${kOverrides[key][1]}` : '–'}), make('td', {}, end))
 	}))
 	$('hold').textContent = `They end by themselves, at most ${minutes(Math.ceil((unit.overrides?.hold_time ?? 0) / 60))} after the last command.`
@@ -549,8 +553,12 @@ function showLists() {
 	list($('filter'), [['Since the last reset', known(s.filter_days) ? `${s.filter_days} days` : '–'], ['Cleaned since the last new filter', known(s.filter_cleanings) ? `${s.filter_cleanings} ×` : '–'],
 		['Running time of the unit', known(s.run_time) ? `${s.run_time.toLocaleString('en')} hours` : '–']])
 	const names = ['B01', 'B02', 'B03', 'B04', 'B05', 'E01'], counts = (s.fault_counts ?? []).map((n, i) => [names[i], n]).filter(([, n]) => n)
-	list($('faults'), [['Now', s.fault ? kFaults[s.fault]?.[0] ?? s.fault : 'None'], ['Counted', counts.map(([name, n]) => `${name}: ${n} ×`).join(', ') || 'None'],
-		['Latest', (s.fault_history ?? []).slice(0, 5).map(f => `${f.fault} at ${f.hours.toLocaleString('en')} hours`).join(', ') || 'None']])
+	const history = s.fault_history ?? []
+	list($('faults'), [['Now', s.fault ? kFaults[s.fault]?.[0] ?? s.fault : 'None'], ['Counted', counts.map(([name, n]) => `${name}:\u00a0${n}\u00a0×`).join(', ') || 'None'], ...history.length ? [] : [['History', 'None']]])
+	$('history').hidden = !history.length
+	$('history').firstChild.textContent = `History (${history.length})`
+	$('history').lastChild.replaceChildren(...[['Fault', 'Running time of the unit'], ...history.map(f => [f.fault, f.hours.toLocaleString('en') + ' hours'])].map((row, i) =>
+		make('tr', {}, ...row.map(text => make(i ? 'td' : 'th', {textContent: text})))))
 }
 
 function showAddOn() {
@@ -659,9 +667,8 @@ $('limit').onsubmit = event => {
 	event.preventDefault()
 	post('/api/bus', {demand_limit: Number(event.target.minutes.value)})
 }
-for (const button of document.querySelectorAll('.control'))
-	button.onclick = () => (unit.addon?.control || confirm('Is this add-on in an Itho Daalderop HRU ECO 300? Overrides can switch off its frost protection.')) &&
-		post('/api/bus', {control: !unit.addon?.control})
+$('control').onclick = () => (unit.addon?.control || confirm('Allow overrides and settings? With the wrong value, the unit can no longer protect its heat exchanger from frost.')) &&
+	post('/api/bus', {control: !unit.addon?.control})
 for (const button of document.querySelectorAll('[data-filter]'))
 	button.onclick = () => confirm(`Did you ${button.dataset.filter === 'cleaned' ? 'clean' : 'replace'} the filter? You can't undo this.`) && press(button, 'filter', button.dataset.filter)
 $('release').onclick = () => press($('release'), 'overrides', 'release')

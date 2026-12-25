@@ -38,7 +38,8 @@ const char *key(Outcome outcome) {
 const char *text(Reason reason) {
 	switch (reason) {
 	case Reason::None: return "";
-	case Reason::NotReady: return "the unit is not ready, or changes are switched off";
+	case Reason::NotReady: return "the unit is not ready";
+	case Reason::NotAllowed: return "overrides and settings are switched off";
 	case Reason::Unsupported: return "this unit or its firmware is not supported";
 	case Reason::Setup: return "the unit is in zone set-up";
 	case Reason::Calibrating: return "the valves may still be moving to their end stops after a start, try again in 90 s";
@@ -81,7 +82,7 @@ uint32_t Client::refuse(Reason reason) {
 }
 
 uint32_t Client::command(std::unique_ptr<Job> job, bool setupMatters) {
-	if (!writesAllowed_ || !state_.device)
+	if (!state_.device)
 		return refuse(Reason::NotReady);
 	if (!state_.device->isSupported())
 		return refuse(Reason::Unsupported);
@@ -115,6 +116,8 @@ uint32_t Client::setDemand(uint8_t node, std::optional<uint8_t> percent) {
 }
 
 uint32_t Client::setOverrides(std::vector<OverrideValue> values, uint32_t holdSeconds) {
+	if (!allowed_)
+		return refuse(Reason::NotAllowed);
 	bool valid = !values.empty() && holdSeconds >= kMinHold && holdSeconds <= kMaxHold;
 	for (const OverrideValue &v : values) {
 		const OverrideInfo *info = findOverride(v.item);
@@ -132,12 +135,16 @@ uint32_t Client::setOverrides(std::vector<OverrideValue> values, uint32_t holdSe
 }
 
 uint32_t Client::releaseOverride(uint8_t item) {
+	if (!allowed_)
+		return refuse(Reason::NotAllowed);
 	return findOverride(item) ? command(jobs::releaseOverride(item)) : refuse(Reason::Invalid);
 }
 
-uint32_t Client::releaseOverrides() { return command(jobs::releaseOverrides()); }
+uint32_t Client::releaseOverrides() { return allowed_ ? command(jobs::releaseOverrides()) : refuse(Reason::NotAllowed); }
 
 uint32_t Client::writeSetting(uint8_t index, double value) {
+	if (!allowed_)
+		return refuse(Reason::NotAllowed);
 	const SettingInfo *info = findSetting(index);
 	return info && info->writable ? command(jobs::writeSetting(index, value)) : refuse(Reason::Invalid);
 }
@@ -427,7 +434,7 @@ void Client::onZoneRead(uint8_t node, Bytes registers) {
 void Client::forwardMode(uint8_t node, uint16_t word) {
 	const uint8_t code = static_cast<uint8_t>(word);
 	const bool startsHouseTimer = node == node::kHouse && code == static_cast<uint8_t>(ModeCode::Timer);
-	if (!writesAllowed_ || !state_.device || !state_.device->isSupported() || state_.inSetup() || !isSafeMode(code) || startsHouseTimer)
+	if (!state_.device || !state_.device->isSupported() || state_.inSetup() || !isSafeMode(code) || startsHouseTimer)
 		return;
 	enqueue(jobs::forwardMode(node, word));
 }
@@ -482,7 +489,7 @@ void Client::watchTimers() {
 		if (!left)
 			house.timerEnd = 0;
 	}
-	if (!demandLimit_ || !writesAllowed_)
+	if (!demandLimit_)
 		return;
 	for (uint8_t node = node::kHouse; node <= node::kSleeping; node++)
 		if (own(node).demand && now_ - own(node).demandAt >= demandLimit_) {
@@ -510,8 +517,6 @@ void Client::onFanRestart() {
 // The fan forgets modes and demands when it restarts. The next zone reads bring back the modes of both zones.
 void Client::restoreAfterRestart() {
 	restoreAt_ = 0;
-	if (!writesAllowed_)
-		return;
 	const Zone &house = state_.zone(node::kHouse);
 	if (house.modeWord && (house.mode() == ModeCode::Low || house.mode() == ModeCode::High))
 		forwardMode(node::kHouse, *house.modeWord);
@@ -523,7 +528,7 @@ void Client::restoreAfterRestart() {
 
 // Gives the fan a demand that it has lost.
 void Client::sendDemand(uint8_t node, uint8_t percent) {
-	if (!writesAllowed_ || !state_.device || !state_.device->isSupported() || state_.inSetup())
+	if (!state_.device || !state_.device->isSupported() || state_.inSetup())
 		return;
 	const Register r[] = {{reg::kDemand, percent}};
 	enqueue(jobs::send(reportRegisters(node, r)));

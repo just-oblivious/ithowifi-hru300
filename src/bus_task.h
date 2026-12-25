@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Connects the protocol library to the I2C bus.
 //
-// The only changes that can leave the add-on are modes, demands, overrides, settings, and resets of the filter and the faults, and only after the user has allowed them.
+// The only changes that can leave the add-on are modes, demands, overrides, settings, and resets of the filter and the faults, and only to a
+// unit that this firmware knows. Overrides and settings also need the permission of the user.
 #pragma once
 
 #include <cstdint>
@@ -28,8 +29,8 @@ void begin();
 void setReading(bool reading);
 bool isReading();
 
-// Whether the add-on may change the unit. Off until the user has confirmed on the page that it is the right one. The
-// choice survives a restart. False when the unit isn't one that this firmware knows.
+// Whether overrides and changes of settings are allowed. Off until the user has allowed them on the page. The choice
+// survives a restart. False when the unit isn't one that this firmware knows.
 bool allowControl(bool allowed);
 bool isControlAllowed();
 

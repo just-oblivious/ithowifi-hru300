@@ -20,7 +20,8 @@ enum class Outcome : uint8_t {
 
 enum class Reason : uint8_t {
 	None,
-	NotReady,      // the unit hasn't been identified, or writing is switched off
+	NotReady,      // the unit hasn't been identified
+	NotAllowed,    // overrides and settings are switched off
 	Unsupported,   // another unit or another fan firmware
 	Setup,         // the unit is in zone set-up
 	Calibrating,   // the fan may still be driving its valves to their end stops
@@ -116,8 +117,8 @@ public:
 
 	const State &state() const { return state_; }
 
-	// Off until the user has confirmed the unit. The client only reads until then.
-	void allowWrites(bool allowed) { writesAllowed_ = allowed; }
+	// Overrides and settings are off until the user has allowed them. The rest only needs a unit that the client knows.
+	void allowOverridesAndSettings(bool allowed) { allowed_ = allowed; }
 	// Stops the client's own messages, for debugging. Commands wait, except inject().
 	void pause(bool paused) { paused_ = paused; }
 	// After a power cut, the fan and the display first have to find each other. Sends nothing until the fan asks the display
@@ -208,7 +209,7 @@ private:
 
 	Time now_ = 0;
 	bool started_ = false;
-	bool writesAllowed_ = false;
+	bool allowed_ = false;
 	bool paused_ = false;
 	Time waitUntil_ = 0;
 	Time demandLimit_ = 0;
