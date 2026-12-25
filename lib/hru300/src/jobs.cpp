@@ -632,7 +632,7 @@ private:
 			break;
 		case reg::kSensorCo2: remote.co2 = some; break;
 		case reg::kDemand: remote.demand = value <= 100 ? std::optional<uint8_t>(value) : std::nullopt; break;
-		case reg::kButton: remote.button = static_cast<uint8_t>(value); break;
+		case reg::kButton: remote.lastCommand = static_cast<uint8_t>(value); break;
 		default: break;
 		}
 	}

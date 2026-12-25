@@ -401,7 +401,7 @@ static void test_refusals() {
 	Unit u;
 	expect(Outcome::Refused, u.outcome(u.client.resetFilter(FilterAction::Cleaned), 0.2)); // the unit is not known yet
 	u.start();
-	expect(Outcome::Refused, u.outcome(u.client.setMode(node::kHouse, ModeCode::Medium)));
+	expect(Outcome::Refused, u.outcome(u.client.setMode(node::kHouse, ModeCode::AutoNight)));
 	expect(Outcome::Refused, u.outcome(u.client.setMode(node::kLiving, ModeCode{0x1A})));
 	expect(Outcome::Refused, u.outcome(u.client.setTimer(node::kLiving, 15)));
 	expect(Outcome::Refused, u.outcome(u.client.setDemand(node::kLiving, 101)));

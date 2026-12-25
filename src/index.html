@@ -684,11 +684,10 @@ function showZones() {
 		if (!s) continue
 		z.box.hidden = single && zone !== 'house'
 		const automatic = s.mode === 'auto' || s.mode === 'auto_night'
-		z.state.textContent = [s.mode === 'timer' && `High, ${minutes(s.timer)} left`, s.mode === 'medium' && zone === 'house' && !single && 'Medium', kSetBy[s.source === 'addon' ? s.via ?? 'addon' : s.source]].filter(Boolean).join(', ')
+		z.state.textContent = [s.mode === 'timer' && `High, ${minutes(s.timer)} left`, kSetBy[s.source === 'addon' ? s.via ?? 'addon' : s.source]].filter(Boolean).join(', ')
 		for (const [mode, button] of Object.entries(z.buttons)) {
 			button.ariaPressed = s.mode === mode
 			button.disabled = !may
-			button.hidden = zone === 'house' && mode === 'medium' && !single // with Duo Zone, only a remote can do this
 		}
 		z.timer.classList.toggle('active', s.mode === 'timer')
 		z.timer.disabled = z.end.disabled = !may
@@ -737,8 +736,8 @@ function showLists() {
 	}))
 
 	const buttons = {1: 'Low', 2: 'Medium', 3: 'High', 13: 'Timer', 24: 'Auto', 25: 'Night'}
-	const rows = (unit.remotes ?? []).map(r => [r.node, [remoteName(r), make('small', {textContent: [r.name, r.rf_id].filter(Boolean).join(', ')})], ago(r.last_heard), amount(r.signal, 'dBm'), amount(r.co2, 'ppm'), known(r.demand) ? r.demand + ' %' : '–', r.type === 'rft_auto' && r.button === 2 ? 'Auto' : buttons[r.button] ?? '–']) // the bridge says medium for the auto button of an RFT Auto
-	$('remotes').replaceChildren(...rows.length ? [['Node', 'Device', 'Last heard', 'Signal', 'CO₂', 'Demand', 'Last button'], ...rows].map((row, i) => make('tr', {}, ...row.map(cell => make(i ? 'td' : 'th', {}, ...[cell].flat())))) :
+	const rows = (unit.remotes ?? []).map(r => [r.node, [remoteName(r), make('small', {textContent: [r.name, r.rf_id].filter(Boolean).join(', ')})], ago(r.last_heard), amount(r.signal, 'dBm'), amount(r.co2, 'ppm'), known(r.demand) ? r.demand + ' %' : '–', r.type === 'rft_auto' && r.last_command === 2 ? 'Auto' : buttons[r.last_command] ?? '–']) // the bridge says medium for the auto button of an RFT Auto
+	$('remotes').replaceChildren(...rows.length ? [['Node', 'Device', 'Last heard', 'Signal', 'CO₂', 'Demand', 'Last command'], ...rows].map((row, i) => make('tr', {}, ...row.map(cell => make(i ? 'td' : 'th', {}, ...[cell].flat())))) :
 		[make('tr', {}, make('td', {textContent: 'None found yet.'}))])
 
 	list($('filter'), [['Since the last reset', known(s.filter_days) ? `${s.filter_days} days` : '–'], ['Cleaned since the last new filter', known(s.filter_cleanings) ? `${s.filter_cleanings} ×` : '–'],

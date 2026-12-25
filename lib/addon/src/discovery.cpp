@@ -182,7 +182,6 @@ void zones(const hru::State &state, const Writer &w) {
 	for (const auto &z : list) {
 		if (!state.hasZone(z.node))
 			continue;
-		const bool duoZone = state.duoZone;
 		const hru::Zone &zone = state.zone(z.node);
 		const std::string device = w.device();
 		const auto add = [&](const Sensor &s) {
@@ -198,7 +197,7 @@ void zones(const hru::State &state, const Writer &w) {
 
 		const std::string topic = std::string("zone/") + z.key, state = "\"state_topic\":" + quoted("~/" + topic);
 		std::string modes;
-		for (const hru::ModeCode mode : commands::modesOf(z.node, duoZone))
+		for (const hru::ModeCode mode : commands::modesOf(z.node))
 			modes += (modes.empty() ? "" : ",") + quoted(key(mode));
 		// The state can also be a mode that nobody can choose, such as timer.
 		w.control("select", std::string(z.key) + "_mode", std::string(z.name) + " mode", topic, state + ",\"options\":[" + modes + "],\"value_template\":" +

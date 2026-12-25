@@ -180,7 +180,7 @@ std::string remotes(const State &s) {
 	return array(s.remotes, [](const Remote &r) {
 		return Object().add("node", r.node).text("type", remoteType(r)).text("name", r.name.c_str()).text("rf_id", rfId(r).c_str()).add("version", r.version)
 			.maybe("last_heard", r.lastHeard).maybe("signal", r.signal).maybe("co2", r.co2).maybe("demand", r.demand)
-			.maybe("button", r.button).done();
+			.maybe("last_command", r.lastCommand).done();
 	});
 }
 

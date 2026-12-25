@@ -16,8 +16,7 @@ constexpr struct {
 	const char *name;
 } kZones[] = {{hru::node::kHouse, "house"}, {hru::node::kLiving, "living"}, {hru::node::kSleeping, "sleeping"}};
 
-constexpr ModeCode kHouseModes[] = {ModeCode::Low, ModeCode::High, ModeCode::Auto};
-constexpr ModeCode kOnlyHouseModes[] = {ModeCode::Low, ModeCode::Medium, ModeCode::High, ModeCode::Auto};
+constexpr ModeCode kHouseModes[] = {ModeCode::Low, ModeCode::Medium, ModeCode::High, ModeCode::Auto};
 constexpr ModeCode kZoneModes[] = {ModeCode::Low, ModeCode::Medium, ModeCode::High, ModeCode::Auto, ModeCode::AutoNight};
 
 } // namespace
@@ -29,21 +28,19 @@ std::optional<uint8_t> findZone(std::string_view name) {
 	return std::nullopt;
 }
 
-std::span<const ModeCode> modesOf(uint8_t node, bool duoZone) {
-	if (node != hru::node::kHouse)
-		return kZoneModes;
-	return duoZone ? std::span<const ModeCode>(kHouseModes) : std::span<const ModeCode>(kOnlyHouseModes);
+std::span<const ModeCode> modesOf(uint8_t node) {
+	return node == hru::node::kHouse ? std::span<const ModeCode>(kHouseModes) : std::span<const ModeCode>(kZoneModes);
 }
 
-std::string parse(const std::vector<Field> &fields, uint8_t node, bool duoZone, Zone &out) {
+std::string parse(const std::vector<Field> &fields, uint8_t node, Zone &out) {
 	for (const Field &f : fields) {
 		if (f.key == "mode") {
-			for (const ModeCode mode : modesOf(node, duoZone))
+			for (const ModeCode mode : modesOf(node))
 				if (f.kind == Field::Kind::Text && f.text == key(mode))
 					out.mode = mode;
 			if (!out.mode) {
 				std::string list;
-				for (const ModeCode mode : modesOf(node, duoZone))
+				for (const ModeCode mode : modesOf(node))
 					list += (list.empty() ? "" : ", ") + std::string(key(mode));
 				return "mode has to be one of: " + list;
 			}

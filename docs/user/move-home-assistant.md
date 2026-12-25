@@ -174,7 +174,7 @@ ithowifi sends these commands as a remote. If you joined that remote to one zone
 | Low | `select.hru_300_house_mode` | `low` |
 | High | `select.hru_300_house_mode` | `high` |
 | Auto | `select.hru_300_house_mode` | `auto` |
-| Medium | `select.hru_300_living_zone_mode` and `select.hru_300_sleeping_zone_mode` | `medium` |
+| Medium | `select.hru_300_house_mode` | `medium` |
 | Auto (night) | `select.hru_300_living_zone_mode`, the sleeping zone follows | `auto_night` |
 | Timer 10, 20, or 30 | `button.hru_300_house_timer_10_min` *, and the same for 20 and 30 | |
 

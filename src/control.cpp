@@ -56,8 +56,7 @@ std::string startZone(Origin origin, const std::string &payload, uint8_t node, s
 	if (!readFields(payload, fields))
 		return "the message isn't a JSON object";
 	commands::Zone wanted;
-	const auto state = bus::state();
-	if (std::string problem = commands::parse(fields, node, !state || state->duoZone || !state->house, wanted); !problem.empty())
+	if (std::string problem = commands::parse(fields, node, wanted); !problem.empty())
 		return problem;
 	const hru::Via via = origin == Origin::Mqtt ? hru::Via::Mqtt : hru::Via::Web;
 	if (wanted.timer)

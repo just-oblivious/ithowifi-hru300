@@ -247,7 +247,7 @@ static void test_zone_commands() {
 	commands::Zone z;
 	const auto parse = [&](std::vector<commands::Field> fields, uint8_t zone) {
 		z = {};
-		return commands::parse(fields, zone, true, z).empty();
+		return commands::parse(fields, zone, z).empty();
 	};
 	TEST_ASSERT_TRUE(parse({{"mode", Kind::Text, 0, "auto_night"}}, node::kSleeping));
 	TEST_ASSERT_TRUE(z.mode == ModeCode::AutoNight && !z.changesDemand && !z.timer);
@@ -262,8 +262,8 @@ static void test_zone_commands() {
 			{{"demand", Kind::Number, 101}}, {{"demand", Kind::Number, -1}}, {{"demand", Kind::Number, NAN}}, {{"demand", Kind::Text, 0, "45"}},
 			{{"timer", Kind::Number, 15}}, {{"timer", Kind::Null}}, {{"timer", Kind::Number, 10}, {"demand", Kind::Number, 10}}, {{"speed", Kind::Number, 1}}})
 		TEST_ASSERT_FALSE(parse(bad, node::kLiving));
-	TEST_ASSERT_FALSE(parse({{"mode", Kind::Text, 0, "medium"}}, node::kHouse));
-	TEST_ASSERT_EQUAL_STRING("", commands::parse({{"mode", Kind::Text, 0, "medium"}}, node::kHouse, false, z).c_str()); // without Duo Zone
+	TEST_ASSERT_TRUE(parse({{"mode", Kind::Text, 0, "medium"}}, node::kHouse));
+	TEST_ASSERT_FALSE(parse({{"mode", Kind::Text, 0, "auto_night"}}, node::kHouse));
 	TEST_ASSERT_TRUE(commands::findZone("living") == node::kLiving);
 	TEST_ASSERT_FALSE(commands::findZone("attic").has_value());
 }

@@ -140,7 +140,7 @@ struct Remote {
 	std::optional<int16_t> signal;     // dBm
 	std::optional<uint16_t> co2;
 	std::optional<uint8_t> demand;
-	std::optional<uint8_t> button;
+	std::optional<uint8_t> lastCommand;
 };
 
 struct State {

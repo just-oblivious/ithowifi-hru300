@@ -111,9 +111,8 @@ uint32_t Client::zoneCommand(uint8_t node, std::unique_ptr<Job> job) {
 }
 
 uint32_t Client::setMode(uint8_t node, ModeCode mode, Via via) {
-	const bool forHouse = mode == ModeCode::Low || mode == ModeCode::High || mode == ModeCode::Auto || (mode == ModeCode::Medium && !state_.duoZone);
 	if (!node::isZone(node) || mode == ModeCode::Timer || !isSafeMode(static_cast<uint8_t>(mode)) ||
-		(node == node::kHouse && !forHouse))
+		(node == node::kHouse && mode == ModeCode::AutoNight))
 		return refuse(Reason::Invalid);
 	return zoneCommand(node, jobs::setMode(node, mode, 0, via));
 }
@@ -429,7 +428,7 @@ void Client::decodeTunnel(const Frame &frame, const Rtu &rtu) {
 		}
 		switch (number) {
 		case reg::kDemand: it->demand = value <= 100 ? std::optional<uint8_t>(value) : std::nullopt; break;
-		case reg::kButton: it->button = static_cast<uint8_t>(value); break;
+		case reg::kButton: it->lastCommand = static_cast<uint8_t>(value); break;
 		case reg::kButton + 1: onHouseTimer(static_cast<uint8_t>(std::min<uint16_t>(value, kMaxTimer))); break;
 		case reg::kSensorCo2: it->co2 = value == kNone ? std::nullopt : std::optional(value); break;
 		default: break;

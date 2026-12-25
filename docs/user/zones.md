@@ -8,7 +8,7 @@ On the main screen, each zone shows where its last change of a mode or a demand 
 
 The device **HRU 300** has these controls for each zone and for the house:
 
-- **Living mode** sets the mode. It is "unknown" during a timer, and when a remote has set the house to medium.
+- **Living mode** sets the mode. It is "unknown" during a timer.
 - **Living demand** sets how much air the zone asks for in auto and auto-night.
 - **Living timer 10 min** runs the zone on high for 10 minutes. There are also buttons for 20 and 30 minutes. Home Assistant hides them at first.
 
@@ -38,6 +38,7 @@ The house takes the modes low, medium, high, and auto. Its demand works in auto,
 ## Modes that affect both zones
 
 - If you set one zone to auto-night, the other one follows. If you then set one zone to another mode, the other one goes to auto.
+- In low and medium, the house doesn't hold back a zone that asks for more air.
 - If you set the house to auto, both zones go to auto. This has no effect when the house is already in auto. To end auto-night, set one of the zones to auto.
 - The unit accepts auto-night only if it knows a CO₂ sensor. Otherwise the outcome is `not_confirmed`.
 
