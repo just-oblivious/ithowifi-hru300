@@ -45,7 +45,7 @@ Every message from the add-on except `availability` is a JSON object, and `remot
 | `signal` | signal strength in dBm |
 | `co2` | ppm |
 | `demand` | 0 to 100 % |
-| `button` | the code of the last button: 1 for low, 2 for medium, 3 for high, 13 for a timer, 24 for auto, and 25 for auto-night. The auto button of an RFT Auto gives 2. |
+| `button` | the code of the last button: 1 for low, 2 for medium, 3 for high, 13 for a timer, 24 for auto, and 25 for auto-night. The auto button of an RFT Auto gives 2. This isn't the mode of the zone now, because the mode can also change without the remote. For that, see [Zone](#zone). |
 
 ithowifi can leave entries of its own remotes in this list. They have IDs close to the end of the MAC address of the add-on.
 

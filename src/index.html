@@ -695,7 +695,7 @@ function showLists() {
 
 	const buttons = {1: 'Low', 2: 'Medium', 3: 'High', 13: 'Timer', 24: 'Auto', 25: 'Night'}
 	const rows = (unit.remotes ?? []).map(r => [r.node, [remoteName(r), make('small', {textContent: [r.name, r.rf_id].filter(Boolean).join(', ')})], ago(r.last_heard), amount(r.signal, 'dBm'), amount(r.co2, 'ppm'), known(r.demand) ? r.demand + ' %' : '–', r.type === 'rft_auto' && r.button === 2 ? 'Auto' : buttons[r.button] ?? '–']) // the bridge says medium for the auto button of an RFT Auto
-	$('remotes').replaceChildren(...rows.length ? [['Node', 'Device', 'Last heard', 'Signal', 'CO₂', 'Demand', 'Button'], ...rows].map((row, i) => make('tr', {}, ...row.map(cell => make(i ? 'td' : 'th', {}, ...[cell].flat())))) :
+	$('remotes').replaceChildren(...rows.length ? [['Node', 'Device', 'Last heard', 'Signal', 'CO₂', 'Demand', 'Last button'], ...rows].map((row, i) => make('tr', {}, ...row.map(cell => make(i ? 'td' : 'th', {}, ...[cell].flat())))) :
 		[make('tr', {}, make('td', {textContent: 'None found yet.'}))])
 
 	list($('filter'), [['Since the last reset', known(s.filter_days) ? `${s.filter_days} days` : '–'], ['Cleaned since the last new filter', known(s.filter_cleanings) ? `${s.filter_cleanings} ×` : '–'],

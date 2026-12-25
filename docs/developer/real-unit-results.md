@@ -41,6 +41,8 @@ An earlier version, `8aa320d`, crashed after 86 minutes because the web server r
 
 The radio messages of an RFT Auto start with `0x63` too. After a power cut, `0x9CA4` counts from the start of the bridge for a device that it hasn't heard yet. The signal strength in `0x9CAD` has no value until then.
 
+`0xA03C` keeps the last button that someone pressed on the device. A mode that the add-on writes to the bridge doesn't change it. The bridge does pass that mode on to the remote. After High was pressed on the remote of the sleeping zone and the add-on set the zone to auto, `0xA03C` still gave 3 (high), but the LEDs of the remote showed auto.
+
 ## Overrides
 
 After ithowifi's last override was released, the hold time kept counting down with no override on. The fan's count of overrides was still above 0, because ithowifi had written the override more than once. New overrides worked in this state.
