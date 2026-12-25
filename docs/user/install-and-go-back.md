@@ -8,9 +8,24 @@ This version reads the unit and can publish the values to [MQTT and Home Assista
 
 1. In ithowifi, open the update page and upload `firmware.bin`.
 2. Wait about a minute, and open the same address in your browser.
-3. If the page shows what you expect, click **Keep this firmware** within 15 minutes.
+3. Follow the steps on the page. They cover the password, your unit, and MQTT. If the add-on has no WiFi settings yet, they start with WiFi.
+4. If the page shows what you expect, click **Keep this firmware** within 15 minutes.
 
 If you do nothing, the add-on goes back to ithowifi after 15 minutes. It also goes back if the new firmware keeps crashing.
+
+## Protect the page with a password
+
+Without a password, everyone on your network can use the page. You can set one during the first start, or later under **Password**. It protects everything on the page, including firmware uploads. MQTT doesn't use it, because your broker has its own login.
+
+The connection to the add-on isn't encrypted, so choose a password that you use nowhere else.
+
+If you forget the password:
+
+1. Hold the **Fail save** button on the board while the add-on starts. The page then asks for no password until the next restart.
+2. Open the page and set a new password under **Password**. The old password isn't needed.
+3. Restart the add-on under **Firmware**.
+
+Read the warning about this button at the end of this page first.
 
 ## Read the unit
 

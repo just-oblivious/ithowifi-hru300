@@ -4,6 +4,7 @@
 #include "emulated_bus.h"
 #include "hardware.h"
 #include "log.h"
+#include "login.h"
 #include "mqtt.h"
 #include "network.h"
 #include "recovery.h"
@@ -21,6 +22,7 @@ extern "C" void app_main() {
 	network::begin(failSafe);
 	if (!recovery::isSafeMode())
 		mqtt::begin();
+	login::begin(failSafe);
 	web::begin();
 #ifdef HRU_QEMU
 	emulatedbus::begin();

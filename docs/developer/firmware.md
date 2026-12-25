@@ -118,7 +118,29 @@ The add-on sends these objects:
 
 Every page gets the same objects, so a page ignores results with an unknown `id`.
 
-There is no password. Everyone on the network can use these paths.
+### Password
+
+Without a password, everyone on the network can use these paths. With one, every path except these answers `401` to a browser that hasn't logged in, and `/ws` refuses the connection:
+
+| path | method | content |
+|---|---|---|
+| `/` | GET | the page, without any values |
+| `/api/session` | GET | `password`: there is one, `open`: this browser may use the add-on, `setup`: `0` at the first start, `1` after the notice, `2` when the setup is done |
+| `/api/login` | POST | `password`. The answer sets the cookie `session`. |
+| `/api/logout` | POST | removes the cookie |
+
+These paths need the login too:
+
+| path | method | content |
+|---|---|---|
+| `/api/password` | POST | `new`, and `old` if there is a password. An empty `new` removes the password. |
+| `/api/setup` | POST | `step`: the new value of `setup` |
+
+The add-on stores a salted hash (PBKDF2 with SHA-256) and one random session, which all browsers share. A new password makes a new session, so it logs out every other browser. After a wrong password, the add-on refuses all passwords for a second.
+
+The connection is plain HTTP. Someone who can read the network traffic can read the password and the session.
+
+If the **Fail save** button is held during the start, the add-on asks for no password until the next restart. `login.cpp` contains all of this.
 
 ## Credits
 

@@ -89,6 +89,18 @@
 	#led { width: 44px; height: 8px; border-radius: 4px; background: var(--idle) }
 	#led.blink { animation: blink var(--blink, 1s) step-end infinite }
 
+	/* first start */
+	.narrow { max-width: 44rem; margin: auto }
+	.narrow button { padding: .4rem 1rem }
+	.narrow .next.main { background: var(--accent); border-color: var(--accent); color: var(--on) }
+	.narrow dl { margin: .6rem 0 1rem }
+	.narrow form { display: grid; gap: .3rem; margin: .8rem 0 }
+	.narrow form br { display: none }
+	.narrow form label:not(.check), .narrow .fixed { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); align-items: center; gap: .3rem .6rem }
+	.narrow .fixed label { grid-column: 1 / -1 }
+	.narrow form button { justify-self: start }
+	form:not(:has([name=fixed]:checked)) .fixed { display: none }
+
 	/* settings */
 	.risk { border-left: 4px solid var(--bad); padding-left: .7rem; margin: 0 0 .7rem }
 	.bar { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem }
@@ -147,7 +159,7 @@
 <header><div>
 	<h1>HRU 300</h1>
 	<nav>
-		<a href="#unit">Unit</a><a href="#settings">Settings</a><a href="#mqtt">MQTT</a><a href="#wifi">WiFi</a><a href="#log">Log</a><a href="#firmware">Firmware</a><a href="#debug">Debug</a>
+		<a href="#unit">Unit</a><a href="#settings">Settings</a><a href="#mqtt">MQTT</a><a href="#wifi">WiFi</a><a href="#log">Log</a><a href="#password">Password</a><a href="#firmware">Firmware</a><a href="#debug">Debug</a>
 	</nav>
 </div></header>
 <p id="message" role="status" hidden></p>
@@ -157,6 +169,39 @@
 	<b>This firmware is on trial.</b>
 	<p>The add-on goes back to <span id="previous1"></span> in <span id="left"></span>, or earlier if it keeps crashing. <button data-firmware="keep">Keep this firmware</button></p>
 </section>
+
+<div class="screen narrow" id="login" hidden><section class="card"><h2>Log in</h2>
+	<form id="loginform"><label>Password <input name="password" type="password" maxlength="64" required autocomplete="current-password"></label> <button>Log in</button></form>
+	<p class="note">Forgotten? Hold the <b>Fail save</b> button on the add-on's board while it starts. Until the next restart, this page then asks for no password.</p></section></div>
+
+<div class="screen narrow" id="setup" hidden>
+	<p class="note" id="step"></p>
+	<section class="card" data-step="notice" hidden><h2>Before you start</h2>
+		<p>This is independent firmware for the add-on. Itho Daalderop hasn't made or approved it, and neither have the makers of ithowifi.</p>
+		<p>It controls your ventilation unit through messages that people found by studying the unit. It comes without any warranty, and you use it at your own risk.</p>
+		<p>You can go back to your previous firmware at any time, under <b>Firmware</b>.</p>
+		<p><button class="next">I understand, continue</button></p></section>
+	<section class="card" data-step="wifi" hidden><h2>WiFi</h2>
+		<p>Enter the network that the add-on has to use. It then restarts, and this page goes away.</p>
+		<p>Connect your own device to that network too, and open <b id="newaddress"></b>. If that doesn't work, look up the address of the add-on in your router. If the add-on can't connect, its access point comes back after a minute.</p>
+		<div class="slot"></div></section>
+	<section class="card" data-step="password" hidden><h2>Password</h2>
+		<p>Without a password, everyone on your network can use this page. The connection isn't encrypted, so choose a password that you use nowhere else.</p>
+		<div class="slot"></div>
+		<p><button class="next">Continue without a password</button></p></section>
+	<section class="card" data-step="unit" hidden><h2>Your unit</h2>
+		<p id="found"></p><dl id="unitfacts"></dl>
+		<p><button class="next"></button> <button data-firmware="previous" data-ask="Start the previous firmware?" id="wrongunit">Go back to the previous firmware</button></p></section>
+	<section class="card" data-step="mqtt" hidden><h2>MQTT and Home Assistant</h2>
+		<p>With an MQTT broker, Home Assistant finds the unit by itself. You can also do this later, under <b>MQTT</b>.</p>
+		<p>Status: <b class="mqttstatus"></b></p>
+		<div class="slot"></div>
+		<p><button class="next"></button></p></section>
+	<section class="card" data-step="done" hidden><h2>Ready</h2>
+		<dl id="summary"></dl>
+		<p>Overrides and changes of settings are off. You can allow them under <b>Settings</b>.</p>
+		<p><button class="next">Open the main screen</button></p></section>
+</div>
 
 <div class="screen" id="unit">
 	<div>
@@ -194,7 +239,7 @@
 
 <div class="screen" id="mqtt" hidden>
 	<section class="card"><h2>MQTT</h2>
-	<p>Status: <b id="mqttstatus"></b>
+	<p>Status: <b class="mqttstatus"></b>
 	<form id="mqttform">
 		<label>Broker <input name="host" maxlength="128" placeholder="empty: no MQTT"></label>
 		<label>Port <input name="port" type="number" min="1" max="65535" value="1883" required></label><br>
@@ -215,14 +260,25 @@
 	<form id="wifiform">
 		<label>Network <input name="ssid" required maxlength="32"></label>
 		<label>Password <input name="password" type="password" maxlength="64"></label><br>
-		<label><input name="fixed" type="checkbox"> Fixed address</label>
+		<label class="check"><input name="fixed" type="checkbox"> Fixed address</label>
+		<span class="fixed">
 		<label>Address <input name="address" size="14"></label>
 		<label>Mask <input name="mask" size="14" value="255.255.255.0"></label>
 		<label>Gateway <input name="gateway" size="14"></label>
-		<label>DNS <input name="dns1" size="14"></label><br>
+		<label>DNS <input name="dns1" size="14"></label></span><br>
 		<button>Store and restart</button>
 		<button type="button" id="forget">Use ithowifi's WiFi settings</button>
 	</form></section></div>
+
+<div class="screen" id="password" hidden><section class="card"><h2>Password</h2>
+	<p id="passwordtext"></p>
+	<form id="passwordform">
+		<label class="old">Old password <input name="old" type="password" maxlength="64" autocomplete="current-password"></label>
+		<label>New password <input name="new" type="password" minlength="8" maxlength="64" required autocomplete="new-password"></label>
+		<label>Again <input name="again" type="password" maxlength="64" required autocomplete="new-password"></label>
+		<button>Set password</button>
+	</form>
+	<p class="old"><button id="nopassword">Remove the password</button> <button id="logout">Log out</button></p></section></div>
 
 <div class="screen" id="log" hidden><section class="card"><h2>Log</h2><pre id="lines"></pre></section></div>
 
@@ -598,7 +654,7 @@ function showLists() {
 function showAddOn() {
 	const up = info.uptime ?? 0
 	list($('addon'), [['Address', info.address || '–'], ['Name', info.hostname || '–'], ['MAC address', info.mac || '–'], ['WiFi network', info.ssid || '–'], ['Signal', info.signal ? info.signal + ' dBm' : '–'],
-		['MQTT', $('mqttstatus').textContent || '–'], ['Firmware', info.version ?? '–'], ['Running for', up < 5400 ? minutes(Math.round(up / 60)) : up < 172800 ? Math.round(up / 3600) + ' hours' : Math.round(up / 86400) + ' days']])
+		['MQTT', info.mqtt?.status ?? '–'], ['Firmware', info.version ?? '–'], ['Running for', up < 5400 ? minutes(Math.round(up / 60)) : up < 172800 ? Math.round(up / 3600) + ' hours' : Math.round(up / 86400) + ' days']])
 }
 
 function show() {
@@ -607,6 +663,7 @@ function show() {
 	showZones()
 	showAlerts()
 	showLists()
+	showSetup()
 	if ($('debug').hidden) return
 	const {addon, device = {}, status = {}, zones: z = {}, overrides = {}, remotes = []} = unit
 	table($('raw'), [...Object.entries(device), ...Object.entries(status), ...Object.entries(z), ['overrides', overrides], ...remotes.map(r => ['remote ' + r.node, r])])
@@ -622,9 +679,10 @@ function append(element, lines, limit = 500) {
 }
 
 async function post(path, body) {
-	const response = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
-	say(await response.text())
+	const response = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}).catch(() => null)
+	say(response ? await response.text() : 'The add-on doesn\'t answer.')
 	refresh()
+	return response?.ok === true
 }
 
 const settings = {}
@@ -708,10 +766,112 @@ async function showSettings() {
 	}
 }
 
+// ---- the password and the first start
+
+let session = {password: false, open: false, setup: 2}
+
+function showPassword() {
+	$('passwordtext').textContent = session.password ? 'This page has a password. MQTT and the unit itself don\'t use it. A new password logs out all other browsers.' :
+		'This page has no password, so everyone on your network can use it. The connection isn\'t encrypted, so choose a password that you use nowhere else.'
+	for (const part of document.querySelectorAll('#passwordform .old, #password .old')) part.hidden = !session.password
+	$('passwordform').lastElementChild.textContent = session.password ? 'Change password' : 'Set password'
+}
+
+async function changePassword(fields) {
+	connect.expected = true // the add-on closes every connection
+	const worked = await post('/api/password', fields)
+	if (!worked) connect.expected = false
+	else {
+		session.password = fields.new !== ''
+		$('passwordform').reset()
+		showPassword()
+	}
+	return worked
+}
+
+const kSteps = ['notice', 'wifi', 'password', 'unit', 'mqtt', 'done']
+let step
+
+function goTo(next) {
+	step = next
+	for (const card of document.querySelectorAll('[data-step]')) card.hidden = card.dataset.step !== step
+	// The steps borrow these forms from their own screens. The page loads again at the end.
+	const form = {wifi: 'wifiform', password: 'passwordform', mqtt: 'mqttform'}[step]
+	if (form) document.querySelector(`[data-step=${step}] .slot`).append($(form))
+	const steps = kSteps.filter(name => name !== 'wifi' || !info.connected || step === 'wifi')
+	$('forget').hidden = true // it is for a network of your own that should go
+	$('step').textContent = `Step ${steps.indexOf(step) + 1} of ${steps.length}`
+	$('newaddress').textContent = `http://${info.hostname}`
+	scrollTo(0, 0)
+	showSetup()
+}
+
+async function nextStep() {
+	if (step === 'notice' && !await quiet('/api/setup', {step: 1})) return
+	if (step === 'done') {
+		if (await quiet('/api/setup', {step: 2})) location.replace('/')
+		return
+	}
+	const next = kSteps[kSteps.indexOf(step) + 1]
+	goTo(next === 'wifi' && info.connected ? 'password' : next)
+}
+
+// Says something only when it fails.
+async function quiet(path, body) {
+	const response = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}).catch(() => null)
+	if (!response?.ok) say(response ? await response.text() : 'The add-on doesn\'t answer.')
+	return response?.ok === true
+}
+
+function showSetup() {
+	if (!step) return
+	const d = unit.device ?? {}, card = document.querySelector(`[data-step=${step}]`), next = card.querySelector('.next')
+	if (step === 'unit') {
+		const read = Object.keys(kModes).includes(unit.status?.mode), answering = unit.addon?.answering
+		$('found').textContent = d.supported ? 'The add-on knows this unit. Is it yours?' : d.type ? 'The add-on doesn\'t know this unit or its firmware. It only reads, and it can\'t control the unit. It has to be an HRU ECO 300 with a firmware that the add-on knows.' :
+			answering ? 'The unit answers. The add-on is finding out what it is.' : 'The add-on is looking for the unit. This takes up to a minute. If nothing appears, check that the add-on sits firmly in its connector.'
+		list($('unitfacts'), [['Unit', d.type || '–'], ['Hardware version', d.hardware ?? '–'], ['Firmware version', d.firmware ?? '–'], ['Duo Zone', known(d.duo_zone) && d.type ? d.duo_zone ? 'yes' : 'no' : '–'],
+			['Connection', answering ? read ? 'good, the add-on gets values' : 'the unit answers' : 'no answer yet'], ['CO₂ sensors and remotes', unit.remotes?.length ? String(unit.remotes.length) : '–']])
+		next.textContent = d.supported ? 'Yes, continue' : 'Continue anyway'
+		next.classList.toggle('main', d.supported === true)
+		$('wrongunit').hidden = !info.previous
+	}
+	if (step === 'mqtt') {
+		next.textContent = info.mqtt?.host ? 'Continue' : 'Skip this'
+		next.classList.toggle('main', info.mqtt?.connected === true)
+	}
+	if (step === 'done') list($('summary'), [['Unit', d.type || 'not found yet'], ['Address', info.address ? `http://${info.address}` : '–'], ['Password', session.password ? 'yes' : 'no'], ['MQTT', info.mqtt?.status ?? '–']])
+	if (step === 'notice' || step === 'done') next.classList.add('main')
+}
+
+for (const button of document.querySelectorAll('#setup .next')) button.onclick = nextStep
+$('loginform').onsubmit = async event => {
+	event.preventDefault()
+	if (await quiet('/api/login', {password: event.target.password.value})) location.reload()
+	else event.target.password.select()
+}
+$('passwordform').onsubmit = async event => {
+	event.preventDefault()
+	const {old, again, ...fields} = Object.fromEntries(new FormData(event.target))
+	if (fields.new !== again) return say('The two new passwords aren\'t the same.')
+	if (await changePassword({old, ...fields}) && step === 'password') nextStep()
+}
+$('nopassword').onclick = () => {
+	const old = $('passwordform').elements.old
+	if (!old.value) return say('Enter the old password first.'), old.focus()
+	if (confirm('Remove the password? Everyone on your network can then use this page.')) changePassword({old: old.value, new: ''})
+}
+$('logout').onclick = async () => await quiet('/api/logout', {}) && location.reload()
+
 async function refresh() {
 	try {
-		info = await (await fetch('/api/info')).json()
-		const {bus, ...rest} = info
+		const response = await fetch('/api/info')
+		if (response.status === 401) { // someone has set another password, or this page did in the meantime
+			if (!(await (await fetch('/api/session')).json()).open) location.reload()
+			return
+		}
+		const answer = await response.json(), {bus, ...rest} = answer
+		info = {...answer, mqtt: info.mqtt}
 		table($('info'), Object.entries(rest))
 		table($('bus'), Object.entries(bus))
 		$('reading').textContent = bus.reading ? 'Pause reading' : 'Go on reading'
@@ -719,8 +879,10 @@ async function refresh() {
 		$('left').textContent = Math.floor(info.trial_seconds / 60) + ' min ' + info.trial_seconds % 60 + ' s'
 		$('previous1').textContent = $('previous2').textContent = info.previous || 'nothing'
 		$('version').textContent = info.version
-		$('mqttstatus').textContent = (await (await fetch('/api/mqtt')).json()).status
+		info.mqtt = await (await fetch('/api/mqtt')).json()
+		for (const text of document.querySelectorAll('.mqttstatus')) text.textContent = info.mqtt.status
 		showAddOn()
+		showSetup()
 		if (!$('settings').hidden) await showSettings()
 	} catch { /* the lost connection shows already */ }
 }
@@ -743,12 +905,12 @@ function connect() {
 		append($('traffic'), bus.map(([ms, valid, bytes]) => [(ms / 1000).toFixed(3) + '  ' + bytes.replace(/../g, '$& '), !valid]))
 	}
 	socket.onopen = () => {
-		if (connect.lost) say('Connected again.')
-		connect.lost = false
+		if (connect.lost && !connect.expected) say('Connected again.')
+		connect.lost = connect.expected = false
 		refresh()
 	}
 	socket.onclose = () => {
-		if (!connect.lost) say('The connection to the add-on is lost. Trying again.')
+		if (!connect.lost && !connect.expected) say('The connection to the add-on is lost. Trying again.')
 		connect.lost = true
 		for (const resolve of waiting.values()) resolve(false)
 		waiting.clear()
@@ -757,7 +919,9 @@ function connect() {
 }
 
 function navigate() {
-	const name = document.querySelector(`.screen[id="${CSS.escape(location.hash.slice(1))}"]`)?.id ?? 'unit'
+	const asked = document.querySelector(`.screen[id="${CSS.escape(location.hash.slice(1))}"]:not(.narrow)`)?.id
+	const name = !session.open ? 'login' : session.setup < 2 ? 'setup' : asked ?? 'unit'
+	document.querySelector('nav').hidden = name === 'login' || name === 'setup'
 	for (const screen of document.querySelectorAll('.screen')) screen.hidden = screen.id !== name
 	for (const link of document.querySelectorAll('nav a')) link.hash === '#' + name ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current')
 	$('alerts').hidden = name !== 'unit'
@@ -819,10 +983,24 @@ $('forget').onclick = () => post('/api/wifi', {forget: true})
 drawUnit()
 drawGlass()
 drawZones()
-addEventListener('hashchange', navigate)
-navigate()
-connect()
 const fill = () => fillForms().catch(() => setTimeout(fill, 2000)) // the add-on has few connections
-fill()
-setInterval(refresh, 5000)
+
+async function start() {
+	try {
+		session = await (await fetch('/api/session')).json()
+	} catch {
+		say('The add-on doesn\'t answer. Trying again.')
+		return setTimeout(start, 2000)
+	}
+	addEventListener('hashchange', navigate)
+	navigate()
+	if (!session.open) return $('loginform').password.focus()
+	showPassword()
+	connect()
+	fill()
+	await refresh()
+	if (session.setup < 2) goTo(!session.setup ? 'notice' : info.connected ? 'password' : 'wifi')
+	setInterval(refresh, 5000)
+}
+start()
 </script>

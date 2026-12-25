@@ -23,9 +23,11 @@
 #include "bus_task.h"
 #include "control.h"
 #include "log.h"
+#include "login.h"
 #include "mqtt.h"
 #include "network.h"
 #include "recovery.h"
+#include "storage.h"
 #ifdef HRU_QEMU
 #include "sniffer.h"
 #endif
@@ -45,6 +47,23 @@ using hru::json::quoted;
 
 httpd_handle_t server = nullptr;
 std::atomic<bool> newPage{false}; // a page has connected, so it needs the whole state
+
+// The websockets of the open pages.
+size_t findPages(int (&sockets)[CONFIG_LWIP_MAX_SOCKETS]) {
+	size_t count = CONFIG_LWIP_MAX_SOCKETS, pages = 0;
+	if (httpd_get_client_list(server, &count, sockets) != ESP_OK)
+		return 0;
+	for (size_t i = 0; i < count; i++)
+		if (httpd_ws_get_fd_info(server, sockets[i]) == HTTPD_WS_CLIENT_WEBSOCKET)
+			sockets[pages++] = sockets[i];
+	return pages;
+}
+
+void closePages() {
+	int sockets[CONFIG_LWIP_MAX_SOCKETS];
+	for (size_t i = 0, pages = findPages(sockets); i < pages; i++)
+		httpd_sess_trigger_close(server, sockets[i]);
+}
 
 std::string header(httpd_req_t *request, const char *name) {
 	std::string value(httpd_req_get_hdr_value_len(request, name), '\0');
@@ -74,6 +93,15 @@ bool isAllowed(httpd_req_t *request) {
 	return false;
 }
 
+// Whether this browser has logged in, or there is no password.
+bool isOpen(httpd_req_t *request) {
+	char session[48] = "";
+	size_t size = sizeof session;
+	if (httpd_req_get_cookie_val(request, "session", session, &size) != ESP_OK)
+		session[0] = '\0';
+	return login::isOpen(session);
+}
+
 // Runs an action after the answer has left.
 void later(void (*action)()) {
 	esp_timer_create_args_t args = {};
@@ -98,6 +126,13 @@ std::string freeStacks() {
 		if (const TaskHandle_t task = xTaskGetHandle(name))
 			out += (out.size() > 1 ? ",\"" : "\"") + std::string(name) + "\":" + std::to_string(uxTaskGetStackHighWaterMark(task));
 	return out + "}";
+}
+
+// What the page has to know before someone has logged in.
+esp_err_t getSession(httpd_req_t *request) {
+	const auto yesNo = [](bool b) { return b ? "true" : "false"; };
+	return replyJson(request, std::string("{\"password\":") + yesNo(login::hasPassword()) + ",\"open\":" + yesNo(isOpen(request)) +
+		",\"setup\":" + std::to_string(storage::number("setup").value_or(0)) + "}");
 }
 
 esp_err_t getInfo(httpd_req_t *request) {
@@ -204,6 +239,55 @@ std::unique_ptr<cJSON, decltype(&cJSON_Delete)> readJson(httpd_req_t *request) {
 	return json;
 }
 
+std::string textOf(const cJSON *json, const char *name) {
+	const char *value = cJSON_GetStringValue(cJSON_GetObjectItem(json, name));
+	return value ? value : "";
+}
+
+// An empty session makes the browser forget it.
+esp_err_t replySession(httpd_req_t *request, const std::string &session, const char *text) {
+	const std::string cookie = "session=" + session + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" + (session.empty() ? "0" : "2592000"); // 30 days
+	httpd_resp_set_hdr(request, "Set-Cookie", cookie.c_str());
+	return reply(request, "200 OK", text);
+}
+
+esp_err_t postLogin(httpd_req_t *request) {
+	const auto json = readJson(request);
+	if (!json)
+		return ESP_OK;
+	std::string session;
+	if (const std::string problem = login::logIn(textOf(json.get(), "password"), session); !problem.empty())
+		return reply(request, "403 Forbidden", problem);
+	return replySession(request, session, "");
+}
+
+esp_err_t postLogout(httpd_req_t *request) { return isAllowed(request) ? replySession(request, "", "") : ESP_OK; }
+
+esp_err_t postPassword(httpd_req_t *request) {
+	const auto json = readJson(request);
+	if (!json)
+		return ESP_OK;
+	if (!cJSON_IsString(cJSON_GetObjectItem(json.get(), "new")))
+		return reply(request, "400 Bad Request", "Send \"new\", and \"old\" if there is a password.");
+	const std::string next = textOf(json.get(), "new");
+	std::string session;
+	if (const std::string problem = login::change(textOf(json.get(), "old"), next, session); !problem.empty())
+		return reply(request, "400 Bad Request", problem);
+	closePages(); // they connect again, but only with the new password
+	return replySession(request, session, next.empty() ? "The page no longer has a password." : "The page now has a password.");
+}
+
+// How far the user has come: 1 after the notice, 2 at the end.
+esp_err_t postSetup(httpd_req_t *request) {
+	const auto json = readJson(request);
+	if (!json)
+		return ESP_OK;
+	const cJSON *step = cJSON_GetObjectItem(json.get(), "step");
+	if (!cJSON_IsNumber(step) || step->valueint < 0 || step->valueint > 2)
+		return reply(request, "400 Bad Request", "Send \"step\" as 0, 1, or 2.");
+	return storage::setNumber("setup", static_cast<uint32_t>(step->valueint)) ? reply(request, "200 OK", "") : reply(request, "500 Internal Server Error", "The add-on can't store this.");
+}
+
 esp_err_t postBus(httpd_req_t *request) {
 	const auto json = readJson(request);
 	if (!json)
@@ -253,10 +337,7 @@ esp_err_t postWifi(httpd_req_t *request) {
 	const auto json = readJson(request);
 	if (!json)
 		return ESP_OK;
-	const auto text = [&](const char *name) -> std::string {
-		const char *value = cJSON_GetStringValue(cJSON_GetObjectItem(json.get(), name));
-		return value ? value : "";
-	};
+	const auto text = [&](const char *name) { return textOf(json.get(), name); };
 	if (cJSON_IsTrue(cJSON_GetObjectItem(json.get(), "forget"))) {
 		network::forget();
 	} else {
@@ -369,7 +450,7 @@ esp_err_t postUpdate(httpd_req_t *request) {
 // A page sends its commands with the names and messages of MQTT: {"id":1,"command":"zone/living","payload":"{\"mode\":\"low\"}"}
 esp_err_t onSocket(httpd_req_t *request) {
 	if (request->method == HTTP_GET) { // the handshake is done, and an error closes the connection before anything is sent
-		if (!isSameOrigin(header(request, "Host"), header(request, "Origin"), network::settings().hostname))
+		if (!isSameOrigin(header(request, "Host"), header(request, "Origin"), network::settings().hostname) || !isOpen(request))
 			return ESP_FAIL;
 		newPage = true;
 		return ESP_OK;
@@ -465,13 +546,7 @@ void stream(void *) {
 		vTaskDelay(pdMS_TO_TICKS(100));
 		const std::string finished = results(); // also without a page, or they would pile up
 		int sockets[CONFIG_LWIP_MAX_SOCKETS];
-		size_t count = CONFIG_LWIP_MAX_SOCKETS;
-		if (httpd_get_client_list(server, &count, sockets) != ESP_OK)
-			continue;
-		size_t pages = 0;
-		for (size_t i = 0; i < count; i++)
-			if (httpd_ws_get_fd_info(server, sockets[i]) == HTTPD_WS_CLIENT_WEBSOCKET)
-				sockets[pages++] = sockets[i];
+		const size_t pages = findPages(sockets);
 		if (!pages)
 			continue;
 		const auto send = [&](std::string text) {
@@ -520,11 +595,25 @@ esp_err_t postSniffer(httpd_req_t *request) {
 }
 #endif
 
-void add(const char *path, httpd_method_t method, esp_err_t (*handler)(httpd_req_t *)) {
+using Handler = esp_err_t (*)(httpd_req_t *);
+
+// For everyone, also without the password.
+void addOpen(const char *path, httpd_method_t method, Handler handler) {
 	httpd_uri_t uri = {};
 	uri.uri = path;
 	uri.method = method;
 	uri.handler = handler;
+	ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri));
+}
+
+void add(const char *path, httpd_method_t method, Handler handler) {
+	httpd_uri_t uri = {};
+	uri.uri = path;
+	uri.method = method;
+	uri.user_ctx = reinterpret_cast<void *>(handler);
+	uri.handler = [](httpd_req_t *request) {
+		return isOpen(request) ? reinterpret_cast<Handler>(request->user_ctx)(request) : reply(request, "401 Unauthorized", "Log in first.");
+	};
 	ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri));
 }
 
@@ -533,12 +622,17 @@ void add(const char *path, httpd_method_t method, esp_err_t (*handler)(httpd_req
 void begin() {
 	httpd_config_t config = HTTPD_DEFAULT_CONFIG();
 	config.stack_size = 10240;
-	config.max_uri_handlers = 20;
+	config.max_uri_handlers = 24;
 	config.max_open_sockets = kMaxClients + 3;
 	config.lru_purge_enable = true;
 	config.core_id = 0;
 	ESP_ERROR_CHECK(httpd_start(&server, &config));
-	add("/", HTTP_GET, getPage);
+	addOpen("/", HTTP_GET, getPage);
+	addOpen("/api/session", HTTP_GET, getSession);
+	addOpen("/api/login", HTTP_POST, postLogin);
+	addOpen("/api/logout", HTTP_POST, postLogout);
+	add("/api/password", HTTP_POST, postPassword);
+	add("/api/setup", HTTP_POST, postSetup);
 	add("/api/info", HTTP_GET, getInfo);
 	add("/api/state", HTTP_GET, getState);
 	add("/api/bus", HTTP_POST, postBus);
@@ -550,7 +644,7 @@ void begin() {
 	add("/api/mqtt", HTTP_POST, postMqtt);
 	add("/update", HTTP_POST, postUpdate);
 #ifdef HRU_QEMU
-	add("/sniffer", HTTP_POST, postSniffer);
+	addOpen("/sniffer", HTTP_POST, postSniffer);
 #endif
 	httpd_uri_t socket = {};
 	socket.uri = "/ws";
