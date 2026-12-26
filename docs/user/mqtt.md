@@ -13,7 +13,7 @@ In Home Assistant, the unit appears as the device **HRU 300** under **Settings >
 
 Home Assistant hides the values that few people need. To see one, open the device, select the entity, and enable it.
 
-You can now [set the mode, the demand, or a timer](zones.md) and [reset the filter warning and the fault history](filter-and-faults.md).
+You can now [add a drawing of the unit to a dashboard, and automate the ventilation](home-assistant.md). You can also [set the mode, the demand, or a timer](zones.md) and [reset the filter warning and the fault history](filter-and-faults.md).
 
 ## Allow overrides and settings
 

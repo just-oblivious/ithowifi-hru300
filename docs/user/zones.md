@@ -8,11 +8,13 @@ On the main screen, each zone shows where its last change of a mode or a demand 
 
 The device **HRU 300** has these controls for each zone and for the house:
 
-- **Living mode** sets the mode. It is "unknown" during a timer.
-- **Living demand** sets how much air the zone asks for in auto and auto-night.
-- **Living timer 10 min** runs the zone on high for 10 minutes. There are also buttons for 20 and 30 minutes. Home Assistant hides them at first.
+- **Living zone mode** sets the mode. It is "unknown" during a timer.
+- **Living zone demand** sets how much air the zone asks for in auto and auto-night.
+- **Living zone timer 10 min** runs the zone on high for 10 minutes. There are also buttons for 20 and 30 minutes. Home Assistant hides them at first.
 
-The names of the other controls start with **Sleeping** and **House**. Without Duo Zone, there are only those for the house.
+The names of the other controls start with **Sleeping zone** and **House**. Without Duo Zone, there are only those for the house.
+
+[Automate the ventilation](home-assistant.md#automate-the-ventilation) has examples that control the zones by CO₂, humidity, and presence.
 
 ## Use MQTT
 

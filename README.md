@@ -94,10 +94,11 @@ For users:
 
 - [Install the firmware and go back to ithowifi](docs/user/install-and-go-back.md)
 - [Connect the add-on to MQTT and Home Assistant](docs/user/mqtt.md)
+- [Use the unit in Home Assistant](docs/user/home-assistant.md), with a dashboard card and examples of automations
 - [Move Home Assistant from ithowifi](docs/user/move-home-assistant.md)
 - [Set the mode, the demand, or a timer](docs/user/zones.md)
 - [Reset the filter warning and the fault history](docs/user/filter-and-faults.md)
-- [Override a sensor or a valve](docs/user/overrides.md)
+- [Override a sensor or a valve](docs/user/overrides.md), to keep the unit running with a broken sensor or to operate the bypass by hand
 - [Change a setting of the unit](docs/user/settings.md), and the [list of settings](docs/user/settings-list.md)
 - [MQTT topics](docs/user/mqtt-topics.md)
 - [Look at the messages and create a debug package](docs/user/debug.md)

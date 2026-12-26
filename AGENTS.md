@@ -25,6 +25,7 @@ pio run -e addon                    # the firmware for the add-on
 | `lib/addon` | Other code that the unit tests can run, such as the MQTT commands and the entities for Home Assistant. |
 | `src` | The firmware: the I2C bus, WiFi, MQTT, storage, updates, and the web server. |
 | `src/index.html` | The whole web page. It loads nothing from elsewhere, because the add-on has to work without internet. |
+| `home-assistant` | The dashboard card for Home Assistant. It has the entity IDs that come from the names in `lib/addon/src/discovery.cpp`. |
 | `test` | The unit tests. |
 | `docs/user`, `docs/developer` | The documentation. |
 

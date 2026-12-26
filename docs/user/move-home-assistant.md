@@ -32,7 +32,7 @@ Remove them before you change the entity IDs of the new ones, because two entiti
 1. Open **Settings > Devices & services**, and select **IthoWiFi** or **Itho WiFi Add-on**.
 2. Open the menu of the entry of this unit, and click **Delete**. Leave the entries of other Itho devices.
 
-The HRU card of the IthoWiFi integration doesn't work with the new entities, so remove it from your dashboards.
+The HRU card of the IthoWiFi integration doesn't work with the new entities, so remove it from your dashboards. For a unit with Duo Zone, you can [add the card of this project](home-assistant.md#add-the-dashboard-card) instead.
 
 **If you use MQTT discovery**, clear ithowifi's discovery message. Open **Developer tools > Actions**, switch to YAML mode, and run this action. Replace `nrg-itho-1a2b` with the host name of your add-on in ithowifi.
 
