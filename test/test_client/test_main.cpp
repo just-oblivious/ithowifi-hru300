@@ -506,8 +506,17 @@ static void test_source_of_a_change() {
 	TEST_ASSERT_TRUE(living.source == Source::AddOn && living.via == Via::Mqtt);
 	u.outcome(u.client.setDemand(node::kLiving, 45, Via::Web));
 	TEST_ASSERT_TRUE(living.source == Source::AddOn && living.via == Via::Web);
+	// The same demand or mode again isn't a change.
+	u.outcome(u.client.setDemand(node::kLiving, 45, Via::Mqtt));
+	TEST_ASSERT_TRUE(living.via == Via::Web);
+	expect(Outcome::Done, u.outcome(u.client.setMode(node::kLiving, ModeCode::High, Via::Mqtt)));
+	TEST_ASSERT_TRUE(living.via == Via::Web);
+	u.outcome(u.client.setDemand(node::kLiving, 46, Via::Mqtt));
+	TEST_ASSERT_TRUE(living.via == Via::Mqtt);
 	u.remote(node::kLiving, reg::kMode, 0x0918);
 	u.run(1);
+	TEST_ASSERT_TRUE(living.source == Source::Remote && living.via == Via::None);
+	u.outcome(u.client.setDemand(node::kLiving, 46, Via::Mqtt));
 	TEST_ASSERT_TRUE(living.source == Source::Remote && living.via == Via::None);
 	// The other zone follows into auto-night, and that comes from the same command.
 	u.outcome(u.client.setMode(node::kLiving, ModeCode::AutoNight, Via::Web));

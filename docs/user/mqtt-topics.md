@@ -58,7 +58,7 @@ ithowifi can leave entries of its own remotes in this list. They have IDs close 
 | `timer` | minutes left, 0 without a timer |
 | `co2` | ppm |
 | `valve_open` | 0 to 100 %. Only a patched version of the fan's firmware reports it. |
-| `source` | `addon` when the add-on made the last change. `remote` when a remote made it, or when the unit did, for example at the end of a timer. |
+| `source` | `addon` when the add-on made the last change of the mode, the demand, or the timer. `remote` when a remote made it, or when the unit did, for example at the end of a timer. A command with the mode or demand that the zone already has isn't a change. |
 | `via` | How the last change by the add-on came in: `mqtt`, or `web` for the add-on's page. `null` when the add-on made it by itself, or when `source` isn't `addon`. |
 | `confirmed` | `false` when the unit hasn't confirmed a change by the add-on |
 

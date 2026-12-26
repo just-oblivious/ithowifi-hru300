@@ -525,9 +525,13 @@ void Client::forwardMode(uint8_t node, uint16_t word) {
 void Client::onModeSent(uint8_t node, uint16_t word, uint16_t before, bool confirmed, Via via) {
 	Zone &zone = state_.zone(node);
 	Own &mine = own(node);
+	const auto old = zone.mode();
 	zone.modeWord = word;
-	zone.source = Source::AddOn;
-	zone.via = mine.modeVia = via;
+	mine.modeVia = via;
+	if (zone.mode() != old || zone.mode() == ModeCode::Timer) { // a new timer is a change, the same mode again isn't
+		zone.source = Source::AddOn;
+		zone.via = via;
+	}
 	zone.confirmed = confirmed;
 	mine.wanted = confirmed ? std::nullopt : std::optional(word);
 	mine.before = before;
@@ -546,13 +550,15 @@ void Client::onModeSent(uint8_t node, uint16_t word, uint16_t before, bool confi
 void Client::onDemandSent(uint8_t node, std::optional<uint8_t> percent, Via via) {
 	Zone &zone = state_.zone(node);
 	Own &mine = own(node);
-	if (percent || mine.demand) {
+	const auto demand = percent ? percent : mine.bridgeDemand;
+	// Home Assistant can send the same demand again and again, to keep it from ending. That isn't a change.
+	if ((percent || mine.demand) && demand != zone.demand) {
 		zone.source = Source::AddOn;
 		zone.via = via;
 	}
 	mine.demand = percent;
 	mine.demandAt = now_;
-	zone.demand = percent ? percent : mine.bridgeDemand;
+	zone.demand = demand;
 	changed(Part::Zones);
 }
 
