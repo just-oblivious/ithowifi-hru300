@@ -10,7 +10,7 @@ namespace eventlog {
 
 void begin();
 
-// The lines after a number. It moves that number to the end.
-std::vector<std::string> since(uint32_t &number);
+// At most `limit` lines after a number. It moves that number past them.
+std::vector<std::string> since(uint32_t &number, size_t limit);
 
 } // namespace eventlog

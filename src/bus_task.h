@@ -72,7 +72,7 @@ std::vector<hru::RegisterBlock> registers();
 // The messages since the start, until the memory for them is full. Null if there is no memory.
 const MessageBuffer *firstMessages();
 
-// The latest messages after a number. It moves that number to the end.
-std::vector<Traffic> traffic(uint32_t &number);
+// At most `limit` of the latest messages after a number. It moves that number past them.
+std::vector<Traffic> traffic(uint32_t &number, size_t limit);
 
 } // namespace bus

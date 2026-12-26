@@ -399,15 +399,15 @@ std::string diagnostics() {
 	return text;
 }
 
-std::vector<Traffic> traffic(uint32_t &number) {
+std::vector<Traffic> traffic(uint32_t &number, size_t limit) {
 	std::vector<Traffic> out;
 	if (!client)
 		return out;
 	const Lock lock;
 	const uint32_t oldest = total - static_cast<uint32_t>(latest.size());
-	for (uint32_t n = number > total ? oldest : std::max(number, oldest); n < total; n++)
-		out.push_back(latest[n - oldest]);
-	number = total;
+	number = number > total ? oldest : std::max(number, oldest);
+	for (; number < total && out.size() < limit; number++)
+		out.push_back(latest[number - oldest]);
 	return out;
 }
 

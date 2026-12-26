@@ -43,6 +43,7 @@ constexpr const char *kTag = "web";
 constexpr size_t kMaxClients = 4;
 constexpr size_t kMaxJson = 1024;
 constexpr int64_t kStateInterval = 1000000; // microseconds
+constexpr int kMaxParts = 12; // of the log and the messages in one round. The rest goes out in the next one, 100 ms later.
 using hru::json::quoted;
 
 httpd_handle_t server = nullptr;
@@ -524,12 +525,15 @@ esp_err_t onSocket(httpd_req_t *request) {
 	return ESP_OK;
 }
 
-// With wholeLog, a page replaces the lines that it has.
-std::string logAndTraffic(uint32_t &logNumber, uint32_t &busNumber, bool wholeLog) {
+// The next part of what is new, and whether there is more. A full log in one text needs more memory than the add-on has in one
+// piece. With wholeLog, a page replaces the lines that it has.
+std::string logAndTraffic(uint32_t &logNumber, uint32_t &busNumber, bool wholeLog, bool &more) {
+	constexpr size_t kLines = 10, kMessages = 25;
 	if (wholeLog)
 		logNumber = 0;
-	const auto lines = eventlog::since(logNumber);
-	const auto messages = bus::traffic(busNumber);
+	const auto lines = eventlog::since(logNumber, kLines);
+	const auto messages = bus::traffic(busNumber, kMessages);
+	more = lines.size() == kLines || messages.size() == kMessages;
 	if (lines.empty() && messages.empty())
 		return "";
 	std::string out = std::string("{\"whole_log\":") + (wholeLog ? "true" : "false") + ",\"log\":[";
@@ -624,7 +628,9 @@ void stream(void *) {
 			send(stateChanges(all));
 		}
 		send(finished); // after the state, so that a page already has the new values
-		send(logAndTraffic(logNumber, busNumber, all));
+		bool more = true;
+		for (int part = 0; more && part < kMaxParts; part++)
+			send(logAndTraffic(logNumber, busNumber, all && part == 0, more));
 	}
 }
 

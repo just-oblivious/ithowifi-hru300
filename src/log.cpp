@@ -48,13 +48,13 @@ void begin() {
 	esp_log_set_vprintf(write);
 }
 
-std::vector<std::string> since(uint32_t &number) {
+std::vector<std::string> since(uint32_t &number, size_t limit) {
 	std::vector<std::string> out;
 	xSemaphoreTake(mutex, portMAX_DELAY);
 	const uint32_t first = total - static_cast<uint32_t>(lines.size());
-	for (uint32_t n = number > total ? first : std::max(number, first); n < total; n++)
-		out.push_back(lines[n - first]);
-	number = total;
+	number = number > total ? first : std::max(number, first);
+	for (; number < total && out.size() < limit; number++)
+		out.push_back(lines[number - first]);
 	xSemaphoreGive(mutex);
 	return out;
 }

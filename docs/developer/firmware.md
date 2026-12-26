@@ -115,7 +115,7 @@ The add-on sends these objects:
 |---|---|
 | `state` | the parts of the state that have changed: `device`, `status`, `zones`, `overrides`, `hold_left`, `remotes`, and `addon`. A new page gets all of them. `hold_left` is the number of seconds until the overrides end, and changes every second. |
 | `results` | for each finished command its `id`, `outcome`, and `reason` |
-| `log` | new log lines. If `whole_log` is true, they replace the ones that the page has. |
+| `log` | new log lines. If `whole_log` is true, they replace the ones that the page has. A long log comes in several messages, because one large message needs too much memory. Only the first has `whole_log` set to true. |
 | `bus` | new bus messages: milliseconds, `0` for a damaged message, `1` for a whole one, or `2` for one from the add-on, and the bytes |
 
 Every page gets the same objects, so a page ignores results with an unknown `id`.
