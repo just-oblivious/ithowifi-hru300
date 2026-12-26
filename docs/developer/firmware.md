@@ -73,6 +73,8 @@ The fan, the display, and the add-on all send as masters. The add-on needs to se
 
 The board has two extra pins for that. `sniffer` gets an interrupt at a start condition and then follows both lines until the stop condition. A long message keeps core 1 busy for about 10 ms, so everything else runs on core 0. The interrupt handler uses only RAM, because the flash chip isn't available during a flash write.
 
+If the clock stands still for 2 ms, the handler stops and waits for the next edge. It also stops after 100 ms of messages without a pause. If it stayed longer than 300 ms, the interrupt watchdog would restart the add-on. `/api/info` counts these cases in `held` and `cut`, and the log shows how long something held the data line low.
+
 `sender` drives the I2C peripheral itself. The driver of ESP-IDF 5.5 sends clock pulses when it finds the bus busy, and those would damage a message between the fan and the display. `sender` never sends while the bus is busy. After a collision it resets only its own peripheral.
 
 `bus_task` gives every message to the [protocol library](protocol-library.md). The library and `Bus::send()` both check whether the add-on may change something. To a unit that the firmware doesn't know, only queries and reads pass. To a known unit, the registers of the house and the zones and the resets of the filter and the faults also pass. Overrides and changes of settings need the permission of the user as well. `bus::allowControl()` stores that permission and gives it to the library with `allowOverridesAndSettings()`. The filter resets have the message class of the service menus, where even a query can change something. `mayLeave()` therefore compares them byte by byte and stops everything else in that class.

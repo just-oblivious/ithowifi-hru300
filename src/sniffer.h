@@ -29,7 +29,9 @@ struct Counters {
 	uint32_t messages; // that ended with a stop or a start condition
 	uint32_t timeouts; // the clock stood still in the middle of a message
 	uint32_t overruns; // nobody read the captures in time
-	uint32_t longest;  // microseconds in one interrupt
+	uint32_t longest;  // microseconds for one message
+	uint32_t held;     // timeouts with the data line low and the clock high
+	uint32_t cut;      // messages followed each other without a pause for too long
 };
 
 // Notifies the task after each message.
@@ -41,6 +43,8 @@ void release();
 Counters counters();
 // True while a message is under way.
 bool isBusy();
+// The data line is low and the clock is high. During a message that lasts only microseconds.
+bool isHeld();
 
 #ifdef HRU_QEMU
 // Adds a message as if it came from the bus. False when nobody has read the earlier ones yet.

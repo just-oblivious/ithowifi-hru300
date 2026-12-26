@@ -26,6 +26,7 @@ Tests from 2026-12-24 to 2026-12-26, with an add-on with board ID `0x34` in an H
 | **Refresh from the unit** and **Create the package** | `a0b664d` | The package was complete after 58 s. A new reading of all 68 settings gave the same values as before. |
 | Medium for the house for 5 minutes, then auto | `a0b664d` | The unit confirmed both. The house stayed in medium, with the fan at 1109 to 1125 rpm. |
 | Power cut of 150 s with a remote and two CO₂ sensors | `a0b664d` | The fan and the bridge still had the same list of devices. All settings had the same values as before. |
+| Normal use after that power cut | `a0b664d` | After four and a half hours, the interrupt watchdog restarted the add-on while the sniffer followed the bus. The cause on the bus is unknown. In the emulator, a data line that stayed low for a second gave the same crash. The sniffer now stops in time, but that version hasn't run on the unit yet. |
 
 All 68 settings and the filter counters kept their values in the tests with `2cb37bd` and `f70ff42`. The tests with `eae92cc` sent only modes, demands, timers, and one override. The filter and fault resets were not tested on the unit, and the desired indoor temperature is the only setting that was written.
 

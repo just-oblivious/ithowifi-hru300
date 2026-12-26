@@ -35,6 +35,9 @@ constexpr uint32_t kMaxDemandLimit = 24 * 60;       // minutes
 constexpr int64_t kSaveInterval = 15 * 1000000;     // a demand has to stay the same for this long
 constexpr int64_t kAfterPowerCut = 90 * 1000000;    // the sensors have then reported their first demand of 0
 constexpr int64_t kAfterRestart = 10 * 1000000;
+constexpr int64_t kLongHold = 50 * 1000;            // shorter ones are only counted
+constexpr int64_t kStillHeld = 1000000;
+constexpr int64_t kCutLog = 60 * 1000000;           // log it at most this often
 constexpr UBaseType_t kPriority = 15; // above the web server, below the WiFi task
 
 std::atomic<bool> control{false}; // overrides and settings
@@ -175,6 +178,37 @@ void take(const sniffer::Capture &capture) {
 	client->onFrame(*frame, static_cast<hru::Time>(capture.end));
 }
 
+// Logs when something other than a message has kept the bus busy.
+void watchLines() {
+	static uint32_t held = 0, cut = 0;
+	static int64_t since = 0, cutLogged = -kCutLog;
+	static bool reported = false;
+	const sniffer::Counters in = sniffer::counters();
+	const int64_t now = esp_timer_get_time();
+	if (in.cut != cut && now - cutLogged > kCutLog) {
+		cut = in.cut;
+		cutLogged = now;
+		ESP_LOGW(kTag, "the messages on the bus had no pause, %" PRIu32 " times since the start", cut);
+	}
+	if (!since && in.held != held) {
+		since = now;
+		reported = false;
+	}
+	held = in.held;
+	if (!since)
+		return;
+	if (sniffer::isHeld()) {
+		if (!reported && now - since > kStillHeld) {
+			reported = true;
+			ESP_LOGW(kTag, "something holds the data line of the bus low");
+		}
+		return;
+	}
+	if (now - since > kLongHold)
+		ESP_LOGW(kTag, "the data line of the bus was held low for %" PRId64 " ms", (now - since) / 1000);
+	since = 0;
+}
+
 void run(void *) {
 	while (true) {
 		const uint8_t id = hardware::detect();
@@ -194,6 +228,7 @@ void run(void *) {
 
 	while (true) {
 		ulTaskNotifyTake(pdTRUE, 1);
+		watchLines();
 		const Lock lock;
 		while (const sniffer::Capture *capture = sniffer::next()) {
 			take(*capture);
@@ -389,12 +424,12 @@ std::vector<hru::RegisterBlock> registers() {
 std::string diagnostics() {
 	const sniffer::Counters in = ready ? sniffer::counters() : sniffer::Counters{};
 	const sender::Counters out = sender::counters();
-	char text[560];
+	char text[620];
 	snprintf(text, sizeof text,
 		"{\"board\":\"0x%02X\",\"ready\":%s,\"reading\":%s,\"control\":%s,\"injection\":%s,\"demand_limit\":%" PRIu32 ",\"valid\":%" PRIu32 ",\"damaged\":%" PRIu32 ",\"timeouts\":%" PRIu32
-		",\"overruns\":%" PRIu32 ",\"longest_us\":%" PRIu32 ",\"sent\":%" PRIu32 ",\"busy\":%" PRIu32 ",\"collisions\":%" PRIu32
+		",\"held\":%" PRIu32 ",\"cut\":%" PRIu32 ",\"overruns\":%" PRIu32 ",\"longest_us\":%" PRIu32 ",\"sent\":%" PRIu32 ",\"busy\":%" PRIu32 ",\"collisions\":%" PRIu32
 		",\"no_answer\":%" PRIu32 ",\"send_timeouts\":%" PRIu32 "}",
-		boardId.load(), ready ? "true" : "false", reading ? "true" : "false", control ? "true" : "false", injection ? "true" : "false", demandLimit, valid, damaged, in.timeouts, in.overruns, in.longest,
+		boardId.load(), ready ? "true" : "false", reading ? "true" : "false", control ? "true" : "false", injection ? "true" : "false", demandLimit, valid, damaged, in.timeouts, in.held, in.cut, in.overruns, in.longest,
 		out.sent, out.busy, out.collisions, out.noAnswer, out.timeouts);
 	return text;
 }

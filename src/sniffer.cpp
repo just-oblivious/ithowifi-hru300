@@ -16,7 +16,8 @@ namespace {
 
 constexpr uint32_t kCyclesPerUs = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
 constexpr uint32_t kClockTimeout = 2000 * kCyclesPerUs; // a slave may hold the clock for a while
-constexpr uint32_t kLimit = 30000 * kCyclesPerUs;       // far below the interrupt watchdog's 300 ms
+constexpr uint32_t kLimit = 30000 * kCyclesPerUs;       // for one message
+constexpr uint32_t kTotalLimit = 100000 * kCyclesPerUs; // for one interrupt. With kLimit, far below the interrupt watchdog's 300 ms.
 constexpr uint32_t kSlots = 16;
 constexpr int kCore = 1;
 constexpr UBaseType_t kReadyIndex = 1; // index 0 announces messages
@@ -29,8 +30,8 @@ DRAM_ATTR uint32_t sdaMask, sclMask;
 DRAM_ATTR TaskHandle_t reader;
 DRAM_ATTR uint8_t spare[Capture::kCapacity];
 
-// Follows one message. True if another one follows without a pause.
-bool IRAM_ATTR capture() {
+// Follows one message and returns what ended it. None: nothing did, but it took too long.
+I2cDecoder::Event IRAM_ATTR capture() {
 	const uint32_t slot = written.load(std::memory_order_relaxed);
 	const bool isFree = slot - taken.load(std::memory_order_acquire) < kSlots;
 	Capture &c = slots[slot % kSlots];
@@ -46,8 +47,11 @@ bool IRAM_ATTR capture() {
 		const uint32_t now = esp_cpu_get_cycle_count();
 		if (event == I2cDecoder::Event::Edge)
 			lastEdge = now;
-		else if (now - lastEdge > kClockTimeout || now - began > kLimit)
+		else if (now - lastEdge > kClockTimeout || now - began > kLimit) {
+			if (!(pins & sdaMask) && (pins & sclMask))
+				count.held = count.held + 1;
 			break;
+		}
 	} while (event == I2cDecoder::Event::None || event == I2cDecoder::Event::Edge);
 
 	const uint32_t duration = (esp_cpu_get_cycle_count() - began) / kCyclesPerUs;
@@ -68,11 +72,15 @@ bool IRAM_ATTR capture() {
 		c.whole = ended && decoder.isWhole();
 		written.store(slot + 1, std::memory_order_release);
 	}
-	return event == I2cDecoder::Event::Start;
+	return event;
 }
 
 void IRAM_ATTR onEdge(void *) {
-	while (true) {
+	const uint32_t began = esp_cpu_get_cycle_count();
+	auto event = I2cDecoder::Event::Stop;
+	// Something can hold the data line low while the clock is high, which looks like a start condition for as long as it
+	// lasts. Then wait for the next edge instead of trying again. Staying here would trigger the interrupt watchdog.
+	while (event == I2cDecoder::Event::Stop) {
 		// The data line has raised this interrupt many times during a message. Clear that before looking at the lines, so
 		// that the next start condition isn't missed.
 		GPIO.status_w1tc = GPIO.status;
@@ -80,9 +88,16 @@ void IRAM_ATTR onEdge(void *) {
 		if ((pins & sdaMask) || !(pins & sclMask))
 			break;
 		busy = true;
-		bool more = true;
-		while (more)
-			more = capture();
+		do {
+			event = capture();
+			if (esp_cpu_get_cycle_count() - began > kTotalLimit) {
+				count.cut = count.cut + 1;
+				event = I2cDecoder::Event::None;
+				// Forget the start condition that has just come. It would raise this interrupt again at once, before the
+				// tick of this core gets its turn.
+				GPIO.status_w1tc = GPIO.status;
+			}
+		} while (event == I2cDecoder::Event::Start);
 		busy = false;
 	}
 	BaseType_t woken = pdFALSE;
@@ -134,9 +149,14 @@ const Capture *next() {
 
 void release() { taken.fetch_add(1, std::memory_order_release); }
 
-Counters counters() { return {count.messages, count.timeouts, count.overruns, count.longest}; }
+Counters counters() { return {count.messages, count.timeouts, count.overruns, count.longest, count.held, count.cut}; }
 
 bool isBusy() { return busy; }
+
+bool isHeld() {
+	const uint32_t pins = GPIO.in;
+	return !(pins & sdaMask) && (pins & sclMask);
+}
 
 #ifdef HRU_QEMU
 bool feed(std::span<const uint8_t> bytes) {
