@@ -162,12 +162,35 @@ std::string zones(const hru::State &s) {
 	return "{\"house\":" + json::zone(s, node::kHouse) + ",\"living\":" + json::zone(s, node::kLiving) + ",\"sleeping\":" + json::zone(s, node::kSleeping) + "}";
 }
 
+// Everything that is known about the unit. Sent in parts, because one text needs several times its own size while it grows.
 esp_err_t getState(httpd_req_t *request) {
 	const auto state = bus::state();
 	using namespace hru;
-	return replyJson(request, "{\"device\":" + json::device(*state) + ",\"status\":" + json::status(*state) + ",\"zones\":" + zones(*state) +
-		",\"overrides\":" + json::overrides(*state) + ",\"remotes\":" + json::remotes(*state) +
-		",\"settings\":" + json::settings(*state) + "}");
+	httpd_resp_set_type(request, "application/json");
+	httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+	const auto send = [&](const std::string &text) { return httpd_resp_send_chunk(request, text.data(), static_cast<ssize_t>(text.size())) == ESP_OK; };
+	if (!send("{\"device\":" + json::device(*state)) || !send(",\"status\":" + json::status(*state)) || !send(",\"zones\":" + zones(*state)) ||
+		!send(",\"overrides\":" + json::overrides(*state)) || !send(",\"remotes\":" + json::remotes(*state)))
+		return ESP_FAIL;
+	std::string out = ",\"settings\":{";
+	bool any = false;
+	for (const SettingInfo &info : settingList()) {
+		const std::string one = json::settings(*state, info.index); // in braces, which are empty for an unknown setting
+		if (one.size() <= 2)
+			continue;
+		if (any)
+			out += ',';
+		any = true;
+		out.append(one, 1, one.size() - 2);
+		if (out.size() < 1200)
+			continue;
+		if (!send(out))
+			return ESP_FAIL;
+		out.clear();
+	}
+	if (!send(out + "}}"))
+		return ESP_FAIL;
+	return httpd_resp_send_chunk(request, nullptr, 0);
 }
 
 // All settings with their explanation, in the order of the page. Sent in parts, because it is long.
