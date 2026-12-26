@@ -91,6 +91,7 @@ Don't commit passwords, network names, the IP or MAC addresses of a real network
 ## Git
 
 - Make each feature in its own branch from `develop`, and merge it back with a pull request. `main` has only releases.
+- Releases have a semantic version, and every release before 1.0.0 is a beta. If a change means that users have to change something, such as an MQTT topic, say so in the pull request.
 - Start a commit message with what the change does, such as "Add a network search". Explain the reason below it if the reason isn't obvious.
 - Ask the maintainer before you push to this repository, make a release, or rewrite commits that were pushed.
 

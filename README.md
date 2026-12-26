@@ -78,7 +78,7 @@ After the installation, you have 15 minutes to click **Keep this firmware**. If 
 
 ## Before you rely on it
 
-The firmware is new. So far, it has run on one real unit, an HRU ECO 300 with Duo Zone, and in simulation. [Results on the real unit](docs/developer/real-unit-results.md) lists what was tested there.
+The firmware is new, and every release before version 1.0.0 is a beta. So far, it has run on one real unit, an HRU ECO 300 with Duo Zone, and in simulation. [Results on the real unit](docs/developer/real-unit-results.md) lists what was tested there.
 
 **Warning:** Overrides and settings change how the unit works at a low level. A wrong value can damage the unit or switch off its frost protection. The add-on refuses both until you allow them.
 

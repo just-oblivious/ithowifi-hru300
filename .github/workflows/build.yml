@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Build
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request: # never pull_request_target, which runs without approval and with more rights
+  workflow_call: # release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PLATFORMIO_VERSION: "6.2.0"
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install "platformio==$PLATFORMIO_VERSION"
+      - run: pio test -e native
+
+  firmware:
+    name: Firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the version number comes from the tags
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref_type != 'tag' # a release downloads everything again
+        with:
+          path: |
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: platformio-${{ runner.os }}-${{ hashFiles('platformio.ini', '.github/workflows/build.yml') }}
+      - run: pip install "platformio==$PLATFORMIO_VERSION"
+      - run: pio run -e addon
+      - name: Check the size and the version
+        run: |
+          python - <<'PY'
+          import os, pathlib, sys
+          image = pathlib.Path(".pio/build/addon/firmware.bin").read_bytes()
+          version = image[48:80].split(b"\0")[0].decode()  # in esp_app_desc_t, after the headers of the image
+          print(f"version {version}, {len(image)} bytes")
+          if len(image) >= 0x1E0000:
+              sys.exit("The firmware doesn't fit in an app partition (partitions.csv).")
+          if os.environ["GITHUB_REF_TYPE"] == "tag" and version != os.environ["GITHUB_REF_NAME"]:
+              sys.exit("The version of the firmware isn't the tag.")
+          PY
+      - name: Collect the files
+        run: |
+          mkdir out
+          cp .pio/build/addon/firmware.bin .pio/build/addon/firmware.elf out/
+          cd out && sha256sum firmware.bin firmware.elf > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
