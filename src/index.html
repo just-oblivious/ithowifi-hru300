@@ -135,12 +135,25 @@
 	.narrow button { padding: .4rem 1rem }
 	.narrow .next.main { background: var(--accent); border-color: var(--accent); color: var(--on) }
 	.narrow dl { margin: .6rem 0 1rem }
-	.narrow form { display: grid; gap: .3rem; margin: .8rem 0 }
-	.narrow form br { display: none }
-	.narrow form label:not(.check), .narrow .fixed { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); align-items: center; gap: .3rem .6rem }
-	.narrow .fixed label { grid-column: 1 / -1 }
-	.narrow form button { justify-self: start }
-	form:not(:has([name=fixed]:checked)) .fixed { display: none }
+
+	/* forms: a list of labels and fields. What has no label is below the fields. */
+	.fields, .fields .fixed { display: grid; gap: .5rem }
+	:root { --label: 15rem }
+	.fields { max-width: 38rem; margin: .8rem 0 }
+	.fields label:not(.check) { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); align-items: center }
+	.fields input:not([type=checkbox]), .fields select { width: 100%; min-width: 0; margin: 0 }
+	.fields > button, .beside { justify-self: start; margin: 0 0 0 var(--label) }
+	.actions { display: flex; flex-wrap: wrap; gap: .5rem }
+	.actions button { margin: 0 }
+	.fields:not(:has([name=fixed]:checked)) .fixed { display: none }
+	@media (max-width: 800px) {
+		:root { --label: 0rem }
+		.fields { max-width: none; gap: .8rem }
+		.fields .fixed { gap: .8rem }
+		.fields label:not(.check) { grid-template-columns: minmax(0, 1fr); gap: .2rem }
+		.fields input:not([type=checkbox]), .fields select { font-size: 16px; padding: .45rem .7rem } /* an iPhone zooms in on smaller text */
+		.fields button, .actions button { padding: .45rem 1rem }
+	}
 
 	/* settings */
 	.risk { border-left: 4px solid var(--bad); padding-left: .7rem; margin: 0 0 .7rem }
@@ -214,7 +227,7 @@
 </section>
 
 <div class="screen narrow" id="login" hidden><section class="card"><h2>Log in</h2>
-	<form id="loginform"><label>Password <input name="password" type="password" maxlength="64" required autocomplete="current-password"></label> <button>Log in</button></form>
+	<form id="loginform" class="fields"><label>Password <input name="password" type="password" maxlength="64" required autocomplete="current-password"></label> <button>Log in</button></form>
 	<p class="note">Forgotten? Hold the <b>Fail safe</b> button on the add-on's board while it starts. Until the next restart, this page then asks for no password.</p></section></div>
 
 <div class="screen narrow" id="setup" hidden>
@@ -286,13 +299,13 @@
 <div class="screen" id="mqtt" hidden>
 	<section class="card"><h2>MQTT</h2>
 	<p>Status: <b class="mqttstatus"></b>
-	<form id="mqttform">
+	<form id="mqttform" class="fields">
 		<label>Broker <input name="host" maxlength="128" placeholder="empty: no MQTT"></label>
-		<label>Port <input name="port" type="number" min="1" max="65535" value="1883" required></label><br>
+		<label>Port <input name="port" type="number" min="1" max="65535" value="1883" required></label>
 		<label>Username <input name="username" maxlength="128" autocomplete="off"></label>
-		<label>Password <input name="password" type="password" maxlength="256" autocomplete="new-password"></label><br>
+		<label>Password <input name="password" type="password" maxlength="256" autocomplete="new-password"></label>
 		<label>Base topic <input name="base" maxlength="64" required></label>
-		<label>Home Assistant discovery prefix <input name="prefix" maxlength="64" placeholder="empty: no discovery"></label><br>
+		<label>Home Assistant discovery prefix <input name="prefix" maxlength="64" placeholder="empty: no discovery"></label>
 		<button>Store</button>
 	</form></section>
 	<section class="card"><h2>Overrides and settings</h2>
@@ -306,30 +319,31 @@
 </div>
 
 <div class="screen" id="wifi" hidden><section class="card"><h2>WiFi</h2>
-	<form id="wifiform">
-		<label>Network <select id="networks"></select></label> <button type="button" id="search">Search again</button><br>
+	<form id="wifiform" class="fields">
+		<label>Network <select id="networks"></select></label>
+		<button type="button" id="search">Search again</button>
 		<label id="othernetwork">Name of the network <input name="ssid" required maxlength="32"></label>
-		<label>Password <input name="password" type="password" maxlength="64" autocomplete="off"></label><br>
-		<label>Name of the add-on <input name="hostname" required maxlength="31" size="20" pattern="[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?" title="Letters, digits, and hyphens"></label> <span class="note">Opens as <b class="newaddress"></b></span><br>
-		<label class="check"><input name="fixed" type="checkbox"> Fixed address</label>
+		<label>Password <input name="password" type="password" maxlength="64" autocomplete="off"></label>
+		<label>Name of the add-on <input name="hostname" required maxlength="31" pattern="[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?" title="Letters, digits, and hyphens"></label>
+		<span class="note beside">Opens as <b class="newaddress"></b></span>
+		<label class="check beside"><input name="fixed" type="checkbox"> Fixed address</label>
 		<span class="fixed">
-		<label>Address <input name="address" size="14"></label>
-		<label>Mask <input name="mask" size="14" value="255.255.255.0"></label>
-		<label>Gateway <input name="gateway" size="14"></label>
-		<label>DNS <input name="dns1" size="14"></label></span><br>
-		<button>Store and restart</button>
-		<button type="button" id="forget">Use ithowifi's WiFi settings</button>
+		<label>Address <input name="address"></label>
+		<label>Mask <input name="mask" value="255.255.255.0"></label>
+		<label>Gateway <input name="gateway"></label>
+		<label>DNS <input name="dns1"></label></span>
+		<div class="actions beside"><button>Store and restart</button><button type="button" id="forget">Use ithowifi's WiFi settings</button></div>
 	</form></section></div>
 
 <div class="screen" id="password" hidden><section class="card"><h2>Password</h2>
 	<p id="passwordtext"></p>
-	<form id="passwordform">
+	<form id="passwordform" class="fields">
 		<label class="old">Old password <input name="old" type="password" maxlength="64" autocomplete="current-password"></label>
 		<label>New password <input name="new" type="password" minlength="8" maxlength="64" required autocomplete="new-password"></label>
 		<label>Again <input name="again" type="password" maxlength="64" required autocomplete="new-password"></label>
 		<button>Set password</button>
 	</form>
-	<p class="old"><button id="nopassword">Remove the password</button> <button id="logout">Log out</button></p></section></div>
+	<p class="old actions beside"><button id="nopassword">Remove the password</button><button id="logout">Log out</button></p></section></div>
 
 <div class="screen" id="log" hidden><section class="card"><h2>Log</h2><pre id="lines"></pre></section></div>
 

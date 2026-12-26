@@ -31,6 +31,7 @@ Tests from 2026-12-24 to 2026-12-26, with an add-on with board ID `0x34` in an H
 | A start with the **Fail safe** button held | `f5f550e` | The page asked for no password, and a new one could be set without the old one. After the next restart, only the new password worked. |
 | A fixed address, and back to an automatic one | `f5f550e` | The add-on was back within 4 s each time, also under its own name, and connected to the broker. It refused an invalid address. |
 | A wrong WiFi password, then **Use ithowifi's WiFi settings** on the access point, with an iPhone | `f5f550e` | The access point started, the page loaded at its address, and the search found the network. The iPhone didn't open the page by itself. The add-on then connected with ithowifi's settings. |
+| The first-time setup without ithowifi's WiFi settings, with an iPhone | `61787e6` | The iPhone opened the page by itself, and the search found the network. The add-on was on the network 73 s after the clearing of its settings. The setup was finished two minutes later, with MQTT. A test build ignored ithowifi's settings for this. |
 
 All 68 settings and the filter counters kept their values in the tests with `2cb37bd` and `f70ff42`. The tests with `eae92cc` sent only modes, demands, timers, and one override. The filter and fault resets were not tested on the unit, and the desired indoor temperature is the only setting that was written.
 
