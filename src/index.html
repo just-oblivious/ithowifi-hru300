@@ -499,6 +499,7 @@ const kPaths = {
 	outside: 'M16 75H125L200 150', living: 'M302 225H336Q348 225 348 213V207Q348 195 360 195H384', sleeping: 'M302 225H336Q348 225 348 237V243Q348 255 360 255H384',
 	supply: 'M200 150L275 225H336', extract: 'M384 75H275L200 150', exhaust: 'M200 150L125 225H16', frost: 'M95 112V83',
 }
+const kSinglePath = 'M302 225H384' // instead of the split between the zones
 const air = {duct: {}, flow: {}, flap: {}, label: {}, title: {}}
 
 // Without Duo Zone there is only the house. The fan's polling shows this a few seconds after the start.
@@ -563,7 +564,10 @@ function showUnit() {
 		air.label[name].classList.toggle('override', known(set[key]))
 	}
 	for (const key of ['supply_flow', 'extract_flow']) air.label[key].textContent = amount(s[key], 'm³/h')
-	const valves = {bypass: [s.bypass_open, 'bypass_open'], frost: [s.frost_valve_open, 'frost_valve_open'], living: [z?.living.valve_open, 'living_valve_open'], sleeping: [z?.sleeping.valve_open, 'sleeping_valve_open']}
+	// Without live positions of the zone valves, the drawing has the split between the zones but no valves.
+	const single = isSingle(), live = unit.device?.live_valves === true
+	const zoneValve = name => live ? z?.[name].valve_open : null
+	const valves = {bypass: [s.bypass_open, 'bypass_open'], frost: [s.frost_valve_open, 'frost_valve_open'], living: [zoneValve('living'), 'living_valve_open'], sleeping: [zoneValve('sleeping'), 'sleeping_valve_open']}
 	for (const [name, [open, key]] of Object.entries(valves)) {
 		const [flap, closed] = air.flap[name], inZone = z?.[name]
 		flap.setAttribute('transform', `rotate(${closed + (open ?? 0) * .9})`)
@@ -573,10 +577,15 @@ function showUnit() {
 		air.duct[name].style.opacity = inZone ? 1 : open >= 1 ? .35 + open / 154 : .5
 		const text = known(open) ? open < 1 ? 'closed' : Math.round(open) + ' %' : ''
 		air.label[name].textContent = inZone ? [amount(inZone.co2, 'ppm'), text].filter(x => x && x !== '–').join(' · ') || '–' : text || '–'
-		air.label[name].classList.toggle('override', known(set[key]))
+		air.label[name].classList.toggle('override', known(set[key]) && (known(open) || !inZone)) // not the CO₂ of a zone
 	}
-	const single = isSingle()
-	for (const part of [air.duct.sleeping, air.flow.sleeping, ...['living', 'sleeping'].flatMap(name => [air.flap[name][0].parentNode, air.label[name], air.title[name]])]) part.style.visibility = single ? 'hidden' : ''
+	const hide = (part, hidden) => part.style.visibility = hidden ? 'hidden' : ''
+	for (const part of [air.duct.living, air.flow.living]) part.setAttribute('d', single ? kSinglePath : kPaths.living)
+	for (const part of [air.duct.sleeping, air.flow.sleeping]) hide(part, single)
+	for (const name of ['living', 'sleeping']) {
+		for (const part of [air.label[name], air.title[name]]) hide(part, single)
+		hide(air.flap[name][0].parentNode, single || !known(valves[name][0]))
+	}
 	for (const box of air.filters) box.setAttribute('class', 'filter' + (s.fault === 1 ? ' warn' : s.fault === 2 ? ' bad' : ''))
 }
 
