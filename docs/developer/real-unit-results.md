@@ -1,6 +1,6 @@
 # Results on the real unit
 
-Tests on 2026-12-24 and in the night after it, with an add-on with board ID `0x34` in an HRU ECO 300 with Duo Zone. The unit had a broken intake temperature sensor, so it was in frost protection with fault 52 (`B02`).
+Tests from 2026-12-24 to 2026-12-26, with an add-on with board ID `0x34` in an HRU ECO 300 with Duo Zone. The unit had a broken intake temperature sensor, so without an override it was in frost protection with fault 52 (`B02`).
 
 ## Results
 
@@ -21,6 +21,11 @@ Tests on 2026-12-24 and in the night after it, with an add-on with board ID `0x3
 | Timers of 10 minutes for both zones and the house at the same time | `eae92cc` | The bridge ended those of the zones after 591 and 588 s, and the fan ended that of the house after 600 s. All went to auto, and the zones kept their demands. |
 | Power cut of 130 s with demands of 30 % and 20 % | `eae92cc` | The add-on sent both demands again 94 s after the power was back, and the fan went from 820 to 1430 rpm. |
 | Desired indoor temperature from 21 to 21.5 °C over MQTT, and back to 21 | `ad416b3` | The fan confirmed each value. A write took 28 ms, including the reading before and after it. The add-on didn't apply a value of 26 °C. After a restart of the add-on, all 68 settings had the same values as before the test. |
+| 24 hours, with modes, demands, and an override from Home Assistant | `0a496a2` | No restart. Of 104,467 messages from the add-on, 12 got no answer. The connection to MQTT dropped twice and was back within 25 ms. The free memory stayed at about 84 kB. It was 19 kB at its lowest. |
+| Update over WiFi | `a0b664d` | The upload took 10 s, and the add-on was back 6 s later. All 68 settings had the same values as before. |
+| **Refresh from the unit** and **Create the package** | `a0b664d` | The package was complete after 58 s. A new reading of all 68 settings gave the same values as before. |
+| Medium for the house for 5 minutes, then auto | `a0b664d` | The unit confirmed both. The house stayed in medium, with the fan at 1109 to 1125 rpm. |
+| Power cut of 150 s with a remote and two CO₂ sensors | `a0b664d` | The fan and the bridge still had the same list of devices. All settings had the same values as before. |
 
 All 68 settings and the filter counters kept their values in the tests with `2cb37bd` and `f70ff42`. The tests with `eae92cc` sent only modes, demands, timers, and one override. The filter and fault resets were not tested on the unit, and the desired indoor temperature is the only setting that was written.
 
@@ -29,6 +34,8 @@ An earlier version, `8aa320d`, crashed after 86 minutes because the web server r
 ## Messages on the bus
 
 - The add-on recorded 326,000 messages in three hours. About 3 per minute were damaged, both with and without queries. The complete message followed within 30 ms in 179 of 183 cases. Nearly all of these are the same three pieces, `82`, `FF`, and `82 80`, when the bridge answers the fan. The bridge then sends the whole message about 2 ms later. The add-on doesn't cause them.
+- In 24 hours, the add-on received 2.7 million messages, of which 0.14 % were damaged.
+- Reading all registers of the bridge took 62 and 64 s with three devices. The zones took about 48 s of that, because each reading of a zone waits for its moment in the round of the fan.
 - The fan answered queries after 4 ms (median) and after 13 ms at most, in a shorter test with `8aa320d`.
 
 ## Remotes and sensors
@@ -62,4 +69,4 @@ The times count from the start of the add-on, which gets its power from the fan.
 | 29.4 s | The fan sets the house and both zones to auto. |
 | About 75 s | The zone valves are in their normal positions. |
 
-With the broken sensor, every start added one to the count of the fault.
+With the broken sensor, every start without an override added one to the count of the fault. On 2026-12-26, Home Assistant sent the override again 13 s after the power was back, and the count stayed the same.

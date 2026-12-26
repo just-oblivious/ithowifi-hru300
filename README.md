@@ -130,6 +130,6 @@ This project was created with AI assistance from Claude. The code was checked ag
 - **Bus sniffing:** On a real unit, the add-on recorded 326,000 messages in three hours. Recordings of pairing sessions were also played back into the protocol code.
 - **Simulation:** The protocol code ran in a simulation of the unit. The tests included lost and damaged messages. The whole firmware of the add-on also ran in simulation, with MQTT and Home Assistant.
 - **Unit tests:** The message handling, the checks on outgoing messages, and the retries have tests that run without hardware.
-- **Real unit:** Updates, the return to ithowifi, power cuts, modes, demands, timers, a sensor override, and a change of a setting were tried on an HRU ECO 300 with Duo Zone.
+- **Real unit:** Updates, the return to ithowifi, power cuts, modes, demands, timers, a sensor override, and a change of a setting were tried on an HRU ECO 300 with Duo Zone. The add-on also ran there for 24 hours without a restart.
 
 Not everything has been tried on a real unit. See the [results on the real unit](docs/developer/real-unit-results.md) and the [simulation results](docs/developer/simulation-results.md).
