@@ -2,11 +2,13 @@
 #include "network.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <cstring>
 #include <span>
 
+#include <dns_answer.h>
 #include <esp_event.h>
 #include <esp_log.h>
 #include <esp_mac.h>
@@ -16,6 +18,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <lwip/ip4_addr.h>
+#include <lwip/udp.h>
 #include <mdns.h>
 #ifdef HRU_QEMU
 #include <esp_eth.h>
@@ -33,6 +36,7 @@ namespace {
 constexpr const char *kTag = "network";
 constexpr const char *kDefaultHostname = "ithowifi-hru300";
 constexpr const char *kDefaultApPassword = "hru300-setup";
+constexpr std::array<uint8_t, 4> kApAddress = {192, 168, 4, 1}; // the default of ESP-IDF
 constexpr int64_t kApAfter = 60 * 1000000LL;     // without a connection
 constexpr int64_t kApStopAfter = 60 * 1000000LL; // with one
 constexpr int64_t kSearchLimit = 15 * 1000000LL;
@@ -153,6 +157,47 @@ void start() {
 
 #else
 
+udp_pcb *dns = nullptr; // only for the TCP/IP task
+
+void onDnsQuery(void *, udp_pcb *pcb, pbuf *query, const ip_addr_t *from, uint16_t port) {
+	std::vector<uint8_t> bytes(std::min<size_t>(query->tot_len, kMaxDnsQuery + 1)); // one too many gets no answer
+	pbuf_copy_partial(query, bytes.data(), static_cast<uint16_t>(bytes.size()), 0);
+	pbuf_free(query);
+	const std::vector<uint8_t> answer = answerDns(bytes, kApAddress);
+	if (answer.empty())
+		return;
+	if (pbuf *out = pbuf_alloc(PBUF_TRANSPORT, static_cast<uint16_t>(answer.size()), PBUF_RAM)) {
+		pbuf_take(out, answer.data(), static_cast<uint16_t>(answer.size()));
+		udp_sendto(pcb, out, from, port);
+		pbuf_free(out);
+	}
+}
+
+// Gives every name the add-on's address, but only on the access point. A phone then opens the page by itself.
+esp_err_t startDns(void *) {
+	if (dns)
+		return ESP_OK;
+	dns = udp_new_ip_type(IPADDR_TYPE_V4);
+	if (!dns)
+		return ESP_ERR_NO_MEM;
+	ip_addr_t own;
+	IP_ADDR4(&own, kApAddress[0], kApAddress[1], kApAddress[2], kApAddress[3]);
+	if (udp_bind(dns, &own, 53) != ERR_OK) {
+		udp_remove(dns);
+		dns = nullptr;
+		return ESP_FAIL;
+	}
+	udp_recv(dns, onDnsQuery, nullptr);
+	return ESP_OK;
+}
+
+esp_err_t stopDns(void *) {
+	if (dns)
+		udp_remove(dns);
+	dns = nullptr;
+	return ESP_OK;
+}
+
 void startAccessPoint() {
 	wifi_config_t config = {};
 	const std::string name = current.hostname.substr(0, 31);
@@ -165,10 +210,13 @@ void startAccessPoint() {
 	esp_wifi_set_mode(WIFI_MODE_APSTA); // the search for networks needs both
 	esp_wifi_set_config(WIFI_IF_AP, &config);
 	apRunning = true;
+	if (esp_netif_tcpip_exec(startDns, nullptr) != ESP_OK)
+		ESP_LOGE(kTag, "no DNS on the access point"); // the page still opens at its address
 	ESP_LOGW(kTag, "access point %s started, open http://192.168.4.1", name.c_str());
 }
 
 void stopAccessPoint() {
+	esp_netif_tcpip_exec(stopDns, nullptr);
 	esp_wifi_set_mode(WIFI_MODE_STA);
 	apRunning = false;
 	ESP_LOGW(kTag, "access point stopped");
@@ -250,6 +298,8 @@ void begin(bool forceAccessPoint) {
 }
 
 const Settings &settings() { return current; }
+
+bool isAccessPoint(uint32_t address) { return apRunning && memcmp(&address, kApAddress.data(), sizeof address) == 0; }
 
 Info info() {
 	Info i;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <commands.h>
 #include <discovery.h>
+#include <dns_answer.h>
 #include <i2c_decoder.h>
 #include <json.h>
 #include <message_buffer.h>
@@ -328,6 +329,42 @@ static void test_override_commands() {
 		TEST_ASSERT_TRUE(!parse(bad, o).empty());
 }
 
+static void test_dns_answers() {
+	const auto query = [](uint8_t type, std::string_view after = "") {
+		std::vector<uint8_t> q = {0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, static_cast<uint8_t>(!after.empty())};
+		for (const char c : std::string_view("\5apple\3com\0\0", 12))
+			q.push_back(static_cast<uint8_t>(c));
+		q.insert(q.end(), {type, 0, 1});
+		q.insert(q.end(), after.begin(), after.end());
+		return q;
+	};
+	const std::array<uint8_t, 4> address = {192, 168, 4, 1};
+	const auto a = answerDns(query(1), address);
+	TEST_ASSERT_EQUAL(query(1).size() + 16, a.size());
+	const uint8_t head[] = {0x12, 0x34, 0x85, 0x00, 0, 1, 0, 1, 0, 0, 0, 0};
+	TEST_ASSERT_EQUAL_HEX8_ARRAY(head, a.data(), sizeof head);
+	const uint8_t record[] = {0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4, 192, 168, 4, 1};
+	TEST_ASSERT_EQUAL_HEX8_ARRAY(record, a.data() + a.size() - sizeof record, sizeof record);
+	TEST_ASSERT_TRUE(answerDns(query(1, "an extra record"), address) == a);
+	for (const uint8_t type : {28, 65}) { // IPv6, HTTPS
+		const auto none = answerDns(query(type), address);
+		TEST_ASSERT_EQUAL(query(type).size(), none.size());
+		TEST_ASSERT_EQUAL(0, none[7]);
+	}
+	auto bad = query(1);
+	for (size_t size = 0; size < bad.size(); size++)
+		TEST_ASSERT_EQUAL(0, answerDns(std::span(bad).first(size), address).size());
+	bad[2] = 0x81; // an answer
+	TEST_ASSERT_EQUAL(0, answerDns(bad, address).size());
+	bad = query(1);
+	bad[5] = 2; // two questions
+	TEST_ASSERT_EQUAL(0, answerDns(bad, address).size());
+	bad = query(1);
+	bad[12] = 0xC0; // a pointer instead of a name
+	TEST_ASSERT_EQUAL(0, answerDns(bad, address).size());
+	TEST_ASSERT_EQUAL(0, answerDns(std::vector<uint8_t>(600, 1), address).size());
+}
+
 int main() {
 	UNITY_BEGIN();
 	RUN_TEST(test_a_message);
@@ -336,6 +373,7 @@ int main() {
 	RUN_TEST(test_a_broken_or_long_message);
 	RUN_TEST(test_first_messages);
 	RUN_TEST(test_origin);
+	RUN_TEST(test_dns_answers);
 	RUN_TEST(test_json);
 	RUN_TEST(test_mqtt_settings);
 	RUN_TEST(test_discovery);

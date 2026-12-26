@@ -57,6 +57,12 @@ The MQTT client's own task has little stack, so it only puts a command in a queu
 
 cJSON calls itself for each level of nesting, and its default limit of 1000 levels takes more stack than any task has. `CMakeLists.txt` therefore sets `CJSON_NESTING_LIMIT` to 8.
 
+## The page opens by itself on the access point
+
+A phone that joins a network asks for a known website, to find out if there is internet. While the access point is on, `network` answers every DNS query there with `192.168.4.1`. `web` sends requests for other websites on to the page. The phone then shows the page in a window of its own. That window closes when the add-on restarts.
+
+Both work only on the access point. The add-on doesn't answer DNS queries on your own network. A request for another website still can't change anything, because every command needs the add-on's address or name in its `Host` header.
+
 ## ithowifi's data stays intact
 
 The partition table is the same as ithowifi's. The firmware reads the WiFi settings from `wifi.json` in ithowifi's file system, which it opens read-only. Its own values are in the NVS namespace `hru300`.

@@ -2,6 +2,7 @@
 // WiFi, with an access point of our own when the network can't be reached.
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -36,6 +37,8 @@ void begin(bool forceAccessPoint);
 
 const Settings &settings();
 Info info();
+// Whether this is the add-on's own address on its access point, in the byte order of the network.
+bool isAccessPoint(uint32_t address);
 
 // Checks and stores new settings. Empty when that worked, else what is wrong. They apply after a restart.
 std::string store(const Settings &settings);

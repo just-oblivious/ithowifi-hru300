@@ -54,7 +54,7 @@ Under **Firmware**, click **Start the previous firmware**. This works until you 
 The add-on starts an access point when it has no WiFi connection for a minute.
 
 1. Connect to the access point. Its name is the name of the add-on, `ithowifi-hru300` unless you have changed it. Its password is the one that you set for ithowifi's access point, or `hru300-setup` if there was none.
-2. Open `http://192.168.4.1`.
+2. Wait until your phone opens the page by itself. If it doesn't, open `http://192.168.4.1` in your browser.
 3. Under **WiFi**, choose your network, enter its password, and click **Store and restart**. If your network isn't in the list, choose **Another network…** and type its name.
 
 You can also start the access point yourself. Hold the **Fail safe** button on the board while the add-on starts. Some boards call it **Fail save** or **default**. The add-on finds the ventilation unit again within 10 seconds after you let go.

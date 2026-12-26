@@ -18,6 +18,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <json.h>
+#include <lwip/sockets.h>
 #include <origin.h>
 
 #include "bus_task.h"
@@ -114,7 +115,34 @@ void later(void (*action)()) {
 		esp_timer_start_once(timer, 500 * 1000);
 }
 
+// Whether a device on the access point asks for another website. Phones do that to find out if there is internet.
+bool isLookingForInternet(httpd_req_t *request) {
+	sockaddr_in6 own = {}; // the server listens on IPv6 as well, and an IPv4 address is then at the end
+	socklen_t size = sizeof own;
+	if (getsockname(httpd_req_to_sockfd(request), reinterpret_cast<sockaddr *>(&own), &size) || own.sin6_family != AF_INET6)
+		return false;
+	return network::isAccessPoint(own.sin6_addr.un.u32_addr[3]) && !isSameOrigin(header(request, "Host"), "", network::settings().hostname);
+}
+
+// Sends a phone to the page. It then shows the page by itself.
+esp_err_t sendToPage(httpd_req_t *request) {
+	httpd_resp_set_status(request, "302 Found");
+	httpd_resp_set_hdr(request, "Location", "http://192.168.4.1/");
+	httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+	httpd_resp_sendstr(request, "Open http://192.168.4.1/"); // an iPhone needs a text
+	return ESP_FAIL; // closes the connection, because phones open many
+}
+
+esp_err_t onUnknownPath(httpd_req_t *request, httpd_err_code_t) {
+	if (isLookingForInternet(request))
+		return sendToPage(request);
+	reply(request, "404 Not Found", "There is nothing here.");
+	return ESP_FAIL;
+}
+
 esp_err_t getPage(httpd_req_t *request) {
+	if (isLookingForInternet(request))
+		return sendToPage(request);
 	httpd_resp_set_type(request, "text/html; charset=utf-8");
 	httpd_resp_set_hdr(request, "Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'");
 	return httpd_resp_send(request, pageStart, pageEnd - pageStart - 1); // without the final zero
@@ -714,6 +742,8 @@ void begin() {
 	config.lru_purge_enable = true;
 	config.core_id = 0;
 	ESP_ERROR_CHECK(httpd_start(&server, &config));
+	esp_log_level_set("httpd_uri", ESP_LOG_ERROR); // it warns about every unknown path
+	httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, onUnknownPath);
 	addOpen("/", HTTP_GET, getPage);
 	addOpen("/api/session", HTTP_GET, getSession);
 	addOpen("/api/login", HTTP_POST, postLogin);
