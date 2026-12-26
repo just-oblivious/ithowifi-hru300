@@ -7,7 +7,7 @@ The add-on retains every message except those on `hru300/result`, so a new subsc
 | Topic | Content |
 |---|---|
 | `hru300/availability` | `online` or `offline`. It is `offline` when the add-on isn't connected, or when the fan hasn't reported its status for a minute. |
-| `hru300/device` | the type and the versions of the unit, whether the add-on supports it (`supported`), whether it was tested with this version of the fan's firmware (`tested`), and whether the unit has Duo Zone (`duo_zone`) |
+| `hru300/device` | the type and the versions of the unit, whether the add-on supports it (`supported`), whether it was tested with this version of the fan's firmware (`tested`), whether the unit has Duo Zone (`duo_zone`), and whether the RF Bridge answers (`bridge_answers`). If it doesn't, the zones and the remotes can be old. |
 | `hru300/status` | temperatures, flows, fan speed, valves, faults, counters, and the content of the display |
 | `hru300/zone/house` | mode, demand, and timer of the whole house |
 | `hru300/zone/living`, `hru300/zone/sleeping` | the same for a zone, with its CO₂ level and the position of its valve, only with Duo Zone |

@@ -702,6 +702,10 @@ void Client::tick(Time now) {
 	}
 	if (polling || now >= waitUntil_)
 		waitUntil_ = 0;
+	if (state_.bridgeSilent != bus_.isBridgeSilent(now)) {
+		state_.bridgeSilent = !state_.bridgeSilent;
+		changed(Part::Device);
+	}
 	watchPairing();
 	if (restoreAt_ && now >= restoreAt_ && !state_.inSetup())
 		restoreAfterRestart();
@@ -732,7 +736,7 @@ void Client::tick(Time now) {
 	case Phase::Window:
 		if (bus_.isOpen(exchange_.window, exchange_.window == Window::ZoneNode ? Rtu::parse(exchange_.frame)->node : 0, try_, now))
 			attempt();
-		else if (exchange_.window != Window::Fan && !polling)
+		else if (exchange_.window != Window::Fan && (!polling || state_.bridgeSilent))
 			advance(nullptr); // the moment won't come
 		else if (now >= phaseEnd_)
 			failedTry();
@@ -821,7 +825,7 @@ Time Client::period(Poll poll) const {
 
 std::unique_ptr<Job> Client::makePoll(Poll poll) {
 	static constexpr uint8_t kLastFaults[] = {0, 5}; // the first entry, and how many
-	const bool polling = bus_.isPolling(now_), zones = polling && state_.duoZone, house = polling && state_.house;
+	const bool polling = bus_.isPolling(now_) && !state_.bridgeSilent, zones = polling && state_.duoZone, house = polling && state_.house;
 	switch (poll) {
 	case Poll::Device: return jobs::read(jobs::query(cls::kDeviceType));
 	case Poll::StatusFormat: return jobs::read(jobs::query(cls::kStatusFormat));

@@ -56,6 +56,12 @@ The add-on shares address `0x80` with the display, so frames for the display arr
 | No reply from the fan | 500 ms timeout and a 300 ms pause. A command tries 10 times. A poll tries 4 times and comes back after 15 s. |
 | No reply from the bridge | The same timeout and pause, with 8 tries. |
 
+## When the bridge is silent
+
+A message to the bridge has to follow an answer from the bridge to the fan. If the fan asks but gets no answer for 5 s, that moment doesn't come, and the client sets `State::bridgeSilent`. It then skips the readings of the zones and the remotes, and ends every message to the bridge at once instead of trying it 8 times. Otherwise those attempts would keep the client from reading the fan for minutes.
+
+A mode or a timer starts with a reading of the zone or the house, so it ends as `not_confirmed`. Demands, overrides, settings, and resets go only to the fan, so they still work. The client reads the zones again within a second of the first answer.
+
 ## Units without Duo Zone
 
 The fan then polls only node 2, the house. When it has done so for 5 s, the client sets `State::house` but not `State::duoZone`, and refuses commands for the zones.

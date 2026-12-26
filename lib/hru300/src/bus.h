@@ -24,6 +24,8 @@ public:
 	bool isOpen(Window window, uint8_t node, unsigned attempt, Time now) const;
 
 	bool isPolling(Time now) const { return lastPoll_ && now - *lastPoll_ < kPollingStopped; }
+	// The fan asks, but its bridge no longer answers. The moments for messages to the bridge then don't come.
+	bool isBridgeSilent(Time now) const { return isPolling(now) && now - bridgeSeen_ > kBridgeSilent; }
 	// Whether an answer about this node can't be the one that the fan waits for.
 	bool isAway(uint8_t node) const { return node_ != node || (!zones_ && !reading_); }
 	// The fan pairs or clears remotes and sensors. It then asks the bridge for its list of devices about every second, and
@@ -31,12 +33,14 @@ public:
 	bool isPairing(Time now) const { return lastPairing_ && now < *lastPairing_ + kPairingEnds; }
 
 	static constexpr Time kPollingStopped = 4 * kSecond;
+	static constexpr Time kBridgeSilent = 5 * kSecond; // the fan asks something several times each second
 	static constexpr Time kPairingEnds = 2 * kSecond;
 
 private:
 	std::optional<Time> lastFrame_;
 	std::optional<Time> lastPoll_; // the fan's last request
 	std::optional<Time> lastPairing_;
+	Time bridgeSeen_ = 0; // its last answer, or when the fan started to ask
 	bool answered_ = true;
 	bool visitStarted_ = false; // the fan's last request is the first one of its visit to the node
 	bool reading_ = false;      // its last request is a read

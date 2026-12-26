@@ -721,6 +721,7 @@ function showAlerts() {
 	const s = unit.status ?? {}, alerts = []
 	const alert = (kind, title, text) => alerts.push(make('div', {className: 'card alert ' + kind}, make('b', {textContent: title}), text ? make('p', {textContent: text}) : ''))
 	if (unit.addon && !unit.addon.answering) alert('bad', 'The unit doesn\'t answer', 'The values below can be old or missing.')
+	else if (unit.device?.bridge_answers === false) alert('bad', 'The RF Bridge doesn\'t answer', 'This is the part of the unit that talks to the remotes and the sensors. The zones, the remotes, and the CO₂ values below can be old. You can\'t change a mode now, but a demand still works.')
 	if (unit.device?.type && unit.device.supported === false) alert('bad', 'The add-on doesn\'t know this unit', 'It only reads. The unit has to be an HRU ECO 300.')
 	if (s.fault) {
 		const [code, title, text] = kFaults[s.fault] ?? [`Code ${s.fault}`, 'Unknown fault', '']

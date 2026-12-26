@@ -144,7 +144,7 @@ static void test_origin() {
 
 static void test_json() {
 	hru::State s;
-	TEST_ASSERT_EQUAL_STRING("{\"duo_zone\":false,\"setup\":false,\"live_valves\":null}", hru::json::device(s).c_str());
+	TEST_ASSERT_EQUAL_STRING("{\"duo_zone\":false,\"setup\":false,\"bridge_answers\":true,\"live_valves\":null}", hru::json::device(s).c_str());
 	TEST_ASSERT_EQUAL_STRING("{}", hru::json::status(s).c_str());
 	TEST_ASSERT_EQUAL_STRING("[]", hru::json::remotes(s).c_str());
 	s.zone(hru::node::kLiving).modeWord = 0x0318;

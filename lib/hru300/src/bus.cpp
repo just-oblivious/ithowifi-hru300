@@ -45,6 +45,8 @@ void BusTracker::onFrame(const Frame &frame, Time at) {
 	if (frame.source() == kFan) {
 		if (isAboutPairing(*rtu))
 			lastPairing_ = at;
+		if (!isPolling(at))
+			bridgeSeen_ = at;
 		lastPoll_ = at;
 		answered_ = false;
 		reading_ = rtu->is(Function::Read);
@@ -55,8 +57,9 @@ void BusTracker::onFrame(const Frame &frame, Time at) {
 			node_ = rtu->node;
 			leftAt_ = at;
 		}
-	} else if (rtu->node == node_ && !rtu->is(Function::Report)) {
-		answered_ = true;
+	} else if (!rtu->is(Function::Report)) {
+		bridgeSeen_ = at;
+		answered_ |= rtu->node == node_;
 	}
 }
 

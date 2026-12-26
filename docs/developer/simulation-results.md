@@ -2,13 +2,7 @@
 
 The protocol library ran in a simulation of the unit. The simulation and the test program aren't in this repository.
 
-Last run on 2026-12-25: 572 checks, 3 failures. All three were on the bad bus, and the version without the silence during pairing fails them in the same way:
-
-- After a timer for the house, the fan didn't run faster.
-- The state didn't follow a change on the display within 10 s.
-- The simulated bridge didn't come back after its silence, so the next mode was `not_confirmed`. This differs from one start of the simulation to the next.
-
-An earlier run on the same day had no failures.
+Last run on 2026-12-26: 572 checks, no failures.
 
 ## Setup
 
@@ -32,7 +26,7 @@ For comparison, 21 of 79 queries failed on a real unit.
 | Read everything: status, 68 settings, counters, faults, display, zones, valve positions, and remotes | 6 s on the perfect bus, 48 to 99 s on the bad bus |
 | Modes of the house and of both zones, auto-night, and a mode that the fan refuses | passed |
 | Changes by a remote, also when the fan missed the message | passed |
-| A bridge that doesn't answer | reported as `not_confirmed` after 42 s, and the next command worked |
+| A bridge that doesn't answer | A new mode was reported as `not_confirmed` after about 5 s, and the next command worked. |
 | Timers of the house and of both zones | passed, the fan ended the house timer after 10.0 minutes |
 | Demands, with a time limit, and replaced by a sensor's demand | passed |
 | All 12 overrides, separately and together, their end by hold time, and their release | passed |

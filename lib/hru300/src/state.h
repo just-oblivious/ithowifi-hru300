@@ -156,6 +156,7 @@ struct State {
 	std::optional<uint32_t> holdTime;        // seconds left, or the hold time when no countdown runs
 	Time holdReadAt = 0;                     // when the fan said so
 	std::array<Zone, 3> zones;               // house, living, sleeping
+	bool bridgeSilent = false; // the RF Bridge no longer answers the fan, so the zones and remotes can be old
 	bool pairing = false;   // the fan pairs or clears remotes and sensors
 	bool zoneSetup = false; // the fan sets up the zones
 	bool house = false;     // the fan polls the node of the house. Without Duo Zone, it is the only one.

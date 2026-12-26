@@ -95,7 +95,7 @@ std::string device(const State &s) {
 			.add("firmware", s.device->firmware)
 			.flag("supported", s.device->isSupported())
 			.flag("tested", s.device->isTested());
-	o.flag("duo_zone", s.duoZone).flag("setup", s.inSetup());
+	o.flag("duo_zone", s.duoZone).flag("setup", s.inSetup()).flag("bridge_answers", !s.bridgeSilent);
 	o.raw("live_valves", s.liveValves ? (*s.liveValves ? "true" : "false") : "null");
 	return o.done();
 }

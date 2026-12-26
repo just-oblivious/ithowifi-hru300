@@ -37,6 +37,7 @@ struct Unit : Host {
 	bool reading = false; // without Duo Zone: the fan's last request is a read, so it stores an answer about the house there
 	int harmful = 0;      // the add-on's reads of the house at such a moment
 	bool bridgeAnswers = true;
+	bool bridgeSilent = false; // it doesn't answer the fan either
 	int dropReplies = 0; // the fan's next replies that get lost
 	std::map<std::pair<int, int>, uint16_t> registers;
 	std::map<uint8_t, uint32_t> settings{{13, 1400}, {53, 2250}, {5, 200}};
@@ -125,7 +126,7 @@ struct Unit : Host {
 
 	void bridge(const Frame &f) {
 		const auto rtu = Rtu::parse(f);
-		if (!rtu || !bridgeAnswers)
+		if (!rtu || !bridgeAnswers || bridgeSilent)
 			return;
 		const uint16_t first = u16(rtu->body, 0), n = u16(rtu->body, 2);
 		std::vector<uint8_t> out{rtu->node, rtu->function};
@@ -171,7 +172,8 @@ struct Unit : Host {
 			else if (fanRuns && ms % 150 == 0) { // the fan goes through its nodes, four messages each
 				const uint8_t node = static_cast<uint8_t>(node::kHouse + ms / 600 % 3);
 				later(tunnel(kDisplay, kFan, {node, 0x10, 0xA4, 0x10, 0, 1, 2, 0, 0}), 0);
-				later(tunnel(kFan, kDisplay, {node, 0x10, 0xA4, 0x10, 0, 1}), 6);
+				if (!bridgeSilent)
+					later(tunnel(kFan, kDisplay, {node, 0x10, 0xA4, 0x10, 0, 1}), 6);
 			}
 			std::vector<Frame> now;
 			std::erase_if(pending, [&](const auto &p) {
@@ -397,6 +399,38 @@ static void test_polls_without_a_reply_come_back() {
 	TEST_ASSERT_TRUE(u.client.state().settings[5].known);
 }
 
+static void test_silent_bridge_does_not_stop_the_rest() {
+	Unit u;
+	u.start();
+	u.run(20);
+	const Frame status = jobs::query(cls::kStatus);
+	const auto longestGap = [&](int seconds) {
+		int longest = 0, gap = 0;
+		for (int i = 0; i < seconds; i++) {
+			const size_t before = u.countSent(status);
+			u.run(1);
+			gap = u.countSent(status) > before ? 0 : gap + 1;
+			longest = std::max(longest, gap);
+		}
+		return longest;
+	};
+	u.bridgeSilent = true;
+	TEST_ASSERT_LESS_THAN(20, longestGap(300)); // normally 10 s
+	TEST_ASSERT_TRUE(u.client.state().bridgeSilent);
+
+	const uint64_t before = u.ms;
+	expect(Outcome::NotConfirmed, u.outcome(u.client.setMode(node::kLiving, ModeCode::High)));
+	TEST_ASSERT_LESS_THAN(5000, u.ms - before);
+	expect(Outcome::Sent, u.outcome(u.client.setDemand(node::kLiving, 45), 2)); // only the fan gets a demand
+
+	u.bridgeSilent = false;
+	u.registers[{node::kLiving, reg::kZoneCo2}] = 900;
+	u.run(10); // the zones are read again at once
+	TEST_ASSERT_FALSE(u.client.state().bridgeSilent);
+	TEST_ASSERT_EQUAL(900, u.client.state().zone(node::kLiving).co2.value_or(0));
+	expect(Outcome::Done, u.outcome(u.client.setMode(node::kLiving, ModeCode::High)));
+}
+
 static void test_refusals() {
 	Unit u;
 	expect(Outcome::Refused, u.outcome(u.client.resetFilter(FilterAction::Cleaned), 0.2)); // the unit is not known yet
@@ -586,6 +620,7 @@ int main() {
 	RUN_TEST(test_first_report_of_a_sensor_keeps_the_demand);
 	RUN_TEST(test_a_change_on_the_display_is_read);
 	RUN_TEST(test_polls_without_a_reply_come_back);
+	RUN_TEST(test_silent_bridge_does_not_stop_the_rest);
 	RUN_TEST(test_refusals);
 	RUN_TEST(test_source_of_a_change);
 	RUN_TEST(test_time_left_of_the_overrides);
