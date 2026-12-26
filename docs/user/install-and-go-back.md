@@ -23,7 +23,7 @@ The connection to the add-on isn't encrypted, so choose a password that you use 
 
 If you forget the password:
 
-1. Hold the **Fail save** button on the board while the add-on starts. The page then asks for no password until the next restart.
+1. Hold the **Fail safe** button on the board while the add-on starts, until the page opens. The page then asks for no password until the next restart.
 2. Open the page and set a new password under **Password**. The old password isn't needed.
 3. Restart the add-on under **Firmware**.
 
@@ -57,6 +57,6 @@ The add-on starts an access point when it has no WiFi connection for a minute.
 2. Open `http://192.168.4.1`.
 3. Under **WiFi**, choose your network, enter its password, and click **Store and restart**. If your network isn't in the list, choose **Another network…** and type its name.
 
-You can also start the access point yourself. Hold the **Fail save** button on the board while the add-on starts. Some boards call it **default**.
+You can also start the access point yourself. Hold the **Fail safe** button on the board while the add-on starts. Some boards call it **Fail save** or **default**. The add-on finds the ventilation unit again within 10 seconds after you let go.
 
 **Warning:** Don't press that button while ithowifi starts. ithowifi then erases its settings.

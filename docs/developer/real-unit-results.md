@@ -27,6 +27,10 @@ Tests from 2026-12-24 to 2026-12-26, with an add-on with board ID `0x34` in an H
 | Medium for the house for 5 minutes, then auto | `a0b664d` | The unit confirmed both. The house stayed in medium, with the fan at 1109 to 1125 rpm. |
 | Power cut of 150 s with a remote and two CO₂ sensors | `a0b664d` | The fan and the bridge still had the same list of devices. All settings had the same values as before. |
 | Normal use after that power cut | `a0b664d` | After four and a half hours, the interrupt watchdog restarted the add-on while the sniffer followed the bus. The cause on the bus is unknown. In the emulator, a data line that stayed low for a second gave the same crash. The sniffer now stops in time, but that version hasn't run on the unit yet. |
+| Wireless **LEARN** open for 52 s, without pairing a device | `f5f550e` | The operating mode was **Pairing** from the start until 2 s after the end. Meanwhile the add-on sent only status queries, the query for the active overrides, and the renewal of an override. Afterwards it read the zones and the list of remotes again. The settings and the list were the same as before. |
+| A start with the **Fail safe** button held | `f5f550e` | The page asked for no password, and a new one could be set without the old one. After the next restart, only the new password worked. |
+| A fixed address, and back to an automatic one | `f5f550e` | The add-on was back within 4 s each time, also under its own name, and connected to the broker. It refused an invalid address. |
+| A wrong WiFi password, then **Use ithowifi's WiFi settings** on the access point, with an iPhone | `f5f550e` | The access point started, the page loaded at its address, and the search found the network. The iPhone didn't open the page by itself. The add-on then connected with ithowifi's settings. |
 
 All 68 settings and the filter counters kept their values in the tests with `2cb37bd` and `f70ff42`. The tests with `eae92cc` sent only modes, demands, timers, and one override. The filter and fault resets were not tested on the unit, and the desired indoor temperature is the only setting that was written.
 

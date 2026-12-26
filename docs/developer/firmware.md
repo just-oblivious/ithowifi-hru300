@@ -152,7 +152,7 @@ The add-on stores a salted hash (PBKDF2 with SHA-256) and one random session, wh
 
 The connection is plain HTTP. Someone who can read the network traffic can read the password and the session.
 
-If the **Fail save** button is held during the start, the add-on asks for no password until the next restart. `login.cpp` contains all of this.
+If the **Fail safe** button is held during the start, the add-on asks for no password until the next restart. The button shares a pin with the detection of the board, so `bus_task` finds an unknown board, `0x3C`, until the button is released. It looks again every 10 s. `login.cpp` contains all of this.
 
 ## Credits
 
