@@ -128,6 +128,8 @@ The add-on sends these objects:
 
 Every page gets the same objects, so a page ignores results with an unknown `id`.
 
+After 2 seconds without news, the add-on sends an empty object. An add-on that restarts, or loses its power or WiFi, doesn't close the connection, and a page that only listens doesn't notice that. The page therefore takes the connection for lost after 8 seconds without a message, shows a warning, and connects again. It doesn't count the seconds of its own firmware upload, because the add-on sends nothing then.
+
 A page has three commands that MQTT doesn't have. `settings/read` reads all settings of the unit again. `registers/read` reads the registers of the RF bridge for `/api/registers`. Both ignore their payload.
 
 `inject` sends a message on the bus for debugging. Its payload is the message in hexadecimal without the checksum, such as `8280A4010400`. It works only after `{"injection": true}`, which every restart switches off, and it passes the same checks as every other message.

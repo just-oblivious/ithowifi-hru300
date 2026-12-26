@@ -396,11 +396,13 @@
 const $ = id => document.getElementById(id)
 let info = {}, socket, unit = {}
 
+const kLost = 'The connection to the add-on is lost. Trying again.' // stays until it is back
+
 function say(text) {
 	$('message').textContent = text
 	$('message').hidden = !text
 	clearTimeout(say.timer)
-	say.timer = setTimeout(() => $('message').hidden = true, 8000)
+	say.timer = setTimeout(() => connect.lost && !connect.expected ? say(kLost) : $('message').hidden = true, 8000)
 }
 
 function make(tag, properties = {}, ...children) {
@@ -1755,7 +1757,7 @@ $('logout').onclick = async () => await quiet('/api/logout', {}) && location.rel
 
 async function refresh() {
 	try {
-		const response = await fetch('/api/info')
+		const response = await fetch('/api/info', {signal: AbortSignal.timeout(10000)}) // or they pile up while the add-on is gone
 		if (response.status === 401) { // someone has set another password, or this page did in the meantime
 			if (!(await (await fetch('/api/session')).json()).open) location.reload()
 			return
@@ -1779,9 +1781,28 @@ async function refresh() {
 	} catch { /* the lost connection shows already */ }
 }
 
+// An add-on that restarts or loses its power or WiFi doesn't close the connection, and a page that only listens never finds out.
+// So the add-on sends something at least every 2 seconds, and this counts the seconds without a message. It can take 5 seconds
+// longer when the add-on waits for another page that has gone. Counting works better than the time, which jumps after a sleep.
+const kSilence = 8
+let silence = 0
+
+function listen() {
+	if (connect.uploading || ++silence < kSilence) return // the add-on sends nothing during an upload
+	const old = socket
+	silence = 0
+	if (!old || old.readyState === WebSocket.CLOSED) return // already trying again
+	const lost = old.onclose
+	old.onopen = old.onmessage = old.onclose = null // closing a dead connection can take minutes
+	old.close()
+	lost()
+}
+
 function connect() {
+	silence = 0
 	socket = new WebSocket(`ws://${location.host}/ws`)
 	socket.onmessage = event => {
+		silence = 0
 		const {state, results, whole_log, log = [], bus = []} = JSON.parse(event.data)
 		if (state) {
 			Object.assign(unit, state)
@@ -1798,11 +1819,11 @@ function connect() {
 		refresh()
 	}
 	socket.onclose = () => {
-		if (!connect.lost && !connect.expected) say('The connection to the add-on is lost. Trying again.')
+		if (!connect.lost && !connect.expected) say(kLost)
 		connect.lost = true
 		for (const resolve of waiting.values()) resolve(false)
 		waiting.clear()
-		setTimeout(connect, 3000)
+		setTimeout(connect, 1000)
 	}
 }
 
@@ -1876,8 +1897,9 @@ $('upload').onclick = () => {
 	request.open('POST', '/update')
 	request.setRequestHeader('Content-Type', 'application/octet-stream')
 	$('progress').hidden = false
+	connect.uploading = true
 	request.upload.onprogress = event => $('progress').value = event.loaded / event.total
-	request.onloadend = () => { $('progress').hidden = true; say(request.responseText || 'The upload failed.') }
+	request.onloadend = () => { $('progress').hidden = true; connect.uploading = false; say(request.responseText || 'The upload failed.') }
 	request.send(file)
 }
 // ---- WiFi
@@ -1990,6 +2012,7 @@ async function start() {
 	await refresh()
 	if (session.setup < 2) goTo(!session.setup ? 'notice' : info.connected ? 'password' : 'wifi')
 	setInterval(refresh, 5000)
+	setInterval(listen, 1000)
 }
 start()
 </script>

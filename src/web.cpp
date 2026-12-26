@@ -44,6 +44,7 @@ constexpr const char *kTag = "web";
 constexpr size_t kMaxClients = 4;
 constexpr size_t kMaxJson = 1024;
 constexpr int64_t kStateInterval = 1000000; // microseconds
+constexpr int64_t kSilence = 2000000; // microseconds. A page that hears nothing for longer takes the connection for lost.
 constexpr int kMaxParts = 12; // of the log and the messages in one round. The rest goes out in the next one, 100 ms later.
 using hru::json::quoted;
 
@@ -654,7 +655,7 @@ std::string results() {
 // Sends what is new to every open page.
 void stream(void *) {
 	uint32_t logNumber = 0, busNumber = 0;
-	int64_t stateAt = 0;
+	int64_t stateAt = 0, sentAt = 0;
 	while (true) {
 		vTaskDelay(pdMS_TO_TICKS(100));
 		const std::string finished = results(); // also without a page, or they would pile up
@@ -665,6 +666,7 @@ void stream(void *) {
 		const auto send = [&](std::string text) {
 			if (text.empty())
 				return;
+			sentAt = esp_timer_get_time();
 			httpd_ws_frame_t frame = {};
 			frame.type = HTTPD_WS_TYPE_TEXT;
 			frame.payload = reinterpret_cast<uint8_t *>(text.data());
@@ -682,6 +684,8 @@ void stream(void *) {
 		bool more = true;
 		for (int part = 0; more && part < kMaxParts; part++)
 			send(logAndTraffic(logNumber, busNumber, all && part == 0, more));
+		if (esp_timer_get_time() - sentAt >= kSilence)
+			send("{}");
 	}
 }
 
