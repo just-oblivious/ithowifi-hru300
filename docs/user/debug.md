@@ -8,6 +8,8 @@ To report a problem, [create a debug package](#create-a-debug-package).
 
 Each source has its own color: the fan, the display, the RF Bridge, and the add-on. **Other** is for damaged messages and for the service tool.
 
+![The log on the Debug screen, with a status message of the fan opened. A table shows the bytes, the names, and the values, such as the temperatures and the flows.](../images/debug.png)
+
 Click on a message to see the meaning of each byte. The log then stops moving until you click **Follow the log**. The factory calibration in the settings isn't decoded.
 
 | control | effect |

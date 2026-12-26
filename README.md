@@ -6,6 +6,10 @@ ithowifi supports many Itho units. This firmware is only for the HRU ECO 300, an
 
 This is an independent project. Itho Daalderop and NRG.Watch don't make or support it.
 
+![The Unit page of the add-on: a drawing of the air through the unit with temperatures and flows, the display of the unit, the remotes and sensors, and the controls for the house and both zones](docs/images/unit.png)
+
+The add-on has its own web page, here with a simulated unit with Duo Zone.
+
 ## What you get in Home Assistant
 
 Home Assistant finds the unit by itself through MQTT. You don't need a custom integration or YAML. The device **HRU 300** has these entities:
