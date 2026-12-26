@@ -70,4 +70,4 @@ The times count from the start of the add-on, which gets its power from the fan.
 | 29.4 s | The fan sets the house and both zones to auto. |
 | About 75 s | The zone valves are in their normal positions. |
 
-With the broken sensor, every start without an override added one to the count of the fault. On 2026-12-26, Home Assistant sent the override again 13 s after the power was back, and the count stayed the same.
+With the broken sensor, every start without an override added one to the count of the fault. On 2026-12-26, Home Assistant sent the override again 13 s after the power was back. After three minutes the count was still the same, but it went up by one within the same hour.
