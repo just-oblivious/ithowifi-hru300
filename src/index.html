@@ -1435,9 +1435,10 @@ function composed(form) {
 
 // Without what identifies the network. The log can contain it anywhere.
 function cleaned(line, secrets) {
-	for (const secret of secrets) line = line.replaceAll(secret, '[removed]')
+	for (const secret of secrets) if (!/^ithowifi(-hru300)?$/i.test(secret)) line = line.replaceAll(secret, '[removed]') // our own name says nothing
 	return line.replace(/(settings for the network ).*/, '$1[removed]').replace(/\b[0-9a-f]{2}(:[0-9a-f]{2}){5}\b/gi, '[removed]')
-		.replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, '[removed]').replace(/\b[0-9a-f]{1,4}:[0-9a-f:]*:[0-9a-f]{1,4}\b/gi, '[removed]')
+		.replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, '[removed]')
+		.replace(/\b[0-9a-f]{1,4}:[0-9a-f:]*:[0-9a-f]{1,4}\b/gi, found => /^([01]\d|2[0-3])(:[0-5]\d){2}$/.test(found) ? found : '[removed]') // keeps a time
 }
 
 function packRegisters(blocks) {
@@ -1482,8 +1483,9 @@ async function makePackage() {
 	}
 }
 
-// Seconds. Each remote has 11 blocks of registers and the RF Bridge has 10. The zones wait for the fan, whatever the number of remotes.
-const packTime = () => Math.ceil(27 + .2 * (10 + 11 * (unit.remotes?.length ?? 0)))
+// Seconds, as measured on a real unit. Each remote has 11 blocks of registers and the RF Bridge has 10. The zones wait for the fan, whatever
+// the number of remotes.
+const packTime = () => Math.ceil(48 + .3 * (10 + 11 * (unit.remotes?.length ?? 0)))
 
 // Shows a throbber and the seconds left in the button. Returns what stops it.
 function countDown(button, seconds) {
