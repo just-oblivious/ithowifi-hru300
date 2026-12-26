@@ -31,7 +31,6 @@ constexpr size_t kTraffic = 200;
 constexpr size_t kFirstMessages = 40 * 1024; // about a minute
 constexpr int64_t kSilence = 60 * 1000000;
 constexpr hru::Time kFanStart = 15 * hru::kSecond; // the fan calls the display after 6 s
-constexpr size_t kMaxResults = 32;
 constexpr uint32_t kMaxDemandLimit = 24 * 60;       // minutes
 constexpr int64_t kSaveInterval = 15 * 1000000;     // a demand has to stay the same for this long
 constexpr int64_t kAfterPowerCut = 90 * 1000000;    // the sensors have then reported their first demand of 0
@@ -91,11 +90,9 @@ public:
 		return true;
 	}
 	void onResult(const hru::Result &result) override {
-		if (results.size() >= kMaxResults) // nobody asks for them
-			results.erase(results.begin());
 		results.push_back(result);
 	}
-	std::vector<hru::Result> results; // under the mutex, like the client
+	std::vector<hru::Result> results; // under the mutex, like the client. Every command waits for its result, so none may get lost.
 	void onChange(hru::Part part) override { changes |= 1u << static_cast<unsigned>(part); }
 };
 
