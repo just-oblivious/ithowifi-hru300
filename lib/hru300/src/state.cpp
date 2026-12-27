@@ -79,6 +79,15 @@ const char *faultText(uint8_t code) {
 	return code == 101 ? "E01" : nullptr;
 }
 
+Remote &State::remote(uint8_t node) {
+	auto it = std::ranges::lower_bound(remotes, node, {}, &Remote::node);
+	if (it == remotes.end() || it->node != node) {
+		it = remotes.emplace(it);
+		it->node = node;
+	}
+	return *it;
+}
+
 std::optional<uint32_t> State::holdLeft(Time now) const {
 	if (!holdTime || !overrides[kHoldItem].on)
 		return std::nullopt;

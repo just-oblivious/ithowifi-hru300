@@ -420,20 +420,15 @@ void Client::decodeTunnel(const Frame &frame, const Rtu &rtu) {
 		}
 		if (rtu.node <= node::kSleeping)
 			continue;
-		auto it = std::ranges::find(state_.remotes, rtu.node, &Remote::node);
-		if (it == state_.remotes.end()) {
-			Remote remote;
-			remote.node = rtu.node;
-			it = state_.remotes.insert(it, remote);
-		}
+		Remote &remote = state_.remote(rtu.node);
 		switch (number) {
-		case reg::kDemand: it->demand = value <= 100 ? std::optional<uint8_t>(value) : std::nullopt; break;
-		case reg::kButton: it->lastCommand = static_cast<uint8_t>(value); break;
+		case reg::kDemand: remote.demand = value <= 100 ? std::optional<uint8_t>(value) : std::nullopt; break;
+		case reg::kButton: remote.lastCommand = static_cast<uint8_t>(value); break;
 		case reg::kButton + 1: onHouseTimer(static_cast<uint8_t>(std::min<uint16_t>(value, kMaxTimer))); break;
-		case reg::kSensorCo2: it->co2 = value == kNone ? std::nullopt : std::optional(value); break;
+		case reg::kSensorCo2: remote.co2 = value == kNone ? std::nullopt : std::optional(value); break;
 		default: break;
 		}
-		it->lastHeard = 0;
+		remote.lastHeard = 0;
 		changed(Part::Remotes);
 	}
 }

@@ -578,6 +578,28 @@ static void test_registers_are_read() {
 	expect(Outcome::Refused, u.outcome(u.client.readRegisters(), 0.2));
 }
 
+// The later one has a lower node, before the client has read the list of the bridge.
+static void test_a_remote_is_in_the_list_once() {
+	Unit u;
+	u.start();
+	u.registers[{node::kBridge, reg::kNodeCount}] = 2;
+	u.registers[{node::kBridge, reg::kNodeCount + 1}] = 5;
+	u.registers[{node::kBridge, reg::kNodeCount + 2}] = 7;
+	u.remote(7, reg::kDemand, 20);
+	u.run(1);
+	u.remote(5, reg::kDemand, 40);
+	u.run(1);
+	const auto &remotes = u.client.state().remotes;
+	for (int i = 0; i < 2; i++) {
+		TEST_ASSERT_EQUAL(2, remotes.size());
+		TEST_ASSERT_EQUAL(5, remotes[0].node);
+		TEST_ASSERT_EQUAL(40, remotes[0].demand.value_or(0));
+		TEST_ASSERT_EQUAL(7, remotes[1].node);
+		TEST_ASSERT_EQUAL(20, remotes[1].demand.value_or(0));
+		u.run(400); // the client reads the list every 5 minutes
+	}
+}
+
 static void test_unit_without_duo_zone() {
 	Unit u;
 	u.duoZone = false;
@@ -635,6 +657,7 @@ int main() {
 	RUN_TEST(test_time_left_of_the_overrides);
 	RUN_TEST(test_settings_are_read_again);
 	RUN_TEST(test_registers_are_read);
+	RUN_TEST(test_a_remote_is_in_the_list_once);
 	RUN_TEST(test_unit_without_duo_zone);
 	RUN_TEST(test_other_fan_firmware);
 	return UNITY_END();

@@ -598,15 +598,7 @@ private:
 		return askBridge(readRegisters(nodes_[at_], kParts[part_].first, kParts[part_].count), Window::Bridge, 5);
 	}
 
-	Remote &entry(Client &client) const {
-		auto &remotes = client.edit().remotes;
-		const auto it = std::ranges::lower_bound(remotes, nodes_[at_], {}, &Remote::node);
-		if (it != remotes.end() && it->node == nodes_[at_])
-			return *it;
-		Remote remote;
-		remote.node = nodes_[at_];
-		return *remotes.insert(it, remote);
-	}
+	Remote &entry(Client &client) const { return client.edit().remote(nodes_[at_]); }
 
 	void store(Remote &remote, Bytes r) const {
 		const uint16_t value = u16(r, 0);

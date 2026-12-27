@@ -162,10 +162,12 @@ struct State {
 	bool house = false;     // the fan polls the node of the house. Without Duo Zone, it is the only one.
 	bool duoZone = false;   // the fan polls the nodes of both zones
 	std::optional<bool> liveValves; // the patched fan firmware that reports the valve positions
-	std::vector<Remote> remotes;
+	std::vector<Remote> remotes; // sorted by node
 
 	Zone &zone(uint8_t node) { return zones[node - node::kHouse]; }
 	const Zone &zone(uint8_t node) const { return zones[node - node::kHouse]; }
+	// Adds the remote if it isn't in the list yet.
+	Remote &remote(uint8_t node);
 	// The seconds until all overrides end. Empty when none is on.
 	std::optional<uint32_t> holdLeft(Time now) const;
 	bool hasZone(uint8_t node) const { return node == node::kHouse ? house : node::isZone(node) && duoZone; }
