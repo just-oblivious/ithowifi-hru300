@@ -243,6 +243,7 @@ void Client::goOnWith(Job &job, std::unique_ptr<Job> rest) {
 bool Client::transmit(const Frame &frame) {
 	if (check(frame, state_.settings) != Refusal::None || (bus_.isPairing(now_) && !isAllowedWhilePairing(frame)))
 		return false;
+	dropOldEchoes(now_); // also when the sniffer reads nothing
 	echoes_.push_back({frame, now_ + kEchoLimit});
 	if (host_.send(frame))
 		return true;
@@ -250,9 +251,13 @@ bool Client::transmit(const Frame &frame) {
 	return false;
 }
 
-bool Client::isEcho(const Frame &frame, Time at) {
+void Client::dropOldEchoes(Time at) {
 	while (!echoes_.empty() && echoes_.front().until < at)
 		echoes_.pop_front();
+}
+
+bool Client::isEcho(const Frame &frame, Time at) {
+	dropOldEchoes(at);
 	const auto it = std::ranges::find(echoes_, frame, &Echo::frame);
 	if (it == echoes_.end())
 		return false;

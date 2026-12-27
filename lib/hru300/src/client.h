@@ -205,6 +205,7 @@ private:
 	void attempt();
 	void failedTry();
 	bool isReply(const Frame &frame) const;
+	void dropOldEchoes(Time at);
 	bool isEcho(const Frame &frame, Time at);
 	bool transmit(const Frame &frame);
 	void decode(const Frame &frame);
