@@ -1549,11 +1549,16 @@ $('pack').onclick = async () => {
 	button.disabled = false
 	button.textContent = 'Create it again'
 }
+
+function saveFile(content, name) {
+	const link = make('a', {href: URL.createObjectURL(content), download: name})
+	link.click()
+	setTimeout(() => URL.revokeObjectURL(link.href), 60000) // else the browser keeps the file in memory
+}
+
 $('download').onclick = () => {
 	const now = new Date(), local = new Date(now - now.getTimezoneOffset() * 60000)
-	const link = make('a', {href: URL.createObjectURL(packed), download: `hru300-debug-${local.toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`})
-	link.click()
-	setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+	saveFile(packed, `hru300-debug-${local.toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`)
 }
 
 async function post(path, body) {
@@ -1891,10 +1896,7 @@ $('clear').onclick = async () => {
 	}
 	setTimeout(wait, 3000)
 }
-$('save').onclick = () => {
-	const text = messages.map(m => `${m.ms}\t${m.state ? 'ok' : 'bad'}\t${m.bytes}\n`).join('')
-	make('a', {href: URL.createObjectURL(new Blob([text])), download: 'bus.tsv'}).click()
-}
+$('save').onclick = () => saveFile(new Blob([messages.map(m => `${m.ms}\t${m.state ? 'ok' : 'bad'}\t${m.bytes}\n`).join('')]), 'bus.tsv')
 $('upload').onclick = () => {
 	const file = $('file').files[0]
 	if (!file || !confirm(`Replace ${info.previous || 'the other firmware'} with ${file.name}?`)) return
