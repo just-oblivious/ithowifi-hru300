@@ -572,7 +572,8 @@ esp_err_t onSocket(httpd_req_t *request) {
 	const cJSON *id = cJSON_GetObjectItem(json.get(), "id");
 	const char *command = cJSON_GetStringValue(cJSON_GetObjectItem(json.get(), "command"));
 	const char *payload = cJSON_GetStringValue(cJSON_GetObjectItem(json.get(), "payload"));
-	if (frame.type == HTTPD_WS_TYPE_TEXT && cJSON_IsNumber(id) && command && payload)
+	const bool validId = cJSON_IsNumber(id) && id->valuedouble >= 0 && id->valuedouble <= UINT32_MAX;
+	if (frame.type == HTTPD_WS_TYPE_TEXT && validId && command && payload)
 		control::submit(control::Origin::Page, static_cast<uint32_t>(id->valuedouble), command, payload);
 	return ESP_OK;
 }
