@@ -1,6 +1,6 @@
 # Instructions for agents
 
-This is firmware for the ithowifi add-on, an ESP32 board that shares the I2C bus inside an Itho Daalderop HRU ECO 300 ventilation unit. It supports only the HRU ECO 300, with and without Duo Zone, and only add-ons with the I2C sniffer. It uses PlatformIO and ESP-IDF 5.5, without Arduino.
+This is firmware for the ithowifi add-on, an ESP32 board for the Itho Daalderop HRU ECO 300 ventilation unit. The add-on sits outside the unit, on a Y-splitter in the cable between the display and the main unit, and shares their I2C bus. It supports only the HRU ECO 300, with and without Duo Zone, and only add-ons with the I2C sniffer. It uses PlatformIO and ESP-IDF 5.5, without Arduino.
 
 The unit checks little of what it receives. A wrong message can halt the fan, erase its settings, or switch off its frost protection. Read [Safety](#safety) before you change anything that sends a message.
 
@@ -48,7 +48,7 @@ Before you change one of these parts, read its description:
 
 ## The way back to ithowifi
 
-Many add-ons are out of reach of a cable, so a user must always be able to go back.
+Most users only update over WiFi and have no serial cable for the add-on, so a user must always be able to go back.
 
 - Don't change `partitions.csv`.
 - Never write to ithowifi's files or its NVS keys. Our own values are in the NVS namespace `hru300`.

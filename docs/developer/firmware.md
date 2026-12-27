@@ -20,7 +20,7 @@ After a power cut, the add-on sends nothing until the fan asks the display for i
 
 ## Recovery
 
-Many add-ons are inside the unit, out of reach of a cable. A firmware that can't connect must therefore undo itself.
+Most users only update over WiFi and have no serial cable for the add-on. A firmware that can't connect must therefore undo itself.
 
 A new firmware is on trial until the user keeps it. The add-on goes back to the firmware in the other app partition in these cases:
 

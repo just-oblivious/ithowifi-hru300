@@ -1715,7 +1715,7 @@ function showSetup() {
 	if (step === 'unit') {
 		const read = Object.keys(kModes).includes(unit.status?.mode), answering = unit.addon?.answering
 		$('found').textContent = d.supported ? 'The add-on knows this unit. Is it yours?' + (d.tested ? '' : ' ' + kUntested) : d.type ? 'The add-on doesn\'t know this unit. It only reads, and it can\'t control the unit. It has to be an HRU ECO 300.' :
-			answering ? 'The unit answers. The add-on is finding out what it is.' : 'The add-on is looking for the unit. This takes up to a minute. If nothing appears, check that the add-on sits firmly in its connector.'
+			answering ? 'The unit answers. The add-on is finding out what it is.' : 'The add-on is looking for the unit. This takes up to a minute. If nothing appears, check the cable and the Y-splitter between the display and the unit.'
 		list($('unitfacts'), [['Unit', d.type || '–'], ['Hardware version', d.hardware ?? '–'], ['Firmware version', d.firmware ?? '–'], ['Duo Zone', known(d.duo_zone) && d.type ? d.duo_zone ? 'yes' : 'no' : '–'],
 			['Connection', answering ? read ? 'good, the add-on gets values' : 'the unit answers' : 'no answer yet'], ['CO₂ sensors and remotes', unit.remotes?.length ? String(unit.remotes.length) : '–']])
 		next.textContent = d.supported ? 'Yes, continue' : 'Continue anyway'
