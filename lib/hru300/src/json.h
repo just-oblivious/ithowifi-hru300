@@ -19,7 +19,7 @@ std::string rfId(const Remote &remote); // such as 12:34:56
 const char *remoteType(const Remote &remote); // or null
 std::string settings(const State &state, std::optional<uint8_t> only = {}); // all of them, or the one with this index
 
-// Text with quotes, escaped.
+// Text with quotes, escaped. What isn't valid UTF-8 becomes U+FFFD, because a browser closes a websocket that gets it.
 std::string quoted(std::string_view text);
 
 } // namespace hru::json

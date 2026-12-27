@@ -68,12 +68,33 @@ std::string display(const DisplayContent &d) {
 		.done();
 }
 
+// The number of bytes of the first character, which isn't ASCII. 0 when it isn't valid UTF-8.
+size_t characterSize(std::string_view text) {
+	const auto byte = [&](size_t i) { return static_cast<uint8_t>(text[i]); };
+	const uint8_t first = byte(0);
+	const size_t size = first >= 0xC2 && first <= 0xDF ? 2 : first >= 0xE0 && first <= 0xEF ? 3 : first >= 0xF0 && first <= 0xF4 ? 4 : 0;
+	if (!size || text.size() < size)
+		return 0;
+	for (size_t i = 1; i < size; i++)
+		if ((byte(i) & 0xC0) != 0x80)
+			return 0;
+	const uint8_t second = byte(1);
+	const bool tooLong = (first == 0xE0 && second < 0xA0) || (first == 0xF0 && second < 0x90);
+	const bool noCharacter = (first == 0xED && second > 0x9F) || (first == 0xF4 && second > 0x8F); // reserved for UTF-16, or too high
+	return tooLong || noCharacter ? 0 : size;
+}
+
 } // namespace
 
 std::string quoted(std::string_view text) {
 	std::string out = "\"";
-	for (const char c : text) {
-		if (c == '"' || c == '\\') {
+	for (size_t i = 0; i < text.size(); i++) {
+		const char c = text[i];
+		if (static_cast<unsigned char>(c) >= 0x80) {
+			const size_t size = characterSize(text.substr(i));
+			out += size ? text.substr(i, size) : "\xEF\xBF\xBD"; // U+FFFD
+			i += size ? size - 1 : 0;
+		} else if (c == '"' || c == '\\') {
 			out += '\\';
 			out += c;
 		} else if (static_cast<unsigned char>(c) < 0x20) {

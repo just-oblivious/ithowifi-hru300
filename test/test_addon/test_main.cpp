@@ -164,6 +164,24 @@ static void test_json() {
 	TEST_ASSERT_EQUAL_STRING("\"a\\\"\\\\\\u000a\"", hru::json::quoted("a\"\\\n").c_str());
 }
 
+// A browser closes a websocket that gets a text with invalid UTF-8.
+static void test_json_is_valid_utf8() {
+	const auto expect = [](const char *wanted, const char *text) {
+		TEST_ASSERT_EQUAL_STRING((std::string("\"") + wanted + "\"").c_str(), hru::json::quoted(text).c_str());
+	};
+	const std::string bad = "\xEF\xBF\xBD"; // U+FFFD
+	expect("20 \xC2\xB0" "C, CO\xE2\x82\x82, \xF0\x9F\x8C\x80", "20 \xC2\xB0" "C, CO\xE2\x82\x82, \xF0\x9F\x8C\x80");
+	expect("\xED\x9F\xBF\xEE\x80\x80\xF4\x8F\xBF\xBF", "\xED\x9F\xBF\xEE\x80\x80\xF4\x8F\xBF\xBF"); // next to what is invalid
+	expect(("20 " + bad).c_str(), "20 \xC2");                      // cut off
+	expect(("CO" + bad + bad).c_str(), "CO\xE2\x82");
+	expect((bad + "a" + bad + "b").c_str(), "\x80" "a\xFF" "b");
+	expect((bad + "\\\"").c_str(), "\xC2\"");                     // the quote still gets its backslash
+	expect((bad + bad).c_str(), "\xC0\xAF");                       // longer than needed
+	expect((bad + bad + bad).c_str(), "\xE0\x80\xAF");
+	expect((bad + bad + bad).c_str(), "\xED\xA0\x80");             // half of a pair of UTF-16
+	expect((bad + bad + bad + bad).c_str(), "\xF4\x90\x80\x80"); // above U+10FFFF
+}
+
 static void test_mqtt_settings() {
 	const auto isFine = [](auto change) {
 		MqttSettings s;
@@ -375,6 +393,7 @@ int main() {
 	RUN_TEST(test_origin);
 	RUN_TEST(test_dns_answers);
 	RUN_TEST(test_json);
+	RUN_TEST(test_json_is_valid_utf8);
 	RUN_TEST(test_mqtt_settings);
 	RUN_TEST(test_discovery);
 	RUN_TEST(test_override_entities);
