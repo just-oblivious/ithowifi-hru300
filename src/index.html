@@ -380,11 +380,11 @@
 			<tr><td>Settings</td><td>The settings of the unit with their ranges</td></tr>
 			<tr><td>RF Bridge</td><td>The registers of the RF Bridge, the zones, the remotes, and the sensors. The add-on reads them when you create the package. It changes nothing.</td></tr>
 			<tr><td>Log</td><td>The lines on the <b>Log</b> screen</td></tr>
-			<tr><td>Messages</td><td>The first messages on the bus after the start of the add-on, and all messages since you opened this page or cleared the log</td></tr>
+			<tr><td>Messages</td><td>The first messages on the bus after the start of the add-on, and the latest ones since you opened this page or cleared the log, at most 100,000</td></tr>
 		</table></div>
 		<p><b>Not in it:</b> passwords, the name of your WiFi network, the name and the addresses of the add-on, and the address and the username of your MQTT broker. The page also removes these from the log.</p>
 		<p><b>Before you share it:</b> CO₂ values, demands, and buttons can show when someone was at home. An RF ID identifies a remote to the unit.</p>
-		<p class="note">If you can repeat the problem, keep this page open while it happens, and then create the package.</p>
+		<p class="note">If you can repeat the problem, keep this page open while it happens, and create the package within half an hour. The page drops older messages.</p>
 		<p><button id="pack">Create the package</button> <button id="download" hidden>Download</button> <span id="packing" class="note" role="status"></span></p>
 		<div id="package"></div></section>
 	<div class="pair"><section class="card"><h2>Bus</h2><table id="bus"></table></section>
@@ -1374,14 +1374,17 @@ function details(m) {
 // ---- the log of these messages
 
 const messages = [], kRows = 500
+const kMessages = 100000, kOldest = 25000 // at the limit, the oldest ones go. With Duo Zone, 100,000 messages take about 50 minutes.
 let drawn = 0, received = 0, held = false, cleared = false
 
 function onBus(list) {
 	messages.push(...list.map(parse))
 	received += list.length
-	if (messages.length > 100000) messages.splice(0, 25000)
+	if (messages.length > kMessages) messages.splice(0, kOldest)
 	drawLog()
 }
+
+const dropped = () => received - messages.length
 
 const isShown = m => {
 	const words = $('find').value.toLowerCase().split(/\s+/).filter(Boolean)
@@ -1406,7 +1409,7 @@ function drawRow(m) {
 }
 
 function drawLog(again = false) {
-	$('count').textContent = `${received} since you ${cleared ? 'cleared the log' : 'opened this page'}`
+	$('count').textContent = `${received} since you ${cleared ? 'cleared the log' : 'opened this page'}${dropped() ? `, only the latest ${messages.length} are still here` : ''}`
 	if ($('debug').hidden || (held && !again)) return
 	const log = $('traffic'), atEnd = again || log.scrollTop + log.clientHeight >= log.scrollHeight - 20
 	const from = again ? 0 : Math.max(0, messages.length - (received - drawn)), rows = []
@@ -1474,6 +1477,7 @@ async function makePackage() {
 		return response
 	}
 	const recorded = messages.map(m => `${m.ms}\t${['damaged', 'ok', 'add-on'][m.state]}\t${m.bytes}`) // before the reading below adds its own
+	const messages_dropped = dropped()
 	const lines = [...$('lines').children].map(line => line.textContent)
 	const complete = await command('registers/read', '')
 	const found = await (await get('/api/registers')).json()
@@ -1487,6 +1491,7 @@ async function makePackage() {
 		about: {
 			what: 'Debug package of ithowifi-hru300', format: 1, created: new Date().toISOString(),
 			messages: 'Each line has the milliseconds since the start of the add-on, the state of the message, and its bytes in hexadecimal.',
+			messages_dropped, // the oldest ones, which the page no longer had
 			registers: complete ? 'complete' : 'The add-on couldn\'t read all registers.',
 		},
 		'Add-on': {...addOn, bus, mqtt: {connected: mqtt.connected, status: mqtt.status, port: mqtt.port, base: mqtt.base, prefix: mqtt.prefix, has_username: mqtt.username !== '', has_password: mqtt.has_password}, wifi: {dhcp: stored.dhcp}},
@@ -1495,7 +1500,7 @@ async function makePackage() {
 		'RF Bridge': packRegisters(found),
 		Log: lines.map(line => cleaned(line, secrets)),
 		'Messages after the start': first.split('\n').filter(Boolean).map(line => line.replace(/\t([01])\t/, (_, whole) => `\t${whole === '1' ? 'ok' : 'damaged'}\t`)),
-		'Messages since you opened the page': recorded,
+		'Latest messages': recorded,
 	}
 }
 

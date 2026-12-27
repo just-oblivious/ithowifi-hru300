@@ -20,7 +20,9 @@ Click on a message to see the meaning of each byte. The log then stops moving un
 | **Find** | Shows only the messages that contain all of your words. |
 | **Clear the log** | Removes all messages from the page. |
 | **Pause reading** | Stops the add-on's own queries. Commands don't work either until you click **Go on reading**. |
-| **Save** | Saves all messages since you opened the page or cleared the log, also the hidden ones. |
+| **Save** | Saves all messages that the page still has, also the hidden ones. |
+
+The page keeps at most 100,000 messages. At that limit, it drops the oldest 25,000. On a unit with Duo Zone, the page therefore has about the last 40 to 50 minutes. The number next to **Find** shows when the page has dropped messages.
 
 About once a minute, the log shows three short pieces that say **Broken off**. The RF Bridge then failed to send a message and sent it again. This happens inside the unit, and nothing gets lost.
 
@@ -38,8 +40,8 @@ The add-on refuses messages that change something it doesn't know, and messages 
 
 A debug package is one file with everything that helps to find a problem. The add-on doesn't send it anywhere.
 
-1. If you can repeat the problem, open **Debug** and keep it open while the problem happens. The package contains the messages since you opened the page.
-2. Under **Debug package**, click **Create the package**. The add-on first reads the registers of the RF Bridge, which takes up to a minute. The button counts down the estimated time. This changes nothing in the unit.
+1. If you can repeat the problem, open **Debug** and keep it open while the problem happens.
+2. Within half an hour after the problem, click **Create the package** under **Debug package**. Later, the page may have dropped the messages from that moment. The add-on first reads the registers of the RF Bridge, which takes up to a minute. The button counts down the estimated time. This changes nothing in the unit.
 3. To see what the file contains, open its parts on the page.
 4. Click **Download**, and add the file to your report.
 
