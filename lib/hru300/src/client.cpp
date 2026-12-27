@@ -297,7 +297,7 @@ bool Client::isReply(const Frame &frame) const {
 	if (a->function & 0x80)
 		return bus_.isAway(q->node);
 	if (q->is(Function::Read))
-		return bus_.isAway(q->node) && a->body.size() == 1u + a->body[0] && a->body[0] == 2 * u16(q->body, 2);
+		return bus_.isAway(q->node) && !a->body.empty() && a->body.size() == 1u + a->body[0] && a->body[0] == 2 * u16(q->body, 2);
 	return a->body.size() == 4 && std::ranges::equal(a->body, q->body.first(4));
 }
 
