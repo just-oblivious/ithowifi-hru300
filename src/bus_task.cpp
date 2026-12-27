@@ -105,7 +105,7 @@ hru::Client *client = nullptr;
 bool isUnitKnown() { return client && client->state().device && client->state().device->isSupported(); }
 std::atomic<uint8_t> boardId{0};
 std::atomic<bool> ready{false}, reading{true};
-std::atomic<uint32_t> statusAt{0}; // in milliseconds, 0 for never
+std::atomic<int64_t> statusAt{0}; // in microseconds, 0 for never
 std::deque<Traffic> latest;
 MessageBuffer *first = nullptr;
 uint32_t total = 0, valid = 0, damaged = 0;
@@ -174,7 +174,7 @@ void take(const sniffer::Capture &capture) {
 	if (!frame)
 		return;
 	if (frame->source() == hru::kFan && frame->is(hru::cls::kStatus, hru::Type::Report))
-		statusAt = time;
+		statusAt = capture.end;
 	client->onFrame(*frame, static_cast<hru::Time>(capture.end));
 }
 
@@ -399,8 +399,8 @@ std::vector<hru::Result> takeResults() {
 uint32_t takeChanges() { return changes.exchange(0); }
 
 bool isAnswering() {
-	const uint32_t at = statusAt;
-	return at && esp_timer_get_time() - int64_t{at} * 1000 < kSilence;
+	const int64_t at = statusAt;
+	return at && esp_timer_get_time() - at < kSilence;
 }
 
 const MessageBuffer *firstMessages() { return first; }
