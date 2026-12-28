@@ -1,0 +1,64 @@
+name: Report a problem
+description: Something doesn't work with the firmware, its page, MQTT, or Home Assistant.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If the unit shows a fault, first read [Reset the filter warning and the fault history](https://github.com/just-oblivious/ithowifi-hru300/blob/develop/docs/user/filter-and-faults.md). If the page of the add-on doesn't open, try [these steps](https://github.com/just-oblivious/ithowifi-hru300/blob/develop/docs/user/install-and-go-back.md#if-the-page-doesnt-open).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens?
+      description: Say also what you expected. You can add screenshots.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do before it happened?
+      description: Name the buttons, remotes, automations, or MQTT messages that you used. If you can repeat the problem, give the steps.
+    validations:
+      required: true
+  - type: input
+    id: time
+    attributes:
+      label: When did it happen?
+      description: The date and time help to find the moment in the debug package. Say also if it happens more often.
+      placeholder: 14 March around 20:15, and about once a day since then
+  - type: input
+    id: version
+    attributes:
+      label: Version of the firmware
+      description: You find it on the page of the add-on, under Firmware.
+    validations:
+      required: true
+  - type: dropdown
+    id: unit
+    attributes:
+      label: Your unit
+      description: The article number is on the sticker of the unit. An "x" is any digit.
+      options:
+        - HRU ECO 300 with Duo Zone (03-00502)
+        - HRU ECO 300 without Duo Zone (03-0030x, 03-00500, 03-00501)
+        - HRU ECO 250 (03-0021x)
+        - Another unit, or I don't know
+    validations:
+      required: true
+  - type: textarea
+    id: package
+    attributes:
+      label: Debug package
+      description: |
+        Create it within half an hour after the problem. On the page of the add-on, open **Debug** and click **Create the package**. This takes about a minute and changes nothing in the unit. Then click **Download**, and drag the file into this field. [More about the debug package](https://github.com/just-oblivious/ithowifi-hru300/blob/develop/docs/user/debug.md#create-a-debug-package)
+
+        **Everyone who can see this issue can download the file.** It has no passwords, network names, or addresses. It does have the RF IDs of your remotes, and CO₂ values, demands, and buttons that can show when someone was at home. You can look at each part on the page before you download it.
+
+        If you can't create the package or don't want to share it, say so here.
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: For example, the version of Home Assistant, the MQTT broker, or what you changed shortly before. Remove passwords and addresses from logs and screenshots.
