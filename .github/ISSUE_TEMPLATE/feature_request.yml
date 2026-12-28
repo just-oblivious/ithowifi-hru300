@@ -1,0 +1,63 @@
+name: Suggest a feature
+description: An idea for the firmware, its page, MQTT, or Home Assistant.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This firmware supports only the HRU ECO 300. The project leaves these out on purpose, so explain why you need it if your idea is one of them:
+
+        - the radio of the add-on
+        - other Itho units
+        - a REST API for control
+        - compatibility with the MQTT topics or the websocket of ithowifi
+        - other settings over MQTT than the desired temperature
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do?
+      description: Describe the situation in your home, and what doesn't work or takes too much effort now.
+      placeholder: When I cook, I want more air in the living zone until the air is clean again.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should the firmware do?
+      description: Skip this if you only know the problem.
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you solve it now?
+      description: For example, with an automation in Home Assistant, a remote, or the display of the unit.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which parts is it about?
+      multiple: true
+      options:
+        - The page of the add-on
+        - Home Assistant or the dashboard card
+        - MQTT
+        - Updates, WiFi, or the first-time setup
+        - Documentation
+        - Something else, or I don't know
+  - type: dropdown
+    id: unit
+    attributes:
+      label: Your unit
+      description: The article number is on the sticker of the unit. An "x" is any digit.
+      options:
+        - HRU ECO 300 with Duo Zone (03-00502)
+        - HRU ECO 300 without Duo Zone (03-0030x, 03-00500, 03-00501)
+        - HRU ECO 250 (03-0021x)
+        - Another unit, or I don't know
+  - type: dropdown
+    id: help
+    attributes:
+      label: Can you help?
+      description: "[Contribute a change](https://github.com/just-oblivious/ithowifi-hru300/blob/develop/docs/developer/contributing.md) explains how to build and test the firmware."
+      multiple: true
+      options:
+        - I can try a test version on my unit
+        - I want to write the change myself
