@@ -15,6 +15,7 @@
 | `bus` | The moments at which a message can be sent. |
 | `client` | Polling, retries, and commands. |
 | `jobs` | The steps of each command and each reading. |
+| `json` | The state as JSON, for MQTT and the web page. |
 
 ## Interface
 
@@ -35,7 +36,7 @@ Commands such as `setMode` return an id. `onResult` reports one of these outcome
 | outcome | meaning |
 |---|---|
 | `done` | The fan or the bridge confirmed the command. |
-| `sent` | The library sent the command, but the fan can't confirm it. This applies to demands. |
+| `sent` | The library sent the command, but the fan can't confirm it. This applies to demands, to changes sent to the fan with `inject`, and to **Filter replaced** when both filter counters are already 0. |
 | `refused` | The library sent no change to the unit. |
 | `not_confirmed` | The library got no confirmation, or the unit kept its old value. The command may still have had an effect. |
 
@@ -54,7 +55,7 @@ The add-on shares address `0x80` with the display, so frames for the display arr
 | Reading a zone | The same, and at most 100 ms after the fan has gone on to another node. A later answer can overwrite one of the fan's settings. |
 | Reading the house without Duo Zone | Right after the fan's write to `0xA410`, which starts each of its visits to node 2. |
 | No reply from the fan | 500 ms timeout and a 300 ms pause. A command tries 10 times. A poll tries 4 times and comes back after 15 s. |
-| No reply from the bridge | The same timeout and pause, with 8 tries. |
+| No reply from the bridge | The same timeout and pause, with 8 tries. The list of remotes takes 5 tries for each reading of a device, and `readRegisters` takes 3. |
 
 ## When the bridge is silent
 
@@ -83,7 +84,7 @@ Afterwards the client reads the zones and the list of devices, and gives the fan
 
 ## Procedures that need more than one message
 
-**Modes.** The bridge gets a new mode first and the fan gets the same mode word after it, twice. The fan doesn't confirm a mode, so `done` means that the bridge has it. If the fan refuses a mode, it gives the bridge another one. The client therefore reads the zone at the end, and sends the mode to the fan again after that reading. A zone's mode goes out once more after the next one. The fan ignores a mode word that it already has.
+**Modes.** The bridge gets a new mode first and the fan gets the same mode word after it, twice. The fan doesn't confirm a mode, so `done` means that the bridge has it. If both messages to the fan get lost, the fan doesn't follow, as [one simulated house timer](simulation-results.md#a-house-timer-that-the-fan-missed) showed. If the fan refuses a mode, it gives the bridge another one. The client therefore reads the zone at the end, and sends the mode to the fan again after that reading. A zone's mode goes out once more after the next one. The fan ignores a mode word that it already has.
 
 If the bridge doesn't confirm the mode, the fan still gets it, the outcome is `not_confirmed`, and the client writes it to the bridge again after each reading of the zone. The client stops when a remote has set another mode.
 
@@ -99,7 +100,7 @@ If the bridge doesn't confirm the mode, the fan still gets it, the outcome is `n
 
 **Settings.** The fan stores most values without checking them. The client reads the setting first, compares the new value with the range that the fan reports, writes it, and reads it back. A value has to be on a step of the range as well. The range of a fan speed depends on other settings, so the client reads all fan speeds again after it has changed one. It does the same when the display changes a setting in its menu, and reads all settings once an hour.
 
-**Long readings.** `readSettings` and `readRegisters` need many messages. They read one part at a time and put the rest at the end of the queue, so commands and polls go in between. `readRegisters` asks only for registers that a scan of the real unit has found, because one missing register makes the whole read fail. Each zone has one safe moment in each round of the fan, so this takes about half a minute. Pairing ends both.
+**Long readings.** `readSettings` and `readRegisters` need many messages. They read one part at a time and put the rest at the end of the queue, so commands and polls go in between. `readRegisters` asks only for registers that a scan of the real unit has found, because one missing register makes the whole read fail. Each zone has one safe moment in each round of the fan. On the real unit with three devices, `readRegisters` took about a minute, of which the zones took 48 s. Pairing ends both.
 
 ## What the guard blocks
 

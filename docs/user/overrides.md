@@ -4,7 +4,7 @@ An override replaces the value of a sensor, or sets the fan speed or a valve. Th
 
 **Warning:** The unit bases its control on these values, so a wrong one can damage it or upset the ventilation of your house. For example, the unit uses the outside air temperature for its frost protection. If you override it with a temperature that is too warm, or hold the frost valve closed in frost, the heat exchanger can freeze.
 
-While an override is on, the main screen of the add-on's page shows the time left under **Overrides**.
+While an override is on, the main screen of the add-on's page shows the time left under **Overrides**. **End all overrides** ends them at once.
 
 First [connect the add-on to MQTT and allow overrides and settings](mqtt.md#allow-overrides-and-settings).
 

@@ -16,7 +16,7 @@ Home Assistant finds the unit by itself through MQTT. You don't need a custom in
 
 - Sensors for the temperatures, the air flows, the fan speed, the bypass, the frost valve, and the operating mode.
 - For the whole house, a mode, a demand for air, and timers of 10, 20, and 30 minutes. With Duo Zone, the living zone and the sleeping zone have these too.
-- The CO₂ value of each zone, if the unit has CO₂ sensors. Each sensor also is a device of its own.
+- The CO₂ value of each zone, if the unit has CO₂ sensors. Each remote and sensor also is a device of its own.
 - Warnings for faults and the filter, and buttons to reset the filter warning.
 - The desired indoor temperature, and overrides that replace a sensor value or set a valve or the fan speed. These work only after you allow them.
 
@@ -105,9 +105,11 @@ For users:
 
 For developers:
 
+- [Contribute a change](docs/developer/contributing.md)
 - [Build and test the firmware](docs/developer/build-and-test.md)
 - [How the firmware works](docs/developer/firmware.md)
 - [The protocol library](docs/developer/protocol-library.md)
+- [Results on the real unit](docs/developer/real-unit-results.md) and [simulation results](docs/developer/simulation-results.md)
 
 ## Report a problem
 
@@ -131,6 +133,6 @@ This project was created with AI assistance from Claude. The code was checked ag
 - **Bus sniffing:** On a real unit, the add-on recorded 326,000 messages in three hours. Recordings of pairing sessions were also played back into the protocol code.
 - **Simulation:** The protocol code ran in a simulation of the unit. The tests included lost and damaged messages. The whole firmware of the add-on also ran in simulation, with MQTT and Home Assistant.
 - **Unit tests:** The message handling, the checks on outgoing messages, and the retries have tests that run without hardware.
-- **Real unit:** Updates, the return to ithowifi, power cuts, modes, demands, timers, a sensor override, and a change of a setting were tried on an HRU ECO 300 with Duo Zone. The add-on also ran there for 24 hours without a restart.
+- **Real unit:** Updates, the return to ithowifi, the first-time setup, power cuts, modes, demands, timers, a sensor override, and a change of a setting were tried on an HRU ECO 300 with Duo Zone. The longest completed run without a restart took 24 hours. A later version crashed once after four and a half hours, and that is fixed.
 
 Not everything has been tried on a real unit. See the [results on the real unit](docs/developer/real-unit-results.md) and the [simulation results](docs/developer/simulation-results.md).

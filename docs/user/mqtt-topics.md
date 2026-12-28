@@ -7,12 +7,12 @@ The add-on retains every message except those on `hru300/result`, so a new subsc
 | Topic | Content |
 |---|---|
 | `hru300/availability` | `online` or `offline`. It is `offline` when the add-on isn't connected, or when the fan hasn't reported its status for a minute. |
-| `hru300/device` | the type and the versions of the unit, whether the add-on supports it (`supported`), whether it was tested with this version of the fan's firmware (`tested`), whether the unit has Duo Zone (`duo_zone`), and whether the RF Bridge answers (`bridge_answers`). If it doesn't, the zones and the remotes can be old. |
-| `hru300/status` | temperatures, flows, fan speed, valves, faults, counters, and the content of the display |
+| `hru300/device` | the type and the versions of the unit, whether the add-on supports it (`supported`), whether it was tested with this version of the fan's firmware (`tested`), whether the unit has Duo Zone (`duo_zone`), whether it pairs devices or sets up its zones (`setup`), whether the fan reports the positions of the zone valves (`live_valves`), and whether the RF Bridge answers (`bridge_answers`). If it doesn't, the zones and the remotes can be old. |
+| `hru300/status` | temperatures, flows, fan speed, valves, faults, counters, and the content of the display, see [Status](#status) |
 | `hru300/zone/house` | mode, demand, and timer of the whole house |
 | `hru300/zone/living`, `hru300/zone/sleeping` | the same for a zone, with its CO₂ level and the position of its valve, only with Duo Zone |
 | `hru300/overrides` | the time left, and the value of each override, or `null` when it is off |
-| `hru300/remotes` | a list of the remotes and sensors that the unit knows, updated every 5 minutes |
+| `hru300/remotes` | a list of the [remotes and sensors](#remotes-and-sensors) that the unit knows. The add-on reads the list every 5 minutes. A new demand, CO₂ value, or command of a device arrives within seconds. |
 | `hru300/settings` | the value and the range of the desired indoor temperature, the only [setting](settings.md) that the add-on publishes |
 | `hru300/result` | the outcome of a command |
 
@@ -26,9 +26,41 @@ The add-on listens to these topics:
 | `hru300/faults/set` | `clear_counters` or `clear_history` |
 | `hru300/settings/set` | `{"desired_temperature": 21.5}`, see [Change a setting of the unit](settings.md) |
 
-Each takes a message of at most 512 bytes. The add-on refuses a retained command, because it can't tell how old it is.
+Each takes a message of at most 512 bytes. The add-on refuses a retained command, because it can't tell how old it is. If more than 8 commands arrive at the same moment, it drops the rest without a result.
 
 Every message from the add-on except `availability` is a JSON object, and `remotes` is a JSON list. A value that the unit doesn't have is `null`.
+
+## Status
+
+`hru300/status` has these keys. A temperature is `null` when its sensor is broken. The counters, the faults, and `display` are missing until the add-on has read them.
+
+| Key | Content |
+|---|---|
+| `fault` | the number of the [fault](#fault), or 0 |
+| `mode` | `standby`, `error`, `pairing`, `setup`, `heat_recovery`, `heat_recovery_balanced`, `frost_protection`, `frost_protection_reduced`, `cold_recovery`, or `summer_bypass` |
+| `intake_temperature` | the outside air after the frost valve, or the value of an override, in °C |
+| `outside_temperature` | the separate outside sensor, in °C |
+| `supply_temperature`, `extract_temperature`, `exhaust_temperature` | °C |
+| `supply_setpoint` | the desired supply temperature, in °C |
+| `supply_flow`, `extract_flow`, `flow_setpoint` | m³/h |
+| `supply_mass_flow`, `extract_mass_flow` | kg/h |
+| `fan_speed` | rpm |
+| `fan_speed_relative`, `fan_speed_absolute` | % |
+| `bypass_open`, `frost_valve_open` | 0 to 100 % |
+| `frost_hours` | the number of hours with air that was too cold |
+| `frost_speed_reduction` | rpm |
+| `frost_sample_timer` | minutes |
+| `frost_hysteresis`, `control_hysteresis` | K |
+| `cooling_timer`, `heating_timer` | hours |
+| `extract_probe_heated`, `supply_probe_heated` | the heated sensors of the probes that measure the flows, in °C |
+| `adjusting` | `true` while the unit adjusts itself |
+| `humidity`, `co2` | the highest value that the unit gets from its sensors, in % and ppm, or `null` without a sensor |
+| `fan_current_raw`, `fan_current_setpoint_raw` | numbers with an unknown unit |
+| `run_time`, `lifespan` | hours |
+| `filter_days`, `filter_cleanings` | the days since the filter was cleaned or replaced, and the number of cleanings since it was replaced |
+| `fault_counts` | how often `B01`, `B02`, `B03`, `B04`, `B05`, and `E01` occurred, in that order |
+| `fault_history` | the latest faults, at most 5. Each has the text of the `fault` and the run time in `hours` at that moment. |
+| `display` | the icons, the LED, the value, and the text on the display of the unit |
 
 ## Remotes and sensors
 
@@ -58,7 +90,7 @@ ithowifi can leave entries of its own remotes in this list. They have IDs close 
 | `timer` | minutes left, 0 without a timer |
 | `co2` | ppm |
 | `valve_open` | 0 to 100 %. Only a patched version of the fan's firmware reports it. |
-| `source` | `addon` when the add-on made the last change of the mode, the demand, or the timer. `remote` when a remote made it, or when the unit did, for example at the end of a timer. A command with the mode or demand that the zone already has isn't a change. |
+| `source` | `null` until the first change that the add-on sees. `addon` when the add-on made the last change of the mode, the demand, or the timer. `remote` when a remote made it, or when the unit did, for example at the end of a timer. A command with the mode or demand that the zone already has isn't a change. |
 | `via` | How the last change by the add-on came in: `mqtt`, or `web` for the add-on's page. `null` when the add-on made it by itself, or when `source` isn't `addon`. |
 | `confirmed` | `false` when the unit hasn't confirmed a change by the add-on |
 
@@ -72,7 +104,7 @@ The `set` topic of a zone takes a JSON object with one or more of these keys:
 
 ## Overrides
 
-`hru300/overrides` has these keys. Each override is `null` when it is off, and an object with its `value` when it is on. `hold_time` is the number of seconds left.
+`hru300/overrides` has these keys. Each override is `null` when it is off, and an object with its `value` when it is on. `hold_time` is the number of seconds left. The add-on reads it every 30 seconds, and it has no meaning while every override is off.
 
 | Key | Range |
 |---|---|

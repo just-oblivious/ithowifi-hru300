@@ -2,7 +2,7 @@
 
 The protocol library ran in a simulation of the unit. The simulation and the test program aren't in this repository.
 
-Last run on 2026-12-26: 572 checks, no failures.
+Last run on 2026-12-28, with the library of `6694be0`: 571 of 572 checks passed. The other one is a [house timer that the fan missed](#a-house-timer-that-the-fan-missed).
 
 ## Setup
 
@@ -23,11 +23,11 @@ For comparison, 21 of 79 queries failed on a real unit.
 
 | case | result |
 |---|---|
-| Read everything: status, 68 settings, counters, faults, display, zones, valve positions, and remotes | 6 s on the perfect bus, 48 to 99 s on the bad bus |
+| Read everything: status, 68 settings, counters, faults, display, zones, valve positions, and remotes | 7 s on the perfect bus, 50 to 68 s on the bad bus |
 | Modes of the house and of both zones, auto-night, and a mode that the fan refuses | passed |
 | Changes by a remote, also when the fan missed the message | passed |
 | A bridge that doesn't answer | A new mode was reported as `not_confirmed` after about 5 s, and the next command worked. |
-| Timers of the house and of both zones | passed, the fan ended the house timer after 10.0 minutes |
+| Timers of the house and of both zones | Passed on the perfect bus and on two bad ones. On the third, the fan [missed the house timer](#a-house-timer-that-the-fan-missed). The fan ended the house timer after 10.0 minutes. |
 | Demands, with a time limit, and replaced by a sensor's demand | passed |
 | All 12 overrides, separately and together, their end by hold time, and their release | passed |
 | An override of another program that would never end | the library brought the hold time back |
@@ -43,7 +43,7 @@ For comparison, 21 of 79 queries failed on a real unit.
 | A unit without Duo Zone: low, medium, high, auto, a timer, and a demand for the house | passed on the perfect bus and on three bad ones. The fan ran at 473 rpm without a demand, and at 1271 rpm with 45 %. |
 | Recordings of a real unit played into the library: two pairing sessions, a clearing of all devices, and 17 minutes without pairing | The library was silent during pairing and clearing, and never in the 17 minutes. |
 
-Commands that the unit confirmed took 2.7 s on the perfect bus and 4.5 s on the bad bus (median). The slowest took 16 s.
+Commands that the unit confirmed took 2.7 s on the perfect bus and 3.9 s on the bad bus (median). The slowest took 13 s.
 
 ## What the simulation showed
 
@@ -54,6 +54,12 @@ Commands that the unit confirmed took 2.7 s on the perfect bus and 4.5 s on the 
 - Auto for the house puts both zones in auto only if the house had another mode before.
 - During its start, the fan writes medium and then auto to the bridge. A client that sends the medium back stops the zones from going to auto.
 - After the simulated start, the bridge keeps medium for the house while the fan runs in auto. The fan ignores a first medium for the house then, because it already has that mode. The real unit sets the house to auto 29 seconds after its start.
+
+### A house timer that the fan missed
+
+The library sends each mode to the fan twice, because the fan doesn't confirm it. On one bad bus, both copies of a house timer got lost. The result was `done` and the state showed the timer, but the fan stayed at 815 rpm. It was still at that speed 20 s later.
+
+The library of 2026-12-26 did the same with these faults on the bus, so the later changes didn't cause it. The bad bus loses 15 % of the messages. On the real unit, 6 of 64,167 messages got no answer in 14.7 hours, so there it is far less likely that both copies get lost.
 
 ## The firmware with the simulated fan
 
@@ -83,4 +89,4 @@ The whole firmware of the add-on also ran in QEMU, connected to the simulated fa
 
 - A restart of the fan alone, without the add-on. The simulated fan puts the zones in auto 9 s after the power is on, and the real fan takes 29 s.
 - The registers of most remotes. The simulated bridge has the data of one CO₂ sensor and little of the others.
-- The I2C hardware of the add-on, and collisions on the bus.
+- Many collisions on the bus. On the real unit there was one in 24 hours, and one in another 14.7 hours.

@@ -9,7 +9,7 @@ If Home Assistant already uses ithowifi, follow [Move Home Assistant from ithowi
 3. If the broker asks for a login, enter the username and the password. The connection isn't encrypted.
 4. Click **Store**. The status changes to "connected" within a few seconds.
 
-In Home Assistant, the unit appears as the device **HRU 300** under **Settings > Devices & services > MQTT**. Each sensor that the unit knows and that reports values is a device of its own. The first start takes up to a minute, because the add-on first reads the whole unit.
+In Home Assistant, the unit appears as the device **HRU 300** under **Settings > Devices & services > MQTT**. Each remote and sensor that the unit has heard is a device of its own. The first start takes up to a minute, because the add-on first reads the whole unit.
 
 Home Assistant hides the values that few people need. To see one, open the device, select the entity, and enable it.
 
@@ -35,6 +35,7 @@ The status on the page tells what is wrong.
 | can't reach the broker | Check the address and the port. The add-on tries again every 15 seconds. |
 | the broker refuses the username or the password | Enter both again. |
 | the broker refuses the connection | Look in the log of the broker. |
+| lost the connection to the broker | Wait. The add-on tries again every 15 seconds. If this stays, check the broker and the WiFi. |
 
 If Home Assistant shows the entities as unavailable, the add-on has lost the broker, or the fan hasn't answered for a minute.
 

@@ -1,6 +1,6 @@
 # Results on the real unit
 
-Tests from 2026-12-24 to 2026-12-26, with an add-on with board ID `0x34` in an HRU ECO 300 with Duo Zone. The unit had a broken intake temperature sensor, so without an override it was in frost protection with fault 52 (`B02`).
+Tests from 2026-12-24 to 2026-12-28, with an add-on with board ID `0x34` on an HRU ECO 300 with Duo Zone. The unit had a broken intake temperature sensor, so without an override it was in frost protection with fault 52 (`B02`).
 
 ## Results
 
@@ -26,12 +26,16 @@ Tests from 2026-12-24 to 2026-12-26, with an add-on with board ID `0x34` in an H
 | **Refresh from the unit** and **Create the package** | `a0b664d` | The package was complete after 58 s. A new reading of all 68 settings gave the same values as before. |
 | Medium for the house for 5 minutes, then auto | `a0b664d` | The unit confirmed both. The house stayed in medium, with the fan at 1109 to 1125 rpm. |
 | Power cut of 150 s with a remote and two CO₂ sensors | `a0b664d` | The fan and the bridge still had the same list of devices. All settings had the same values as before. |
-| Normal use after that power cut | `a0b664d` | After four and a half hours, the interrupt watchdog restarted the add-on while the sniffer followed the bus. The cause on the bus is unknown. In the emulator, a data line that stayed low for a second gave the same crash. The sniffer now stops in time, but that version hasn't run on the unit yet. |
+| Normal use after that power cut | `a0b664d` | After four and a half hours, the interrupt watchdog restarted the add-on while the sniffer followed the bus. The cause on the bus is unknown. In the emulator, a data line that stayed low for a second gave the same crash. Since `6729802`, the sniffer stops in time. Later versions met a data line that stayed low and didn't restart, see [below](#the-data-line-stays-low-for-half-a-second). |
+| 20, 40, and 60 commands at once that only read, and the page opened three times with a full log | `a0b664d` | The add-on answered every command and didn't restart. The free memory was 35 kB at its lowest. |
 | Wireless **LEARN** open for 52 s, without pairing a device | `f5f550e` | The operating mode was **Pairing** from the start until 2 s after the end. Meanwhile the add-on sent only status queries, the query for the active overrides, and the renewal of an override. Afterwards it read the zones and the list of remotes again. The settings and the list were the same as before. |
 | A start with the **Fail safe** button held | `f5f550e` | The page asked for no password, and a new one could be set without the old one. After the next restart, only the new password worked. |
 | A fixed address, and back to an automatic one | `f5f550e` | The add-on was back within 4 s each time, also under its own name, and connected to the broker. It refused an invalid address. |
 | A wrong WiFi password, then **Use ithowifi's WiFi settings** on the access point, with an iPhone | `f5f550e` | The access point started, the page loaded at its address, and the search found the network. The iPhone didn't open the page by itself. The add-on then connected with ithowifi's settings. |
 | The first-time setup without ithowifi's WiFi settings, with an iPhone | `61787e6` | The iPhone opened the page by itself, and the search found the network. The add-on was on the network 73 s after the clearing of its settings. The setup was finished two minutes later, with MQTT. A test build ignored ithowifi's settings for this. |
+| A restart of the add-on with the page open | `6f4429b` | The page showed a warning and connected again by itself. In earlier versions, it froze without a warning. |
+| 14.7 hours of normal use | `6f4429b` | No restart, and no failed request in 855 checks. Of 64,167 messages from the add-on, 6 got no answer. The free memory stayed between 83 and 89 kB, and was 55 kB at its lowest. We stopped this run by hand. |
+| Update over WiFi | `6694be0` | All 68 settings had the same values as before, and there was no new fault. |
 
 All 68 settings and the filter counters kept their values in the tests with `2cb37bd` and `f70ff42`. The tests with `eae92cc` sent only modes, demands, timers, and one override. The filter and fault resets were not tested on the unit, and the desired indoor temperature is the only setting that was written.
 
@@ -43,6 +47,18 @@ An earlier version, `8aa320d`, crashed after 86 minutes because the web server r
 - In 24 hours, the add-on received 2.7 million messages, of which 0.14 % were damaged.
 - Reading all registers of the bridge took 62 and 64 s with three devices. The zones took about 48 s of that, because each reading of a zone waits for its moment in the round of the fan.
 - The fan answered queries after 4 ms (median) and after 13 ms at most, in a shorter test with `8aa320d`.
+
+### The data line stays low for half a second
+
+In the 14.7 hours with `6f4429b`, the data line of the bus stayed low five times, for 491 to 496 ms each. The add-on didn't restart, and the unit went on by itself.
+
+A Raspberry Pi on the bus then recorded four more of these cases:
+
+- Each began while the fan sent the same type of message to the display, class `0x4F3A` with 67 bytes. The message stopped at byte 53, 53, 55, or 57.
+- The add-on wasn't sending at those moments.
+- The fan then sent the message again. After two of the four cases, it waited until it saw something else on the bus, 0.24 s and 1.8 s later.
+
+These cases are part of a more frequent fault. About twice an hour, the fan breaks off a message and sends it again. In about 1 of 13 times, the data line then stays low. The fan also broke off a message in the 6 minutes in which a test build of the add-on sent nothing at all, so the fault doesn't need messages from the add-on. These tests don't show whether those messages change how often it happens, or whether the connected add-on has an electrical effect.
 
 ## Remotes and sensors
 

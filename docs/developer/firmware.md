@@ -12,7 +12,8 @@ This version shows the state of the unit, the log, and every message on the I2C 
 4. `network` connects to WiFi or starts the access point.
 5. `control` gets ready for commands. MQTT and the page both use it, so the same names, messages, and checks apply to both.
 6. `mqtt` connects to the broker. After three crashes in a row, the firmware skips this step.
-7. `web` serves the page and accepts updates.
+7. `login` reads the password of the page.
+8. `web` serves the page and accepts updates.
 
 The bus comes before the network because the fan and the add-on start at the same moment after a power cut. The first messages are over by the time that WiFi connects. `bus_task` keeps them in a buffer of 40 kB, which holds about a minute. `/api/bus/first` returns them.
 
@@ -27,7 +28,7 @@ A new firmware is on trial until the user keeps it. The add-on goes back to the 
 - Nobody keeps the firmware within 15 minutes.
 - The trial needs a fourth start.
 - The firmware crashes, and the bootloader supports rollback. The bootloader then switches back at the next start.
-- A firmware that the user kept crashes six times in a row.
+- A firmware that the user kept crashes six times in a row. A start that lasts 5 minutes sets this count back to 0.
 
 `recovery` counts the starts itself because an update over WiFi doesn't replace the bootloader, and an old bootloader may not support rollback. `/api/info` shows in `bootloader_rollback` whether it does. This is only visible during the first start after an update.
 
@@ -77,9 +78,9 @@ Three defaults of ESP-IDF would write to the shared NVS partition or erase it. T
 
 The fan, the display, and the add-on all send as masters. The add-on needs to see every message, also those that aren't for it.
 
-The board has two extra pins for that. `sniffer` gets an interrupt at a start condition and then follows both lines until the stop condition. A long message keeps core 1 busy for about 10 ms, so everything else runs on core 0. The interrupt handler uses only RAM, because the flash chip isn't available during a flash write.
+The board has two extra pins for that. `sniffer` gets an interrupt at a start condition and then follows both lines until the stop condition. A long message keeps core 1 busy for up to 8 ms, so everything else runs on core 0. The interrupt handler uses only RAM, because the flash chip isn't available during a flash write.
 
-If the clock stands still for 2 ms, the handler stops and waits for the next edge. It also stops after 100 ms of messages without a pause. If it stayed longer than 300 ms, the interrupt watchdog would restart the add-on. `/api/info` counts these cases in `held` and `cut`, and the log shows how long something held the data line low.
+If the clock stands still for 2 ms, the handler stops and waits for the next edge. It also stops after 100 ms of messages without a pause. If it stayed longer than 300 ms, the interrupt watchdog would restart the add-on. `/api/info` counts in `held` how often the handler stopped with the data line low, and in `cut` how often it stopped after 100 ms. The log shows how long something held the data line low, if that took more than 50 ms. On the real unit, this [happens a few times a day](real-unit-results.md#the-data-line-stays-low-for-half-a-second).
 
 `sender` drives the I2C peripheral itself. The driver of ESP-IDF 5.5 sends clock pulses when it finds the bus busy, and those would damage a message between the fan and the display. `sender` never sends while the bus is busy. After a collision it resets only its own peripheral.
 
@@ -91,7 +92,7 @@ The add-on starts with queries after every restart. **Pause reading** on the **D
 
 ## The web server
 
-A website that is open in your browser can send requests to the add-on. The add-on therefore refuses every change and every websocket whose `Origin` header names another website. It also refuses a `Host` header that is neither an IP address nor its own name.
+A website that is open in your browser can send requests to the add-on. The add-on therefore refuses every change and every websocket whose `Origin` header names another website. For these requests, it also refuses a `Host` header that is neither an IP address nor its own name. Requests that only read, such as `/api/state`, don't have these checks. Only a password protects them.
 
 | path | method | content |
 |---|---|---|
@@ -104,14 +105,14 @@ A website that is open in your browser can send requests to the add-on. The add-
 | `/api/bus/first` | GET | the messages since the start: milliseconds, `1` if the message is valid, and the bytes |
 | `/api/firmware` | POST | `{"action": "keep"}`, `"previous"`, `"restart"`, or `"clear"`. The last one removes everything that the add-on has stored, except which firmware you have kept. |
 | `/api/wifi` | GET | the WiFi settings without the password, and the networks of the last search |
-| `/api/wifi` | POST | new WiFi settings, `{"search": true}`, or `{"forget": true}`. Without `password`, the stored one stays. |
-| `/api/mqtt` | GET, POST | the MQTT settings, without the password in the answer |
+| `/api/wifi` | POST | new WiFi settings, `{"search": true}`, or `{"forget": true}`. Without `password`, the stored one stays, but only for the same network. |
+| `/api/mqtt` | GET, POST | the MQTT settings, without the password in the answer. A POST without `password` keeps the stored one, but only for the same broker and username. |
 | `/update` | POST | a firmware file as `application/octet-stream` |
 | `/ws` | websocket | commands from the page, and everything that changes |
 
 ### The websocket
 
-A page sends a command with the topic and the message of MQTT, and with a number of its own:
+A page sends a command with the topic and the message of MQTT, and with a number of its own from 0 to 4,294,967,295. The add-on ignores a command with another `id`. This is an example:
 
 ```json
 {"id": 1, "command": "zone/living", "payload": "{\"mode\": \"low\"}"}
@@ -124,9 +125,11 @@ The add-on sends these objects:
 | `state` | the parts of the state that have changed: `device`, `status`, `zones`, `overrides`, `hold_left`, `remotes`, and `addon`. A new page gets all of them. `hold_left` is the number of seconds until the overrides end, and changes every second. |
 | `results` | for each finished command its `id`, `outcome`, and `reason` |
 | `log` | new log lines. If `whole_log` is true, they replace the ones that the page has. A long log comes in several messages, because one large message needs too much memory. Only the first has `whole_log` set to true. |
-| `bus` | new bus messages: milliseconds, `0` for a damaged message, `1` for a whole one, or `2` for one from the add-on, and the bytes |
+| `bus` | new bus messages: milliseconds since the start, which begin again at 0 after 49.7 days, `0` for a damaged message, `1` for a whole one, or `2` for one from the add-on, and the bytes |
 
 Every page gets the same objects, so a page ignores results with an unknown `id`.
+
+A browser closes a websocket that receives invalid UTF-8. `quoted()` in `lib/hru300/src/json.cpp` therefore replaces it with U+FFFD. Use that function for every text that comes from outside, such as the payload of an MQTT command.
 
 After 2 seconds without news, the add-on sends an empty object. An add-on that restarts, or loses its power or WiFi, doesn't close the connection, and a page that only listens doesn't notice that. The page therefore takes the connection for lost after 8 seconds without a message, shows a warning, and connects again. It doesn't count the seconds of its own firmware upload, because the add-on sends nothing then.
 

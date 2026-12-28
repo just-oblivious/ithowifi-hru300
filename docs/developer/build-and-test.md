@@ -21,7 +21,7 @@ pio test -e native -f test_client
 | `test/test_messages` | Building and decoding messages. The frames come from a real unit or from simulation. |
 | `test/test_guard` | The check on every outgoing frame. |
 | `test/test_client` | Commands, retries, and restarts, against a small scripted unit. |
-| `test/test_addon` | The I2C decoder, the check on the `Origin` header, the JSON output, the MQTT settings and commands, and the entities for Home Assistant. |
+| `test/test_addon` | The I2C decoder, the buffer for the first messages, the DNS answers of the access point, the checks on the `Origin` and `Host` headers, the JSON output with invalid UTF-8, the MQTT settings and commands, and the entities for Home Assistant. |
 
 ## Build the firmware
 
@@ -32,6 +32,8 @@ pio run -e addon
 ```
 
 The version number is the git revision, but PlatformIO only updates it in a clean build. Before you build a firmware for an add-on, commit your changes and run `pio run -e addon -t fullclean`.
+
+If `sdkconfig.defaults` changed, also after a `git pull`, delete `sdkconfig.addon` before you build. PlatformIO keeps the old options in that file, and `fullclean` doesn't remove it. For the `qemu` build, the file is `sdkconfig.qemu`.
 
 The result is `.pio/build/addon/firmware.bin`. It has to stay below 1,966,080 bytes, the size of an app partition.
 

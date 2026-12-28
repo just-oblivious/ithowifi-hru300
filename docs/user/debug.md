@@ -18,13 +18,17 @@ Click on a message to see the meaning of each byte. The log then stops moving un
 | **Also what the fan asks the RF Bridge** | Shows the messages between the fan and the RF Bridge too. There are many each second. |
 | **Only the add-on and its answers** | Hides all other messages. |
 | **Find** | Shows only the messages that contain all of your words. |
+| **Hold the log** | Stops the movement of the log, so that you can read it. |
 | **Clear the log** | Removes all messages from the page. |
 | **Pause reading** | Stops the add-on's own queries. Commands don't work either until you click **Go on reading**. |
 | **Save** | Saves all messages that the page still has, also the hidden ones. |
+| **Save the first messages after the start** | Saves about the first minute after the add-on started. |
 
 The page keeps at most 100,000 messages. At that limit, it drops the oldest 25,000. On a unit with Duo Zone, the page therefore has about the last 40 to 50 minutes. The number next to **Find** shows when the page has dropped messages.
 
 About once a minute, the log shows three short pieces that say **Broken off**. The RF Bridge then failed to send a message and sent it again. This happens inside the unit, and nothing gets lost.
+
+A few times a day, the **Log** screen can say that the data line of the bus was held low for about 490 ms. The fan then broke off a message to the display. The unit goes on by itself, so you don't have to do anything.
 
 The add-on and the display use the same address. When the fan answers a question that both have asked, the log can show the answer with the wrong one.
 
@@ -41,7 +45,7 @@ The add-on refuses messages that change something it doesn't know, and messages 
 A debug package is one file with everything that helps to find a problem. The add-on doesn't send it anywhere.
 
 1. If you can repeat the problem, open **Debug** and keep it open while the problem happens.
-2. Within half an hour after the problem, click **Create the package** under **Debug package**. Later, the page may have dropped the messages from that moment. The add-on first reads the registers of the RF Bridge, which takes up to a minute. The button counts down the estimated time. This changes nothing in the unit.
+2. Within half an hour after the problem, click **Create the package** under **Debug package**. Later, the page may have dropped the messages from that moment. The add-on first reads the registers of the RF Bridge, which takes about a minute. The button counts down the estimated time. This changes nothing in the unit.
 3. To see what the file contains, open its parts on the page.
 4. Click **Download**, and add the file to your report.
 
