@@ -62,7 +62,7 @@ The unit checks little of what it receives. A wrong message can halt the fan, er
 
 ## Keep the way back to ithowifi
 
-Most users have no serial cable for the add-on, so they must always be able to go back over WiFi.
+The add-on has a USB port for flashing, but most users only update over WiFi. They must always be able to go back without that port.
 
 - Don't change `partitions.csv`.
 - Don't write to ithowifi's files or its NVS keys. Store new values in the NVS namespace `hru300`.

@@ -48,7 +48,7 @@ Before you change one of these parts, read its description:
 
 ## The way back to ithowifi
 
-Most users only update over WiFi and have no serial cable for the add-on, so a user must always be able to go back.
+The add-on has a USB port for flashing, but most users only update over WiFi. A user must always be able to go back without that port.
 
 - Don't change `partitions.csv`.
 - Never write to ithowifi's files or its NVS keys. Our own values are in the NVS namespace `hru300`.
