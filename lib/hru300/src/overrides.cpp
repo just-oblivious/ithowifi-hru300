@@ -41,6 +41,11 @@ const OverrideInfo *findOverride(uint8_t item) {
 	return nullptr;
 }
 
+bool movesValve(uint8_t item) {
+	const OverrideInfo *info = findOverride(item);
+	return info && (info->kind == OverrideKind::FrostValve || info->kind == OverrideKind::Valve);
+}
+
 std::optional<double> frostValveOpen(double steps, const Settings &settings) {
 	const Setting &closed = settings[kFrostClosed];
 	if (!closed.known || closed.value <= 0)

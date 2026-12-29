@@ -24,6 +24,8 @@ public:
 	bool isOpen(Window window, uint8_t node, unsigned attempt, Time now) const;
 
 	bool isPolling(Time now) const { return lastPoll_ && now - *lastPoll_ < kPollingStopped; }
+	// The fan has asked nothing for longer than it normally pauses. It may be starting again.
+	bool isQuiet(Time now) const { return !lastPoll_ || now - *lastPoll_ > kLongestPause; }
 	// The fan asks, but its bridge no longer answers. The moments for messages to the bridge then don't come.
 	bool isBridgeSilent(Time now) const { return isPolling(now) && now - bridgeSeen_ > kBridgeSilent; }
 	// Whether an answer about this node can't be the one that the fan waits for.
@@ -33,6 +35,9 @@ public:
 	bool isPairing(Time now) const { return lastPairing_ && now < *lastPairing_ + kPairingEnds; }
 
 	static constexpr Time kPollingStopped = 4 * kSecond;
+	// The longest pause in five hours of recordings was 1.22 s. In simulation, the fan first answers 1.7 s after its start,
+	// and first asks after 6.8 s.
+	static constexpr Time kLongestPause = 1500 * kMillisecond;
 	static constexpr Time kBridgeSilent = 5 * kSecond; // the fan asks something several times each second
 	static constexpr Time kPairingEnds = 2 * kSecond;
 

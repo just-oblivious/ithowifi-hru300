@@ -163,7 +163,14 @@ public:
 	void onRegistersRead(RegisterBlock block) { registers_.push_back(std::move(block)); }
 	void onModeSent(uint8_t node, uint16_t word, uint16_t before, bool confirmed, Via via);
 	void onDemandSent(uint8_t node, std::optional<uint8_t> percent, Via via);
+	bool isDemandOver(uint8_t node) const;        // the add-on's demand has reached its limit
+	void restoreLater();                          // the fan didn't get a mode or a demand back
+	void forwardLater(uint8_t node);              // the fan didn't get a mode
 	void onHouseTimer(uint8_t minutes);
+	// Whether the fan may be driving its valves to their end stops now, or is about to, because it has started or has stopped.
+	bool mayCalibrate() const { return now_ < valvesReadyAt_ || fanWasSilent_ || !bus_.isPolling(now_); }
+	// The fan may have started again a moment ago, but that isn't certain yet.
+	bool isFanQuiet() const { return bus_.isQuiet(now_); }
 	void onSpeedsChanged(); // or the desired temperature, the other setting in the menus of the display
 	std::optional<uint8_t> ownDemand(uint8_t node) const { return own(node).demand; } // set by the add-on and still valid
 	std::optional<uint8_t> bridgeDemand(uint8_t node) const { return own(node).bridgeDemand; }
@@ -179,6 +186,7 @@ private:
 	struct Own {
 		std::optional<uint8_t> demand;       // set by the add-on
 		Time demandAt = 0;
+		Time endedAt = 0;                    // when the client last tried to end it
 		std::optional<uint8_t> bridgeDemand; // from a remote or a sensor
 		std::optional<uint16_t> wanted;      // a mode word that the bridge hasn't confirmed
 		uint16_t before = 0;                 // what the bridge had then
@@ -212,8 +220,10 @@ private:
 	void decodeTunnel(const Frame &frame, const Rtu &rtu);
 	void adoptMode(uint8_t node, uint16_t word, bool fromRemote = false);
 	void forwardMode(uint8_t node, uint16_t word);
-	void sendDemand(uint8_t node, uint8_t percent);
+	void restoreDemand(uint8_t node);
 	void onFanRestart();
+	void onRemoteTimer(uint8_t node);
+	void onRemoteMinutes(uint8_t minutes);
 	void watchTimers();
 	void watchPairing();
 	std::unique_ptr<Job> takeJob(std::deque<std::unique_ptr<Job>> &queue);
@@ -241,6 +251,9 @@ private:
 	bool demandsLost_ = false; // pairing may have cost the fan the add-on's demands
 	Time restoreAt_ = 0; // when to give the fan its modes and demands back, 0 for never
 	bool seenLiving_ = false, seenSleeping_ = false;
+	// A remote starts a timer with two messages, one about the zone and one with the minutes, about a second apart.
+	uint8_t timerNode_ = 0, timerMinutes_ = 0;
+	Time timerNodeAt_ = 0, timerMinutesAt_ = 0;
 	std::optional<Time> houseSeenAt_; // the first time that the fan polled the node of the house
 
 	std::deque<std::unique_ptr<Job>> injected_;

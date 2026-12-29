@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 
 namespace hru::jobs {
 
@@ -71,21 +72,6 @@ private:
 	bool asked_ = false;
 };
 
-class Send : public Job {
-public:
-	explicit Send(Frame frame) : frame_(frame) {}
-	Step next(Client &, const Frame *) override {
-		if (sent_)
-			return Step::finish(Outcome::Sent);
-		sent_ = true;
-		return tell(frame_);
-	}
-
-private:
-	Frame frame_;
-	bool sent_ = false;
-};
-
 class Inject : public Job {
 public:
 	explicit Inject(Frame frame) : frame_(frame) {}
@@ -113,7 +99,11 @@ private:
 class ForwardMode : public Job {
 public:
 	ForwardMode(uint8_t node, uint16_t word) : node_(node), word_(word) {}
-	Step next(Client &client, const Frame *) override {
+	Step next(Client &client, const Frame *reply) override {
+		if (sent_ && !reply) {
+			client.forwardLater(node_);
+			return noReply();
+		}
 		if (sent_ || client.state().zone(node_).modeWord != word_ || client.state().inSetup())
 			return Step::finish(Outcome::Sent);
 		sent_ = true;
@@ -210,13 +200,11 @@ public:
 			stage_ = Stage::Sent;
 			return tellFan();
 		case Stage::Sent:
-			if (minutes_) {
-				if (node_ == node::kHouse)
-					client.onHouseTimer(minutes_);
-				else
-					client.edit().zone(node_).timer = minutes_;
+			if (node_ != node::kHouse && minutes_) { // the bridge counts down
+				client.edit().zone(node_).timer = minutes_;
 				client.changed(Part::Zones);
 			}
+			onTold(client, reply);
 			stage_ = Stage::Again;
 			return Step::wait(kRepeatAfter);
 		case Stage::Again:
@@ -224,7 +212,9 @@ public:
 			if (client.state().zone(node_).modeWord == word_)
 				return tellFan();
 			break;
-		case Stage::End: // if the fan refuses a mode, it gives the bridge another one
+		case Stage::End:
+			onTold(client, reply);
+			// If the fan refuses a mode, it gives the bridge another one.
 			stage_ = Stage::Check;
 			return askZone(node_);
 		case Stage::Check:
@@ -234,7 +224,7 @@ public:
 		}
 		if (client.state().zone(node_).mode() != mode_) // the fan refused it, or a remote was faster
 			return Step::finish(Outcome::NotConfirmed, Reason::Unchanged);
-		return confirmed_ ? Step::finish() : noReply();
+		return confirmed_ && told_ ? Step::finish() : noReply();
 	}
 
 private:
@@ -251,6 +241,17 @@ private:
 		return tell(reportRegisters(node_, std::span(registers).first(withTimer ? 2 : 1)));
 	}
 
+	// Without a reply, the message never went out.
+	void onTold(Client &client, const Frame *reply) {
+		if (!reply || told_)
+			return;
+		told_ = true;
+		if (node_ == node::kHouse && minutes_ && client.state().zone(node_).modeWord == word_) { // the fan counts down
+			client.onHouseTimer(minutes_);
+			client.changed(Part::Zones);
+		}
+	}
+
 	uint8_t node_;
 	ModeCode mode_;
 	uint8_t minutes_;
@@ -259,23 +260,31 @@ private:
 	uint16_t before_ = 0, word_ = 0;
 	std::optional<uint16_t> seen_;
 	bool confirmed_ = false;
+	bool told_ = false; // the fan
 };
 
 // Only the fan takes a demand. The bridge refuses to store one.
 class SetDemand : public Job {
 public:
 	SetDemand(uint8_t node, std::optional<uint8_t> percent, Via via) : node_(node), percent_(percent), via_(via) {}
-	Step next(Client &client, const Frame *) override {
+	Step next(Client &client, const Frame *reply) override {
+		const bool inSetup = client.state().inSetup();
 		switch (stage_++) {
 		case 0:
+			if (inSetup)
+				return Step::finish(Outcome::Refused, Reason::Setup);
+			if (!id && !client.isDemandOver(node_)) // somebody has set another one by now
+				return Step::finish(Outcome::Sent);
 			value_ = percent_ ? *percent_ : client.bridgeDemand(node_).value_or(0);
 			return tellFan();
 		case 1:
+			if (!reply)
+				return noReply();
 			client.onDemandSent(node_, percent_, via_);
 			seen_ = client.state().zone(node_).demand;
 			return Step::wait(kRepeatAfter);
 		case 2:
-			if (client.state().zone(node_).demand == seen_) // else a remote or a sensor was faster
+			if (!inSetup && client.state().zone(node_).demand == seen_) // else a remote or a sensor was faster
 				return tellFan();
 			break;
 		default: break;
@@ -294,6 +303,27 @@ private:
 	Via via_;
 	uint16_t value_ = 0;
 	int stage_ = 0;
+};
+
+class RestoreDemand : public Job {
+public:
+	explicit RestoreDemand(uint8_t node) : node_(node) {}
+	Step next(Client &client, const Frame *reply) override {
+		if (sent_ ? !reply : client.state().inSetup()) {
+			client.restoreLater();
+			return noReply();
+		}
+		const auto demand = client.ownDemand(node_) ? client.ownDemand(node_) : client.bridgeDemand(node_);
+		if (sent_ || !demand.value_or(0))
+			return Step::finish(Outcome::Sent);
+		sent_ = true;
+		const Register registers[] = {{reg::kDemand, *demand}};
+		return tell(reportRegisters(node_, registers));
+	}
+
+private:
+	uint8_t node_;
+	bool sent_ = false;
 };
 
 // ---- overrides ----
@@ -380,12 +410,33 @@ private:
 	uint32_t before_ = 0;
 };
 
+//
+// A valve must not move while the fan drives its valves to their end stops after a start. The client only notices a start
+// when the fan asks for its nodes again, seconds after its first answers. So whenever the fan is quiet for longer than
+// normal, an override of a valve waits until the fan asks again or until it is clear that the fan has stopped.
 class SetOverrides : public Job {
 public:
-	SetOverrides(std::vector<OverrideValue> values, uint32_t hold) : values_(std::move(values)), hold_(hold) {}
+	SetOverrides(std::vector<OverrideValue> values, uint32_t hold)
+		: values_(std::move(values)), hold_(hold), valve_(std::ranges::any_of(values_, movesValve, &OverrideValue::item)) {}
 
-	Step next(Client &client, const Frame *reply) override {
+	Step next(Client &client, const Frame *frame) override {
 		const State &state = client.state();
+		bool reply = frame;
+		if (stage_ == Stage::Stopped)
+			return Step::finish(Outcome::NotConfirmed, Reason::Calibrating);
+		if (valve_ && client.mayCalibrate()) {
+			if (!wrote_)
+				return Step::finish(Outcome::Refused, Reason::Calibrating);
+			stage_ = Stage::Stopped; // a message can have reached the fan after its start
+			return ask(overrideWrite(kHoldItem, 0, false));
+		}
+		if (valve_ && client.isFanQuiet()) {
+			replied_ = waiting_ ? replied_ : reply;
+			waiting_ = true;
+			return Step::wait(kWaitForFan);
+		}
+		if (std::exchange(waiting_, false))
+			reply = replied_;
 		if (stage_ == Stage::Start) {
 			stage_ = Stage::ReadHold;
 			return ask(overrideQuery(kHoldItem));
@@ -398,6 +449,7 @@ public:
 			if (state.overrides[kHoldItem].on)
 				return writeHold();
 			stage_ = Stage::Clear;
+			wrote_ = true;
 			return ask(overrideWrite(kHoldItem, 0, false));
 		case Stage::Clear: return writeHold();
 		case Stage::Hold: return readItem();
@@ -424,16 +476,19 @@ public:
 			if (auto step = countdown_.next(state.overrides[kHoldItem], reply))
 				return *step;
 			return state.overrides[kHoldItem].on ? Step::finish() : Step::finish(Outcome::NotConfirmed, Reason::Unchanged);
+		case Stage::Stopped: break;
 		}
 		return noReply();
 	}
 
 private:
-	enum class Stage : uint8_t { Start, ReadHold, Clear, Hold, Item, Written, Countdown };
+	enum class Stage : uint8_t { Start, ReadHold, Clear, Hold, Item, Written, Countdown, Stopped };
 	static constexpr int kMaxWrites = 5;
+	static constexpr Time kWaitForFan = 200 * kMillisecond;
 
 	Step writeHold() {
 		stage_ = Stage::Hold;
+		wrote_ = true;
 		return ask(overrideWrite(kHoldItem, hold_, true));
 	}
 
@@ -444,6 +499,9 @@ private:
 
 	std::vector<OverrideValue> values_;
 	uint32_t hold_;
+	bool valve_;
+	bool wrote_ = false;
+	bool waiting_ = false, replied_ = false; // for a quiet fan, and the answer that came before
 	Stage stage_ = Stage::Start;
 	Countdown countdown_;
 	size_t at_ = 0;
@@ -893,7 +951,6 @@ Frame filterReset(FilterAction action) {
 }
 
 std::unique_ptr<Job> read(Frame query) { return std::make_unique<Read>(query); }
-std::unique_ptr<Job> send(Frame frame) { return std::make_unique<Send>(frame); }
 std::unique_ptr<Job> inject(Frame frame) { return std::make_unique<Inject>(frame); }
 std::unique_ptr<Job> readZone(uint8_t node) { return std::make_unique<ReadZone>(node); }
 std::unique_ptr<Job> readOverrides() { return std::make_unique<ReadOverrides>(); }
@@ -905,6 +962,7 @@ std::unique_ptr<Job> setMode(uint8_t node, ModeCode mode, uint8_t minutes, Via v
 std::unique_ptr<Job> forwardMode(uint8_t node, uint16_t word) { return std::make_unique<ForwardMode>(node, word); }
 std::unique_ptr<Job> repeatBridgeMode(uint8_t node, uint16_t word, uint16_t before) { return std::make_unique<RepeatBridgeMode>(node, word, before); }
 std::unique_ptr<Job> setDemand(uint8_t node, std::optional<uint8_t> percent, Via via) { return std::make_unique<SetDemand>(node, percent, via); }
+std::unique_ptr<Job> restoreDemand(uint8_t node) { return std::make_unique<RestoreDemand>(node); }
 std::unique_ptr<Job> setOverrides(std::vector<OverrideValue> values, uint32_t hold) { return std::make_unique<SetOverrides>(std::move(values), hold); }
 std::unique_ptr<Job> releaseOverride(uint8_t item) { return std::make_unique<ReleaseOverride>(item); }
 std::unique_ptr<Job> releaseOverrides() { return std::make_unique<ReleaseOverrides>(); }

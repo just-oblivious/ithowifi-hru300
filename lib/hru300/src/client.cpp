@@ -15,6 +15,9 @@ constexpr Time kWindowLimit = 5 * kSecond; // the fan visits all its nodes in ab
 constexpr Time kEchoLimit = 200 * kMillisecond;
 constexpr Time kRestartOnce = 30 * kSecond;  // several signs of one restart come within this time
 constexpr Time kRestoreDelay = 35 * kSecond; // the fan sets up its nodes, and puts them in auto after 23 s
+constexpr Time kRestoreAgain = 10 * kSecond; // after a message that didn't go out
+constexpr Time kEndAgain = 30 * kSecond;     // the same for the end of a demand
+constexpr Time kTimerMessages = 5 * kSecond; // both messages of a remote about a timer come within this time
 constexpr Time kZonesFollow = 20 * kSecond;  // a change to one zone reaches the other one within this time
 constexpr uint8_t kMaxTimer = 30;
 constexpr Time kPollAgain = 15 * kSecond;     // after a poll without a reply
@@ -139,11 +142,7 @@ uint32_t Client::setOverrides(std::vector<OverrideValue> values, uint32_t holdSe
 	}
 	if (!valid)
 		return refuse(Reason::Invalid);
-	const auto isValve = [](const OverrideValue &v) {
-		const OverrideKind kind = findOverride(v.item)->kind;
-		return kind == OverrideKind::FrostValve || kind == OverrideKind::Valve;
-	};
-	if (now_ < valvesReadyAt_ && std::ranges::any_of(values, isValve))
+	if (mayCalibrate() && std::ranges::any_of(values, movesValve, &OverrideValue::item))
 		return refuse(Reason::Calibrating);
 	return command(jobs::setOverrides(std::move(values), holdSeconds), Blocked::Never);
 }
@@ -397,12 +396,16 @@ void Client::decodeTunnel(const Frame &frame, const Rtu &rtu) {
 		if (node::isZone(rtu.node)) {
 			Zone &zone = state_.zone(rtu.node);
 			switch (number) {
-			case reg::kMode: adoptMode(rtu.node, value, true); break; // the bridge only reports what a remote sent
+			case reg::kMode: // the bridge only reports what a remote sent
+				adoptMode(rtu.node, value, true);
+				if (zone.mode() == ModeCode::Timer)
+					onRemoteTimer(rtu.node);
+				break;
 			case reg::kDemand: // the last one counts, so this ends a demand from the add-on
 				// After a start, each sensor reports 0 when the bridge first hears it. That isn't a new wish.
 				if (value == 0 && own(rtu.node).demand && !own(rtu.node).bridgeDemand.value_or(0)) {
 					own(rtu.node).bridgeDemand = 0;
-					sendDemand(rtu.node, *own(rtu.node).demand);
+					restoreDemand(rtu.node);
 					break;
 				}
 				own(rtu.node).demand.reset();
@@ -429,7 +432,7 @@ void Client::decodeTunnel(const Frame &frame, const Rtu &rtu) {
 		switch (number) {
 		case reg::kDemand: remote.demand = value <= 100 ? std::optional<uint8_t>(value) : std::nullopt; break;
 		case reg::kButton: remote.lastCommand = static_cast<uint8_t>(value); break;
-		case reg::kButton + 1: onHouseTimer(static_cast<uint8_t>(std::min<uint16_t>(value, kMaxTimer))); break;
+		case reg::kButton + 1: onRemoteMinutes(static_cast<uint8_t>(std::min<uint16_t>(value, kMaxTimer))); break;
 		case reg::kSensorCo2: remote.co2 = value == kNone ? std::nullopt : std::optional(value); break;
 		default: break;
 		}
@@ -496,6 +499,8 @@ void Client::onZoneRead(uint8_t node, Bytes registers) {
 			zone.confirmed = true;
 		}
 		adoptMode(node, word);
+		if (changedHere && zone.mode() == ModeCode::Timer) // the add-on missed the message about the zone
+			onRemoteTimer(node);
 		if (node != node::kHouse) {
 			zone.timer = static_cast<uint8_t>(std::min<uint16_t>(at(reg::kTimer), 0xFF));
 			if (changedHere)
@@ -558,6 +563,7 @@ void Client::onDemandSent(uint8_t node, std::optional<uint8_t> percent, Via via)
 	}
 	mine.demand = percent;
 	mine.demandAt = now_;
+	mine.endedAt = 0;
 	zone.demand = demand;
 	changed(Part::Zones);
 }
@@ -568,6 +574,28 @@ void Client::onHouseTimer(uint8_t minutes) {
 		return;
 	own(node::kHouse).timerEnd = now_ + minutes * kMinute;
 	state_.zone(node::kHouse).timer = minutes;
+}
+
+// The minutes come from the remote, and its message doesn't say for which zone they are. The other message does.
+void Client::onRemoteTimer(uint8_t node) {
+	timerNode_ = node;
+	timerNodeAt_ = now_;
+	if (timerMinutes_ && now_ - timerMinutesAt_ <= kTimerMessages && node == node::kHouse)
+		onHouseTimer(timerMinutes_);
+	timerMinutes_ = 0;
+}
+
+void Client::onRemoteMinutes(uint8_t minutes) {
+	if (!timerNode_ || now_ - timerNodeAt_ > kTimerMessages) {
+		timerMinutes_ = minutes;
+		timerMinutesAt_ = now_;
+	} else if (timerNode_ == node::kHouse && state_.zone(node::kHouse).mode() == ModeCode::Timer) {
+		onHouseTimer(minutes);
+	}
+}
+
+bool Client::isDemandOver(uint8_t node) const {
+	return demandLimit_ && own(node).demand && now_ - own(node).demandAt >= demandLimit_;
 }
 
 void Client::watchTimers() {
@@ -581,11 +609,12 @@ void Client::watchTimers() {
 		if (!left)
 			house.timerEnd = 0;
 	}
-	if (!demandLimit_ || state_.pairing)
+	if (state_.pairing || state_.inSetup())
 		return;
+	// The demand stays until the fan has got the message, so this comes back if that fails.
 	for (uint8_t node = node::kHouse; node <= node::kSleeping; node++)
-		if (own(node).demand && now_ - own(node).demandAt >= demandLimit_) {
-			own(node).demand.reset(); // so that this happens once
+		if (Own &mine = own(node); isDemandOver(node) && (!mine.endedAt || now_ - mine.endedAt >= kEndAgain)) {
+			mine.endedAt = now_;
 			enqueue(jobs::setDemand(node, std::nullopt, Via::None));
 		}
 }
@@ -603,6 +632,13 @@ void Client::watchPairing() {
 		demandsLost_ = true;
 		for (Own &mine : own_)
 			mine.repairedAt = 0; // the next reading of a zone gives the fan its mode again
+		for (Remote &remote : state_.remotes) { // another device can have this node now, so read these again
+			remote.rfId = 0;
+			remote.type.reset();
+			remote.version = 0;
+			remote.name.clear();
+		}
+		changed(Part::Remotes);
 		for (const Poll poll : {Poll::Status, Poll::House, Poll::Living, Poll::Sleeping, Poll::Remotes})
 			due_[static_cast<size_t>(poll)] = now_;
 		return;
@@ -660,18 +696,22 @@ void Client::restoreAfterRestart() {
 	if (house.modeWord && (house.mode() == ModeCode::Low || house.mode() == ModeCode::High))
 		forwardMode(node::kHouse, *house.modeWord);
 	for (uint8_t node = node::kHouse; node <= node::kSleeping; node++)
-		if (const auto demand = own(node).demand ? own(node).demand : own(node).bridgeDemand)
-			if (*demand)
-				sendDemand(node, *demand);
+		if (own(node).demand.value_or(0) || own(node).bridgeDemand.value_or(0))
+			restoreDemand(node);
 }
 
 // Gives the fan a demand that it has lost.
-void Client::sendDemand(uint8_t node, uint8_t percent) {
-	if (!state_.device || !state_.device->isSupported() || state_.inSetup())
-		return;
-	const Register r[] = {{reg::kDemand, percent}};
-	enqueue(jobs::send(reportRegisters(node, r)));
+void Client::restoreDemand(uint8_t node) {
+	if (state_.device && state_.device->isSupported())
+		enqueue(jobs::restoreDemand(node));
 }
+
+void Client::restoreLater() {
+	if (!restoreAt_)
+		restoreAt_ = now_ + kRestoreAgain;
+}
+
+void Client::forwardLater(uint8_t node) { own(node).forwards = std::max<uint8_t>(own(node).forwards, 1); }
 
 // Some of them are the range of others, so read all of them again.
 void Client::onSpeedsChanged() {
@@ -720,7 +760,7 @@ void Client::tick(Time now) {
 		// A sensor that has just joined reports 0 to the fan. After a start of the fan, restoreAfterRestart() does this.
 		for (uint8_t node = node::kHouse; node <= node::kSleeping && !restoreAt_; node++)
 			if (own(node).demand.value_or(0))
-				sendDemand(node, *own(node).demand);
+				restoreDemand(node);
 	}
 	watchTimers();
 

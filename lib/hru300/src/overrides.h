@@ -26,6 +26,7 @@ struct OverrideInfo {
 
 std::span<const OverrideInfo> overrideList();
 const OverrideInfo *findOverride(uint8_t item);
+bool movesValve(uint8_t item);
 
 // The raw value for the fan, or empty when the value is out of range or when a setting that is needed is not known yet.
 // Valve values are the percentage open.

@@ -37,6 +37,8 @@ struct Unit : Host {
 	bool reading = false; // without Duo Zone: the fan's last request is a read, so it stores an answer about the house there
 	int harmful = 0;      // the add-on's reads of the house at such a moment
 	bool bridgeAnswers = true;
+	bool busStuck = false; // no message goes out
+	bool fanAsks = true;   // after its start, the fan answers for some seconds before it asks for its nodes
 	bool bridgeSilent = false; // it doesn't answer the fan either
 	int dropReplies = 0; // the fan's next replies that get lost
 	std::map<std::pair<int, int>, uint16_t> registers;
@@ -59,6 +61,8 @@ struct Unit : Host {
 	void later(Frame f, uint64_t delay = 5) { pending.emplace_back(ms + delay, f); }
 
 	bool send(const Frame &f) override {
+		if (busStuck)
+			return false;
 		sent.push_back(f);
 		later(f, 0); // the sniffer sees it
 		if (const auto rtu = Rtu::parse(f); rtu && !duoZone && reading && rtu->node == node::kHouse && rtu->is(Function::Read))
@@ -167,9 +171,9 @@ struct Unit : Host {
 
 	void run(double seconds) {
 		for (const uint64_t end = ms + static_cast<uint64_t>(seconds * 1000); ms < end; ms++) {
-			if (fanRuns && !duoZone)
+			if (fanRuns && fanAsks && !duoZone)
 				pollHouse();
-			else if (fanRuns && ms % 150 == 0) { // the fan goes through its nodes, four messages each
+			else if (fanRuns && fanAsks && ms % 150 == 0) { // the fan goes through its nodes, four messages each
 				const uint8_t node = static_cast<uint8_t>(node::kHouse + ms / 600 % 3);
 				later(tunnel(kDisplay, kFan, {node, 0x10, 0xA4, 0x10, 0, 1, 2, 0, 0}), 0);
 				if (!bridgeSilent)
@@ -196,6 +200,44 @@ struct Unit : Host {
 		}
 		TEST_FAIL_MESSAGE("no result");
 		return Outcome::Refused;
+	}
+
+	// The fan alone starts again. It forgets its overrides, answers after 1.7 s, and asks for its nodes after 6.8 s.
+	void restartFan() {
+		fanRuns = fanAsks = false;
+		overrides.clear();
+		count = -2;
+		restartedAt = ms;
+	}
+	void runStart(double seconds) {
+		for (const uint64_t end = ms + static_cast<uint64_t>(seconds * 1000); ms < end;) {
+			fanRuns = ms - restartedAt >= 1700;
+			fanAsks = ms - restartedAt >= 6800;
+			run(0.001);
+		}
+	}
+	uint64_t restartedAt = 0;
+
+	void setUpZones(bool on) {
+		later(tunnel(kDisplay, kFan, {node::kLiving, 0x10, 0xA4, 0x82, 0, 1, 2, 0, static_cast<uint8_t>(on ? 0 : 1)}));
+		run(0.1);
+		TEST_ASSERT_EQUAL(on, client.state().inSetup());
+	}
+
+	// What a remote does to start a timer: the bridge reports the mode of the zone, and the remote its minutes.
+	void startTimer(uint8_t zone, uint8_t remote, uint8_t minutes, bool minutesFirst = false) {
+		const uint16_t word = static_cast<uint16_t>((registers[{zone, reg::kMode}] & 0xFF00) + 0x100 + 0x0D);
+		const Register button[] = {{reg::kButton, 0x070D}, {reg::kButton + 1, minutes}};
+		if (minutesFirst)
+			later(reportRegisters(remote, button));
+		else
+			this->remote(zone, reg::kMode, word);
+		run(1);
+		if (minutesFirst)
+			this->remote(zone, reg::kMode, word);
+		else
+			later(reportRegisters(remote, button));
+		run(0.1);
 	}
 
 	size_t countSent(const Frame &f) const { return static_cast<size_t>(std::ranges::count(sent, f)); }
@@ -634,6 +676,194 @@ static void test_other_fan_firmware() {
 		TEST_ASSERT_FALSE(f.messageClass() == cls::kSetting && f.data()[17] >= kFirstVersionedSetting);
 }
 
+// The fan answers for five seconds before the client can notice its start.
+static void test_no_valve_override_while_the_fan_starts() {
+	const Frame write = jobs::overrideWrite(18, 200, true);
+	for (double at = -2; at < 9; at += 0.1) {
+		Unit u;
+		u.start();
+		u.run(91);
+		uint32_t id = 0;
+		if (at < 0) {
+			id = u.client.setOverrides({{5, 5}, {18, 100}});
+			u.run(-at);
+		}
+		u.restartFan();
+		if (at >= 0) {
+			u.runStart(at);
+			id = u.client.setOverrides({{5, 5}, {18, 100}});
+		}
+		u.sent.clear();
+		u.runStart(20);
+		TEST_ASSERT_EQUAL(0, u.countSent(write));
+		TEST_ASSERT_FALSE(u.overrides[18].second);
+		TEST_ASSERT_FALSE(u.overrides[5].second); // nothing stays on without a countdown
+		if (at > -1.5) // else it was done before
+			TEST_ASSERT_TRUE(std::ranges::any_of(u.results, [&](const Result &r) { return r.id == id && r.reason == Reason::Calibrating; }));
+	}
+	Unit u;
+	u.start();
+	u.run(91);
+	u.restartFan();
+	u.runStart(3);
+	expect(Outcome::Done, u.outcome(u.client.setOverrides({{5, 5}}), 3)); // a temperature does no harm
+}
+
+static void test_valve_override_waits_for_a_quiet_fan() {
+	Unit u;
+	u.start();
+	u.run(91);
+	u.fanAsks = false; // longer than normal, but not a restart
+	u.run(2);
+	const uint32_t id = u.client.setOverrides({{18, 100}});
+	u.run(1);
+	TEST_ASSERT_EQUAL(0, u.countSent(jobs::overrideWrite(18, 200, true)));
+	u.fanAsks = true;
+	expect(Outcome::Done, u.outcome(id, 5));
+	TEST_ASSERT_EQUAL(1, u.count);
+}
+
+static void test_nothing_counts_as_sent_on_a_stuck_bus() {
+	const Register living[] = {{reg::kDemand, 45}}, none[] = {{reg::kDemand, 0}}, high[] = {{reg::kMode, 0x0203}};
+	Unit u;
+	u.start();
+	u.run(5);
+	u.busStuck = true;
+	expect(Outcome::NotConfirmed, u.outcome(u.client.setDemand(node::kLiving, 45)));
+	TEST_ASSERT_EQUAL_STRING(text(Reason::NoReply), text(u.results.back().reason));
+	TEST_ASSERT_FALSE(u.client.ownDemand(node::kLiving).has_value());
+	TEST_ASSERT_EQUAL(0, u.client.state().zone(node::kLiving).demand.value_or(0));
+	u.busStuck = false;
+	u.run(5);
+
+	// The bridge has the mode, and then the bus gets stuck. The fan gets the mode later.
+	const uint32_t id = u.client.setMode(node::kLiving, ModeCode::High);
+	while (u.registers[{node::kLiving, reg::kMode}] != 0x0203)
+		u.run(0.001);
+	u.busStuck = true;
+	expect(Outcome::NotConfirmed, u.outcome(id, 300));
+	TEST_ASSERT_EQUAL(0, u.countSent(reportRegisters(node::kLiving, high)));
+	u.busStuck = false;
+	u.run(65);
+	TEST_ASSERT_GREATER_THAN(0, u.countSent(reportRegisters(node::kLiving, high)));
+
+	// The end of a demand, and a demand that the fan has lost, are tried again.
+	u.client.setDemandLimit(60 * kSecond);
+	expect(Outcome::Sent, u.outcome(u.client.setDemand(node::kLiving, 45)));
+	u.run(50);
+	u.busStuck = true;
+	u.run(30);
+	TEST_ASSERT_EQUAL(45, u.client.ownDemand(node::kLiving).value_or(0));
+	u.busStuck = false;
+	u.run(40);
+	TEST_ASSERT_FALSE(u.client.ownDemand(node::kLiving).has_value());
+	TEST_ASSERT_EQUAL(2, u.countSent(reportRegisters(node::kLiving, none)));
+
+	u.client.setDemandLimit(0);
+	expect(Outcome::Sent, u.outcome(u.client.setDemand(node::kLiving, 45)));
+	u.fanRuns = false;
+	u.run(10);
+	u.fanRuns = true;
+	u.run(30);
+	u.sent.clear();
+	u.busStuck = true;
+	u.run(20);
+	u.busStuck = false;
+	u.run(30);
+	TEST_ASSERT_EQUAL(1, u.countSent(reportRegisters(node::kLiving, living)));
+}
+
+static void test_house_timer_on_a_stuck_bus() {
+	Unit u;
+	u.start();
+	u.run(5);
+	const uint32_t id = u.client.setTimer(node::kHouse, 20);
+	while (static_cast<uint8_t>(u.registers[{node::kHouse, reg::kMode}]) != 0x0D)
+		u.run(0.001);
+	u.busStuck = true;
+	expect(Outcome::NotConfirmed, u.outcome(id, 300));
+	TEST_ASSERT_EQUAL(0, u.client.state().zone(node::kHouse).timer); // the fan counts down, and it knows nothing
+}
+
+static void test_no_demand_during_zone_set_up() {
+	const Register living[] = {{reg::kDemand, 45}}, none[] = {{reg::kDemand, 0}};
+	Unit u;
+	u.start();
+	u.client.setDemandLimit(30 * kSecond);
+	expect(Outcome::Sent, u.outcome(u.client.setDemand(node::kLiving, 45)));
+	u.setUpZones(true);
+	u.sent.clear();
+	u.run(60);
+	TEST_ASSERT_EQUAL(0, u.countSent(reportRegisters(node::kLiving, none)));
+	u.setUpZones(false);
+	u.run(10);
+	TEST_ASSERT_EQUAL(2, u.countSent(reportRegisters(node::kLiving, none)));
+	TEST_ASSERT_EQUAL(0, u.client.state().zone(node::kLiving).demand.value_or(1));
+
+	// A demand that was already waiting, and the second message of one.
+	const uint32_t first = u.client.setDemand(node::kLiving, 45);
+	const uint32_t second = u.client.setDemand(node::kLiving, 45);
+	u.sent.clear();
+	while (!u.countSent(reportRegisters(node::kLiving, living)))
+		u.run(0.001);
+	u.setUpZones(true);
+	expect(Outcome::Sent, u.outcome(first));
+	expect(Outcome::Refused, u.outcome(second));
+	TEST_ASSERT_EQUAL_STRING(text(Reason::Setup), text(u.results.back().reason));
+	TEST_ASSERT_EQUAL(1, u.countSent(reportRegisters(node::kLiving, living)));
+}
+
+static void test_timer_of_a_remote() {
+	for (const bool minutesFirst : {false, true}) {
+		Unit u;
+		u.start();
+		u.run(2);
+		const Zone &house = u.client.state().zone(node::kHouse);
+		u.startTimer(node::kLiving, 7, 20, minutesFirst);
+		u.run(10);
+		TEST_ASSERT_EQUAL(0, house.timer);
+		u.startTimer(node::kHouse, 5, 10, minutesFirst);
+		TEST_ASSERT_EQUAL(10, house.timer);
+		u.run(125);
+		TEST_ASSERT_EQUAL(8, house.timer);
+		u.startTimer(node::kSleeping, 6, 30, minutesFirst); // while the timer of the house runs
+		TEST_ASSERT_EQUAL(8, house.timer);
+		u.run(10);
+		u.startTimer(node::kHouse, 5, 30, minutesFirst); // the same button again
+		TEST_ASSERT_EQUAL(30, house.timer);
+	}
+}
+
+static void test_a_new_device_on_the_node_of_an_old_one() {
+	Unit u;
+	const auto device = [&](uint16_t id, const char *name, uint16_t type) {
+		for (uint16_t i = 0; i < 16; i++)
+			u.registers[{6, reg::kIdentity + i}] = 0;
+		u.registers[{6, reg::kIdentity + 1}] = id;
+		for (int i = 0; i < 4; i++)
+			u.registers[{6, reg::kIdentity + 11 + i}] = static_cast<uint16_t>(name[2 * i] << 8 | name[2 * i + 1]);
+		u.registers[{6, reg::kDeviceType}] = type;
+	};
+	u.registers[{node::kBridge, reg::kNodeCount}] = 1;
+	u.registers[{node::kBridge, reg::kNodeCount + 1}] = 6;
+	device(0x1111, "OLDNAME1", 0x22);
+	u.start();
+	u.run(30);
+	const auto &remotes = u.client.state().remotes;
+	TEST_ASSERT_EQUAL(1, remotes.size());
+	TEST_ASSERT_EQUAL_STRING("OLDNAME1", remotes[0].name.c_str());
+	for (int i = 0; i < 5; i++) {
+		u.later(fromUnit(kFan, kDisplay, cls::kPairing, {0, 0xFE, 0, 0, 0, 0, 0, 0, 0}));
+		u.run(1);
+	}
+	device(0x2222, "NEWNAME2", 0x28);
+	u.run(20);
+	TEST_ASSERT_EQUAL(1, remotes.size());
+	TEST_ASSERT_EQUAL_STRING("NEWNAME2", remotes[0].name.c_str());
+	TEST_ASSERT_EQUAL_HEX32(0x2222, remotes[0].rfId);
+	TEST_ASSERT_EQUAL_HEX32(0x28, remotes[0].type.value_or(0));
+}
+
 int main() {
 	UNITY_BEGIN();
 	RUN_TEST(test_mode_goes_to_bridge_and_fan);
@@ -641,6 +871,13 @@ int main() {
 	RUN_TEST(test_unconfirmed_mode_is_repeated_until_a_remote_changes_it);
 	RUN_TEST(test_demand_ends_after_the_limit_or_with_a_sensor);
 	RUN_TEST(test_fan_restart);
+	RUN_TEST(test_no_valve_override_while_the_fan_starts);
+	RUN_TEST(test_valve_override_waits_for_a_quiet_fan);
+	RUN_TEST(test_nothing_counts_as_sent_on_a_stuck_bus);
+	RUN_TEST(test_house_timer_on_a_stuck_bus);
+	RUN_TEST(test_no_demand_during_zone_set_up);
+	RUN_TEST(test_timer_of_a_remote);
+	RUN_TEST(test_a_new_device_on_the_node_of_an_old_one);
 	RUN_TEST(test_waits_for_the_fan_after_a_power_cut);
 	RUN_TEST(test_override_count_stays_right);
 	RUN_TEST(test_end_of_overrides_is_read_at_once);

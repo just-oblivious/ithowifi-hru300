@@ -4,6 +4,17 @@ The protocol library ran in a simulation of the unit. The simulation and the tes
 
 Last run on 2026-12-28, with the library of `6694be0`: 571 of 572 checks passed. The other one is a [house timer that the fan missed](#a-house-timer-that-the-fan-missed).
 
+On 2026-12-29, the library ran again after changes to valve overrides, demands, and timers:
+
+| program | checks passed | failed |
+|---|---|---|
+| All short cases | 556 of 558 | the house timer that the fan missed, and a temperature changed on the display that the library didn't notice |
+| Pairing and clearing | 203 of 204 | a cleared device that stayed in the list of the simulated bridge |
+| Medium for the house | 66 of 66 | |
+| A unit without Duo Zone | 100 of 100 | |
+
+All three failures were on a bad bus, and the library from before these changes has them too. The change on the display ran with 16 other seeds, and both libraries missed it with the same 3. The library then reads the setting within an hour.
+
 ## Setup
 
 The library was at the add-on's place on the bus. It got every frame, and its own frames went to the simulated fan or display. The simulated RF bridge refused demands and counted down the zone timers, as the real bridge does.
@@ -54,6 +65,25 @@ Commands that the unit confirmed took 2.7 s on the perfect bus and 3.9 s on the 
 - Auto for the house puts both zones in auto only if the house had another mode before.
 - During its start, the fan writes medium and then auto to the bridge. A client that sends the medium back stops the zones from going to auto.
 - After the simulated start, the bridge keeps medium for the house while the fan runs in auto. The fan ignores a first medium for the house then, because it already has that mode. The real unit sets the house to auto 29 seconds after its start.
+
+### A valve override while the fan starts
+
+The fan answers messages 1.7 s after its start, but it first asks for its nodes after 6.8 s. Until `452c1da`, the library noticed the start only then. An override of a valve in between could skip the calibration of that valve.
+
+On 2026-12-29, only the simulated fan restarted, right after its last request, while the library went on. An override went out at different moments between 2.5 s before the restart and 7.1 s after it, 10 of them with the old library and 25 with the new one. It was for the frost valve, for the bypass, for both zone valves, or for all four and the outside air temperature.
+
+| | before | after the fix |
+|---|---|---|
+| Cases on the perfect bus | 40 | 100 |
+| Cases on a bad bus | 40 | 200 |
+| A valve override reached the fan during its start | 64 | 0 |
+| A valve ended in a wrong position | 20 | 0 |
+
+All 20 wrong positions were on the bad bus, and the library had reported each override as `done`. The bypass was off by half its range, and the living zone valve by 70 %.
+
+The moment at which the fan gets the override decides. An override that arrived in the first 6.7 s did no harm. One that arrived after about 6.9 s, but before the turn of its valve, skipped the calibration. The library refused new overrides by then, but a command that was already running went on. Lost messages delayed such commands until after the 6.9 s, so the perfect bus had no wrong positions.
+
+The simulated sleeping zone valve starts close to its end stop, so a skipped calibration of that valve hardly shows in this test.
 
 ### A house timer that the fan missed
 

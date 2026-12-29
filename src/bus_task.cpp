@@ -35,6 +35,7 @@ constexpr uint32_t kMaxDemandLimit = 24 * 60;       // minutes
 constexpr int64_t kSaveInterval = 15 * 1000000;     // a demand has to stay the same for this long
 constexpr int64_t kAfterPowerCut = 90 * 1000000;    // the sensors have then reported their first demand of 0
 constexpr int64_t kAfterRestart = 10 * 1000000;
+constexpr int kRestoreTries = 20;                   // of a stored demand, one each kSaveInterval
 constexpr int64_t kLongHold = 50 * 1000;            // shorter ones are only counted
 constexpr int64_t kStillHeld = 1000000;
 constexpr int64_t kCutLog = 60 * 1000000;           // log it at most this often
@@ -122,6 +123,7 @@ struct Demands {
 	uint32_t saved = kNone, before = kNone; // a byte for each zone, 0xFF for none
 	int64_t restoreAt = 0;
 	bool restored = false;
+	int tries = 0;
 	bool touched[3] = {}; // by a command since the start
 } demands;
 uint32_t demandLimit = 0; // minutes
@@ -137,15 +139,20 @@ void keepDemands(void *) {
 		if (!demands.restored) {
 			if (esp_timer_get_time() < demands.restoreAt)
 				return;
-			demands.restored = true;
+			// Look again next time, because a message can fail. The stored demand is only replaced after that.
+			demands.restored = ++demands.tries >= kRestoreTries;
+			bool complete = true;
 			for (int i = 0; i < 3; i++) {
 				const auto node = static_cast<uint8_t>(hru::node::kHouse + i);
 				const auto percent = static_cast<uint8_t>(demands.saved >> 8 * i);
-				if (percent > 100 || demands.touched[i] || !client->state().hasZone(node) || client->bridgeDemand(node).value_or(0))
+				if (percent > 100 || demands.touched[i] || !client->state().hasZone(node) || client->bridgeDemand(node).value_or(0) ||
+					client->ownDemand(node))
 					continue;
+				complete = false;
 				ESP_LOGW(kTag, "sending the demand of %u %% for node %u again", percent, node);
 				client->setDemand(node, percent);
 			}
+			demands.restored |= complete;
 			return;
 		}
 		for (int i = 0; i < 3; i++)

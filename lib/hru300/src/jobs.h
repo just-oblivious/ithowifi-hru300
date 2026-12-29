@@ -15,7 +15,6 @@ Frame overrideWrite(uint8_t item, uint32_t raw, bool on);
 Frame filterReset(FilterAction action);
 
 std::unique_ptr<Job> read(Frame query);
-std::unique_ptr<Job> send(Frame frame); // without an answer
 std::unique_ptr<Job> inject(Frame frame); // once, with an answer if there is one
 std::unique_ptr<Job> readZone(uint8_t node);
 std::unique_ptr<Job> readOverrides();
@@ -31,6 +30,8 @@ std::unique_ptr<Job> setMode(uint8_t node, ModeCode mode, uint8_t minutes, Via v
 std::unique_ptr<Job> forwardMode(uint8_t node, uint16_t word);
 std::unique_ptr<Job> repeatBridgeMode(uint8_t node, uint16_t word, uint16_t before);
 std::unique_ptr<Job> setDemand(uint8_t node, std::optional<uint8_t> percent, Via via);
+// Gives the fan the demand that counts at that moment, after it has lost it.
+std::unique_ptr<Job> restoreDemand(uint8_t node);
 std::unique_ptr<Job> setOverrides(std::vector<OverrideValue> values, uint32_t holdSeconds);
 std::unique_ptr<Job> releaseOverride(uint8_t item);
 std::unique_ptr<Job> releaseOverrides();
