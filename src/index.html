@@ -33,6 +33,8 @@
 	.alert.bad { border-color: var(--bad) }
 	.alert.info { border-color: var(--accent) }
 	.alert p { margin: .15rem 0 0 }
+	header, main { transition: opacity .3s }
+	[inert] { opacity: .35 }
 	#message { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--card); border-radius: 8px; padding: .6rem 1rem; max-width: min(90vw, 40rem); z-index: 2; margin: 0 }
 	table { border-collapse: collapse; width: 100% }
 	td, th { border-bottom: 1px solid var(--line); padding: .3rem .6rem .3rem 0; vertical-align: top; text-align: left; overflow-wrap: anywhere }
@@ -43,6 +45,23 @@
 	#info td:first-child, #bus td:first-child, #contents td:first-child { white-space: nowrap }
 	.tools, .tools > span { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem }
 	#find { width: 9rem }
+	.icon svg { display: block; width: 1.1em; height: 1.5em; fill: currentColor }
+	.icon .line { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round }
+	.icon .dots { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round }
+	.icon.off .arrow, .icon:not(.off) .cross { display: none }
+	#reading svg { width: 1.45em }
+	#show { position: relative }
+	#show summary { list-style: none; cursor: pointer; border: 1px solid var(--idle); border-radius: 6px; padding: .3rem .7rem }
+	#show summary::-webkit-details-marker { display: none }
+	#show summary:hover, #show.set summary { border-color: var(--accent) }
+	#show.set summary { color: var(--accent) }
+	#show svg { display: block; width: 1.93em; height: 1.5em; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round }
+	#show div { position: absolute; z-index: 1; top: calc(100% + .3rem); left: 0; min-width: 15rem; padding: .5rem .8rem; background: var(--card); border: 1px solid var(--idle); border-radius: 8px; box-shadow: 0 .3rem 1rem #0006 }
+	#show label { display: flex; align-items: center; gap: .5rem; padding: .2rem 0; cursor: pointer }
+	#show small { margin-left: auto; padding-left: 1rem; color: var(--soft); font-variant-numeric: tabular-nums }
+	#sources { display: block; margin-bottom: .3rem; padding-bottom: .3rem; border-bottom: 1px solid var(--line) }
+	@media (max-width: 800px) { #show div { left: auto; right: 0 } }
+	.icon.off { color: var(--warn); border-color: var(--warn) }
 	#inject input[type=number] { width: 5.5rem }
 	#inject input[name=value] { width: 9rem }
 	#pack { font-variant-numeric: tabular-nums }
@@ -177,7 +196,7 @@
 		.setting { grid-template-columns: minmax(0, 1fr) auto; padding: .3rem 0 }
 		.setting form { justify-content: flex-end }
 		.setting .info { display: block; grid-column: 1 / -1; line-height: 1.25 }
-		.range:not(:empty)::after { content: ' · ' }
+		.range:not(:empty):has(+ :not(:empty))::after { content: ' · ' }
 		#nights td, #nights th { padding-right: .5rem }
 		#nights input { width: 3.6rem }
 	}
@@ -266,10 +285,10 @@
 			<div class="head"><div><b id="mode"></b><br><span id="modenote"></span></div><div><b id="speed"></b><br><span id="speednote"></span></div></div>
 			<svg id="air" viewBox="0 -8 400 306" role="img" aria-label="The air through the unit"></svg>
 		</section>
-		<section class="card"><h2>Display of the unit</h2>
+		<section class="card"><h2>Display</h2>
 			<svg id="glass" viewBox="0 0 448 200" role="img"></svg>
 			<div class="led"><div id="led"></div><span class="note" id="ledtext"></span></div>
-			<p class="note">This is the main screen. The add-on can't see the menus of the display.</p>
+			<p class="note">Menus aren't shown.</p>
 		</section>
 		<section class="card"><h2>Remotes and sensors</h2><div class="scroll"><table id="remotes"></table></div></section>
 		<section class="card" id="overridden" hidden><h2>Overrides</h2><table id="overrides"></table><p class="note" id="hold"></p><button id="release">End all overrides</button></section>
@@ -288,11 +307,11 @@
 </div>
 
 <div class="screen" id="settings" hidden>
-	<section class="card"><h2>Settings of the unit</h2>
-	<p class="risk"></p>
+	<section class="card"><h2>Unit settings</h2>
+	<p class="risk"><b>Warning:</b> Overrides and settings change how the unit works at a low level. A wrong value can damage the unit, switch off its protections, such as the one against frost, or upset the ventilation of your house. Use them with care, and only if you know what you are doing.</p>
 	<p id="untested" hidden></p>
-	<div class="bar"><p>The unit keeps its settings after a power cut, so write down the old value before you change one. <span class="permission"></span></p><button class="control"></button></div>
-	<div class="bar"><p>The add-on reads all settings once an hour. To see a change by a remote or an installer right away, read them again.</p><button id="reread">Refresh from the unit</button></div></section>
+	<div class="bar"><p>The unit keeps its settings after a power cut, so write down the old value before you change one. <span id="permission"></span></p><button id="control"></button></div>
+	<div class="bar"><p>The add-on reads all settings once an hour. To see a change by a remote or an installer right away, refresh them.</p><button id="reread">Refresh</button></div></section>
 	<div id="settinglist"></div>
 </div>
 
@@ -308,14 +327,9 @@
 		<label>Home Assistant discovery prefix <input name="prefix" maxlength="64" placeholder="empty: no discovery"></label>
 		<button>Store</button>
 	</form></section>
-	<section class="card"><h2>Overrides and settings</h2>
-	<p class="risk"></p>
-	<div class="bar"><p class="permission"></p><button class="control"></button></div></section>
 	<section class="card"><h2>Demands</h2>
-	<p>A demand tells the unit how much air a zone needs, from 0 to 100 %. You set it with the slider on the <b>Unit</b> screen or over MQTT, for example from an automation in Home Assistant. The unit uses it only in auto and night.</p>
-	<p>A demand stays until you change it, or until a remote or a sensor asks for something else. If your automation stops, the unit therefore keeps the last demand. To prevent this, set a time limit. When nothing has sent the demand again within that time, the add-on ends it, and the zone goes back to the demand of its own sensor. The limit also counts for the sliders.</p>
-	<p>Choose at least twice the time between two messages of your automation, and make it send the demand again even if it is the same.</p>
-	<form id="limit"><label>End a demand that isn't sent again within <input name="minutes" type="number" min="0" max="1440" value="0" required size="5"> minutes</label> (0: never) <button>Store</button></form></section>
+	<p>If nothing sends a demand again within the time limit, the add-on ends it, and the zone goes back to its own sensor. An automation therefore has to send its demand more often than that, also when it stays the same.</p>
+	<form id="limit"><label>Time limit <input name="minutes" type="number" min="0" max="1440" value="0" required size="5"> minutes</label> (0: none) <button>Store</button></form></section>
 </div>
 
 <div class="screen" id="wifi" hidden><section class="card"><h2>WiFi</h2>
@@ -348,18 +362,22 @@
 <div class="screen" id="log" hidden><section class="card"><h2>Log</h2><pre id="lines"></pre></section></div>
 
 <div class="screen" id="firmware" hidden><section class="card"><h2>Firmware</h2>
-	<p>This is version <b id="version"></b>. The previous firmware is <b id="previous2"></b>. An upload replaces it.
+	<p>Version: <b id="version"></b><br>Previous: <b id="previous2"></b>
+	<p>An upload replaces the previous firmware.
 	<p><input type="file" id="file" accept=".bin"><button id="upload">Upload</button> <progress id="progress" max="1" value="0" hidden></progress>
 	<p><button data-firmware="previous" data-ask="Start the previous firmware?">Start the previous firmware</button>
 	<button data-firmware="restart" data-ask="Restart the add-on?">Restart</button>
-	<button id="clear">Clear all settings of the add-on</button></section></div>
+	<button id="clear">Clear add-on settings</button></section></div>
 
 <div class="screen" id="debug" hidden>
 	<section class="card"><h2>Messages on the bus</h2>
-		<div class="tools"><button id="hold2">Hold the log</button><button id="reading">Pause reading</button><button id="save">Save</button><button id="clearlog">Clear the log</button>
-			<input id="find" type="search" placeholder="Find" aria-label="Find"><span id="count" class="note"></span></div>
-		<div class="tools"><span id="sources" role="group" aria-label="Show the messages from"></span>
-			<label><input type="checkbox" id="polling"> Also what the fan asks the RF Bridge</label><label><input type="checkbox" id="ours"> Only the add-on and its answers</label></div>
+		<div class="tools"><button id="hold2" class="icon"><svg viewBox="0 0 16 16"><path d="M3.5 2.5h3v11h-3ZM9.5 2.5h3v11h-3Z"/></svg></button><button id="reading" class="icon"><svg viewBox="0 0 18 16"><path class="line" d="M5 2 2.3 4.7 5 7.4"/><path class="dots" d="M7.8 4.7h.01M11.4 4.7h.01M15 4.7h.01M3 11.3h.01M6.6 11.3h.01M10.2 11.3h.01"/><path class="line arrow" d="M13 8.6l2.7 2.7L13 14"/><path class="line cross" d="M12.8 9l4.6 4.6M17.4 9l-4.6 4.6"/></svg></button><button id="save" class="icon" title="Save" aria-label="Save"><svg viewBox="0 0 16 16"><path class="line" d="M8 2v8M4.8 7 8 10.2 11.2 7M2.5 10.5v3h11v-3"/></svg></button><button id="clearlog" class="icon" title="Clear" aria-label="Clear"><svg viewBox="0 0 16 16"><path class="line" d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.6 6.5l.2 4.6M9.4 6.5l-.2 4.6"/></svg></button>
+			<input id="find" type="search" placeholder="Find" aria-label="Find">
+			<details id="show"><summary title="Filter" aria-label="Filter"><svg viewBox="0 0 28 16"><path class="line" d="M1.5 2.5h13L9.5 8.5v5l-3-1.8V8.5ZM20 6.5l3 3 3-3"/></svg></summary>
+				<div><span id="sources" role="group" aria-label="Show the messages from"></span>
+				<label><input type="checkbox" id="polling">Fan to RF Bridge<small></small></label>
+				<label><input type="checkbox" id="ours">Add-on only<small></small></label></div></details>
+			<span id="count" class="note"></span></div>
 		<div id="traffic" tabindex="0"></div>
 		<p class="note">Click on a message to see what it means. The fan asks the RF Bridge something many times each second, so those messages are hidden at first. <a href="/api/bus/first" download="first.tsv">Save the first messages after the start</a></p></section>
 	<section class="card"><h2>Send a message</h2>
@@ -372,15 +390,15 @@
 				<label>Number <input name="count" type="number" min="1" max="16" value="1"></label> <label>New value <input name="value" type="number" min="0" max="65535" placeholder="empty: read"></label></span>
 			<button>Send</button></form></section>
 	<section class="card"><h2>Debug package</h2>
-		<p>If something doesn't work, add this file to your report, so that others can find the cause. The add-on doesn't send it anywhere. You download it, and you decide who gets it.</p>
+		<p>Add this file to a problem report. The add-on doesn't send it anywhere.</p>
 		<div class="scroll"><table id="contents">
-			<tr><th>Part</th><th>What is in it</th></tr>
-			<tr><td>Add-on</td><td>Firmware versions, running time, reason of the last restart, free memory, message counters, WiFi signal, MQTT status with the port and the topics, and the options that you chose for overrides and demands</td></tr>
-			<tr><td>Unit</td><td>Type and versions, temperatures, flows, faults, counters, modes, demands, CO₂ values, and overrides. Also your remotes and sensors with their RF IDs.</td></tr>
-			<tr><td>Settings</td><td>The settings of the unit with their ranges</td></tr>
-			<tr><td>RF Bridge</td><td>The registers of the RF Bridge, the zones, the remotes, and the sensors. The add-on reads them when you create the package. It changes nothing.</td></tr>
-			<tr><td>Log</td><td>The lines on the <b>Log</b> screen</td></tr>
-			<tr><td>Messages</td><td>The first messages on the bus after the start of the add-on, and the latest ones since you opened this page or cleared the log, at most 100,000</td></tr>
+			<tr><th>Part</th><th>Contents</th></tr>
+			<tr><td>Add-on</td><td>Versions, running time, last restart, memory, counters, WiFi signal, your options, and the MQTT status, port, and topics</td></tr>
+			<tr><td>Unit</td><td>Type, versions, measurements, faults, counters, modes, demands, CO₂ values, overrides, and remotes with their RF IDs</td></tr>
+			<tr><td>Settings</td><td>Unit settings and their ranges</td></tr>
+			<tr><td>RF Bridge</td><td>Registers of the RF Bridge, zones, remotes, and sensors</td></tr>
+			<tr><td>Log</td><td>The <b>Log</b> screen</td></tr>
+			<tr><td>Messages</td><td>The first ones after the start, and at most the latest 100,000 since you opened this page or cleared the log</td></tr>
 		</table></div>
 		<p><b>Not in it:</b> passwords, the name of your WiFi network, the name and the addresses of the add-on, and the address and the username of your MQTT broker. The page also removes these from the log.</p>
 		<p><b>Before you share it:</b> CO₂ values, demands, and buttons can show when someone was at home. An RF ID identifies a remote to the unit.</p>
@@ -422,12 +440,9 @@ function draw(tag, attributes = {}, parent) {
 
 const kModes = {
 	standby: ['Standby'], error: ['Error'], pairing: ['Pairing', "The add-on can't change modes, demands, and timers until the unit has finished."], setup: ['Set-up'],
-	heat_recovery: ['Heat recovery', 'The extract air warms the supply air.'],
-	heat_recovery_balanced: ['Heat recovery, balanced', 'The extract air warms the supply air.'],
-	frost_protection: ['Frost protection', 'This keeps ice out of the heat exchanger.'],
-	frost_protection_reduced: ['Frost protection, reduced speed', 'This keeps ice out of the heat exchanger.'],
-	cold_recovery: ['Cold recovery', 'The extract air cools the supply air.'],
-	summer_bypass: ['Summer bypass', 'Outside air cools the house.'],
+	heat_recovery: ['Heat recovery'], heat_recovery_balanced: ['Heat recovery, balanced'],
+	frost_protection: ['Frost protection'], frost_protection_reduced: ['Frost protection, reduced speed'],
+	cold_recovery: ['Cold recovery'], summer_bypass: ['Summer bypass'],
 }
 const kZoneModes = {low: 'Low', medium: 'Medium', high: 'High', auto: 'Auto', auto_night: 'Night'}
 const kUntested = 'Version 10 of the fan\'s firmware is recommended, because the add-on was built for it and tested with it. Your unit has another version. Most functions probably work, but nobody has tested them. Settings that can differ between versions are left out.'
@@ -730,8 +745,8 @@ function showZones() {
 	}
 	for (const button of document.querySelectorAll('[data-filter]')) button.disabled = !may
 	$('release').hidden = !all
-	for (const button of document.querySelectorAll('.control')) button.textContent = all ? 'Stop allowing overrides and settings' : 'Allow overrides and settings'
-	for (const text of document.querySelectorAll('.permission')) text.textContent = all ? 'Overrides and changes of settings are allowed, on this page and over MQTT.' : 'Overrides and changes of settings are off, on this page and over MQTT. Modes, demands, and resets always work.'
+	$('control').textContent = all ? 'Disallow changes' : 'Allow changes'
+	$('permission').textContent = all ? 'Overrides and changes of settings are allowed, on this page and over MQTT.' : 'Overrides and changes of settings are off, on this page and over MQTT. Modes, demands, and resets always work.'
 	for (const {input} of Object.values(settings)) if (input) input.disabled = !all
 }
 
@@ -754,7 +769,7 @@ function showAlerts() {
 // The fan has one timer for all overrides.
 function showHold() {
 	const left = unit.hold_left
-	$('hold').textContent = known(left) ? `Time left: ${left >= 60 ? Math.floor(left / 60) + ' min ' : ''}${left % 60} s. Then all overrides end. Each new override starts the time again.` : ''
+	$('hold').textContent = known(left) ? `All end in ${left >= 60 ? Math.floor(left / 60) + ' min ' : ''}${left % 60} s. A new override restarts the time.` : ''
 }
 
 function showLists() {
@@ -770,14 +785,14 @@ function showLists() {
 	$('remotes').replaceChildren(...rows.length ? [['Node', 'Device', 'Last heard', 'Signal', 'CO₂', 'Demand', 'Last command'], ...rows].map((row, i) => make('tr', {}, ...row.map(cell => make(i ? 'td' : 'th', {}, ...[cell].flat())))) :
 		[make('tr', {}, make('td', {textContent: 'None found yet.'}))])
 
-	list($('filter'), [['Since the last reset', known(s.filter_days) ? `${s.filter_days} days` : '–'], ['Cleaned since the last new filter', known(s.filter_cleanings) ? `${s.filter_cleanings} ×` : '–'],
-		['Running time of the unit', known(s.run_time) ? `${s.run_time.toLocaleString('en')} hours` : '–']])
+	list($('filter'), [['Since the last reset', known(s.filter_days) ? `${s.filter_days} days` : '–'], ['Times cleaned', known(s.filter_cleanings) ? `${s.filter_cleanings} ×` : '–'],
+		['Unit running time', known(s.run_time) ? `${s.run_time.toLocaleString('en')} hours` : '–']])
 	const names = ['B01', 'B02', 'B03', 'B04', 'B05', 'E01'], counts = (s.fault_counts ?? []).map((n, i) => [names[i], n]).filter(([, n]) => n)
 	const history = s.fault_history ?? []
 	list($('faults'), [['Now', s.fault ? kFaults[s.fault]?.[0] ?? s.fault : 'None'], ['Counted', counts.map(([name, n]) => `${name}:\u00a0${n}\u00a0×`).join(', ') || 'None'], ...history.length ? [] : [['History', 'None']]])
 	$('history').hidden = !history.length
 	$('history').firstChild.textContent = `History (${history.length})`
-	$('history').lastChild.replaceChildren(...[['Fault', 'Running time of the unit'], ...history.map(f => [f.fault, f.hours.toLocaleString('en') + ' hours'])].map((row, i) =>
+	$('history').lastChild.replaceChildren(...[['Fault', 'Unit running time'], ...history.map(f => [f.fault, f.hours.toLocaleString('en') + ' hours'])].map((row, i) =>
 		make('tr', {}, ...row.map(text => make(i ? 'td' : 'th', {textContent: text})))))
 }
 
@@ -1390,10 +1405,24 @@ function onBus(list) {
 
 const dropped = () => received - messages.length
 
+const isPolling = m => m.class === kTunnel && !m.own && !m.answer // what the fan asks the RF Bridge, and its answers
+
+// Each message counts once: for its source or as polling. The ones of the add-on have a total of their own.
+function countMessages() {
+	if (!$('show').open) return
+	const counts = {ours: 0, polling: 0}
+	for (const m of messages) {
+		const key = isPolling(m) ? 'polling' : 'source' + m.source
+		counts[key] = (counts[key] ?? 0) + 1
+		if (m.own || m.answer) counts.ours++
+	}
+	for (const input of $('show').querySelectorAll('input')) input.parentElement.lastElementChild.textContent = (counts[input.id] ?? 0).toLocaleString('en')
+}
+
 const isShown = m => {
 	const words = $('find').value.toLowerCase().split(/\s+/).filter(Boolean)
 	if (!$('source' + m.source).checked) return false
-	if (!$('polling').checked && m.class === kTunnel && !m.own && !m.answer) return false
+	if (!$('polling').checked && isPolling(m)) return false
 	if ($('ours').checked && !m.own && !m.answer) return false
 	const all = words.length && `${sourceName(m.source)} ${kClasses[m.class] ?? ''} ${hex(m.class ?? 0, 4)} ${kTypes[m.type] ?? ''} ${summary(m)} ${m.bytes}`.toLowerCase()
 	return words.every(word => all.includes(word))
@@ -1414,7 +1443,9 @@ function drawRow(m) {
 
 function drawLog(again = false) {
 	$('count').textContent = `${received} since you ${cleared ? 'cleared the log' : 'opened this page'}${dropped() ? `, only the latest ${messages.length} are still here` : ''}`
-	if ($('debug').hidden || (held && !again)) return
+	if ($('debug').hidden) return
+	countMessages()
+	if (held && !again) return
 	const log = $('traffic'), atEnd = again || log.scrollTop + log.clientHeight >= log.scrollHeight - 20
 	const from = again ? 0 : Math.max(0, messages.length - (received - drawn)), rows = []
 	for (let i = messages.length - 1; i >= from && rows.length < kRows; i--) if (isShown(messages[i])) rows.unshift(drawRow(messages[i]))
@@ -1425,10 +1456,15 @@ function drawLog(again = false) {
 	if (atEnd) log.scrollTop = log.scrollHeight
 }
 
+function showHeld() {
+	$('hold2').title = $('hold2').ariaLabel = held ? 'Resume' : 'Hold'
+	$('hold2').classList.toggle('off', held)
+}
+
 function hold(on) {
 	if (held === on) return
 	held = on
-	$('hold2').textContent = held ? 'Follow the log' : 'Hold the log'
+	showHeld()
 	if (!held) drawLog(true)
 }
 
@@ -1580,7 +1616,7 @@ $('reread').onclick = async () => {
 	const worked = await command('settings/read', '')
 	button.disabled = false
 	button.classList.remove('pulse')
-	button.textContent = 'Refresh from the unit'
+	button.textContent = 'Refresh'
 	await showSettings().catch(() => {})
 	if (worked) say('The add-on has read all settings again.')
 }
@@ -1653,7 +1689,7 @@ async function showSettings() {
 		if (!row || !known(s.value)) continue
 		if (!row.input) {
 			row.text.textContent = `${s.value} ${s.unit}`
-			row.range.textContent = 'can\'t be changed'
+			row.range.textContent = 'read-only'
 			continue
 		}
 		const edited = row.stored !== undefined && row.input.value !== row.stored
@@ -1682,8 +1718,10 @@ function showPassword() {
 async function changePassword(fields) {
 	connect.expected = true // the add-on closes every connection
 	const worked = await post('/api/password', fields)
-	if (!worked) connect.expected = false
-	else {
+	if (!worked) {
+		connect.expected = false
+		showLost()
+	} else {
 		session.password = fields.new !== ''
 		$('passwordform').reset()
 		showPassword()
@@ -1780,12 +1818,13 @@ async function refresh() {
 		info = {...answer, mqtt: info.mqtt}
 		table($('info'), Object.entries(rest))
 		table($('bus'), Object.entries(bus))
-		$('reading').textContent = bus.reading ? 'Pause reading' : 'Go on reading'
+		$('reading').title = $('reading').ariaLabel = bus.reading ? 'Pause sending' : 'Resume sending'
+		$('reading').classList.toggle('off', !bus.reading)
 		$('injection').textContent = bus.injection ? 'Stop sending' : 'Allow sending'
 		$('inject').hidden = !bus.injection
 		$('trial').hidden = !info.trial
 		$('left').textContent = Math.floor(info.trial_seconds / 60) + ' min ' + info.trial_seconds % 60 + ' s'
-		$('previous1').textContent = $('previous2').textContent = info.previous || 'nothing'
+		$('previous1').textContent = $('previous2').textContent = info.previous || 'none'
 		$('version').textContent = info.version
 		info.mqtt = await (await fetch('/api/mqtt')).json()
 		for (const text of document.querySelectorAll('.mqttstatus')) text.textContent = info.mqtt.status
@@ -1812,6 +1851,11 @@ function listen() {
 	lost()
 }
 
+// Without a connection, the values are old and nothing works, so the whole page is dim and takes no input. The message stays readable.
+function showLost() {
+	for (const part of document.querySelectorAll('header, main')) part.inert = Boolean(connect.lost && !connect.expected)
+}
+
 function connect() {
 	silence = 0
 	socket = new WebSocket(`ws://${location.host}/ws`)
@@ -1830,11 +1874,13 @@ function connect() {
 	socket.onopen = () => {
 		if (connect.lost && !connect.expected) say('Connected again.')
 		connect.lost = connect.expected = false
+		showLost()
 		refresh()
 	}
 	socket.onclose = () => {
 		if (!connect.lost && !connect.expected) say(kLost)
 		connect.lost = true
+		showLost()
 		for (const resolve of waiting.values()) resolve(false)
 		waiting.clear()
 		setTimeout(connect, 1000)
@@ -1858,6 +1904,7 @@ function navigate() {
 
 $('reading').onclick = () => post('/api/bus', {reading: !info.bus.reading})
 $('hold2').onclick = () => hold(!held)
+showHeld()
 $('clearlog').onclick = () => {
 	messages.length = received = drawn = 0
 	cleared = true
@@ -1865,8 +1912,19 @@ $('clearlog').onclick = () => {
 	drawLog(true)
 }
 for (const source of ['Fan', 'Display', 'Bridge', 'Add-on', 'Other'])
-	$('sources').append(make('label', {className: 'from' + source}, make('input', {type: 'checkbox', id: 'source' + source, checked: true}), make('span', {textContent: sourceName(source)})))
-for (const input of [...$('sources').querySelectorAll('input'), $('ours'), $('find'), $('polling')]) input.oninput = () => drawLog(true)
+	$('sources').append(make('label', {className: 'from' + source}, make('input', {type: 'checkbox', id: 'source' + source, checked: true, defaultChecked: true}), make('span', {textContent: sourceName(source)}), make('small')))
+$('find').oninput = () => drawLog(true)
+for (const input of $('show').querySelectorAll('input')) input.oninput = () => {
+	$('show').classList.toggle('set', [...$('show').querySelectorAll('input')].some(input => input.checked !== input.defaultChecked))
+	drawLog(true)
+}
+$('show').ontoggle = countMessages
+addEventListener('pointerdown', event => { if (!$('show').contains(event.target)) $('show').open = false })
+$('show').onkeydown = event => {
+	if (event.key !== 'Escape' || !$('show').open) return
+	$('show').open = false
+	$('show').firstElementChild.focus()
+}
 $('injection').onclick = () => post('/api/bus', {injection: !info.bus.injection})
 $('inject').onsubmit = async event => {
 	event.preventDefault()
@@ -1882,9 +1940,7 @@ $('limit').onsubmit = event => {
 	event.preventDefault()
 	post('/api/bus', {demand_limit: Number(event.target.minutes.value)})
 }
-const kRisk = 'Overrides and settings change how the unit works at a low level. A wrong value can damage the unit, switch off its protections, such as the one against frost, or upset the ventilation of your house. Use them with care, and only if you know what you are doing.'
-for (const text of document.querySelectorAll('.risk')) text.append(make('b', {textContent: 'Warning: '}), kRisk)
-for (const button of document.querySelectorAll('.control')) button.onclick = () => (unit.addon?.control || confirm(`${kRisk}\n\nAllow overrides and settings?`)) &&
+$('control').onclick = () => (unit.addon?.control || confirm('Allow overrides and changes of settings?')) &&
 	post('/api/bus', {control: !unit.addon?.control})
 for (const button of document.querySelectorAll('[data-filter]'))
 	button.onclick = () => confirm(`Did you ${button.dataset.filter === 'cleaned' ? 'clean' : 'replace'} the filter? You can't undo this.`) && press(button, 'filter', button.dataset.filter)
@@ -1892,7 +1948,7 @@ $('release').onclick = () => press($('release'), 'overrides', 'release')
 for (const button of document.querySelectorAll('[data-firmware]'))
 	button.onclick = () => (!button.dataset.ask || confirm(button.dataset.ask)) && post('/api/firmware', {action: button.dataset.firmware})
 $('clear').onclick = async () => {
-	if (!confirm('Clear all settings of the add-on?\n\nThis removes the password, WiFi, MQTT, the permission for overrides and settings, and the stored demands. The first-time setup then starts again. You can\'t undo this.\n\nThe firmware and the settings of the ventilation unit stay. The add-on goes back to the WiFi settings of ithowifi. If there are none, it starts its access point.')) return
+	if (!confirm('Clear add-on settings?\n\nThis removes the password, WiFi, MQTT, the permission for overrides and settings, and the stored demands. The first-time setup then starts again. You can\'t undo this.\n\nThe firmware and the settings of the ventilation unit stay. The add-on goes back to the WiFi settings of ithowifi. If there are none, it starts its access point.')) return
 	if (!await post('/api/firmware', {action: 'clear'})) return
 	const wait = async () => {
 		const now = await fetch('/api/session').then(response => response.json()).catch(() => null)

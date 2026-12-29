@@ -1,6 +1,6 @@
 # Settings of the unit
 
-These are the settings that the add-on shows. [Change a setting of the unit](settings.md) tells how to change one.
+These are the settings that the add-on shows. [Change a setting of the unit](settings.md) tells how to change one. If the name already says what a setting influences, the last column is empty.
 
 The unit reports the range of each setting, and the add-on's page shows it. The add-on doesn't change the settings that are marked with "no". Some of them drive the valves or scale the flow sensors. Others are for commissioning or for a new unit, or have an effect that isn't fully known.
 
@@ -10,12 +10,12 @@ The firmware also hides some settings, such as the factory calibration.
 
 | Name | Key | Unit | Can be changed | What it influences |
 |---|---|---|---|---|
-| Low speed | `low_speed` | rpm | yes | Fan speed in low mode. |
+| Low speed | `low_speed` | rpm | yes | |
 | Medium demand | `medium_demand` | % | yes | Fixed demand in medium mode. The demand of a zone doesn't change it. |
 | High speed | `high_speed` | rpm | yes | Fan speed in high mode, and the highest speed in auto. |
-| Low speed, lower limit | `low_speed_min` | rpm | yes | Lowest value for the low speed. |
-| Low speed, upper limit | `low_speed_max` | rpm | yes | Highest value for the low speed. |
-| High speed, lower limit | `high_speed_min` | rpm | yes | Lowest value for the high speed. |
+| Low speed, lower limit | `low_speed_min` | rpm | yes | |
+| Low speed, upper limit | `low_speed_max` | rpm | yes | |
+| High speed, lower limit | `high_speed_min` | rpm | yes | |
 | High speed, upper limit | `high_speed_max` | rpm | yes | Highest value for the high speed, and for the fan speed override. |
 | Speed levels as flow | `speed_as_flow` |  | no | Changes the low speed, the medium demand and the high speed to flows. Its full effect is unknown. |
 
@@ -72,8 +72,8 @@ The unit uses the night minimum for its number of floors, CO₂ sensors, and occ
 | Summer night boost | `night_boost` |  | yes | Switches the boost on. The other boost settings do nothing without it. |
 | Boost temperature threshold | `night_boost_threshold` | °C | yes | Outside temperature above which degree hours add up. |
 | Boost degree hours | `night_boost_degree_hours` | °C·h | yes | How warm the day must have been before the boost starts. |
-| Boost maximum | `night_boost_max` | % | yes | Highest demand that the boost reaches. |
-| Boost increase | `night_boost_ramp` | %/min | yes | How fast the boost builds up. |
+| Boost maximum | `night_boost_max` | % | yes | |
+| Boost increase | `night_boost_ramp` | %/min | yes | |
 
 ## Air quality
 
@@ -104,8 +104,8 @@ These settings do nothing without a presence or humidity sensor.
 | Extract flow | `flow_extract` | m³/h | yes | Flow of the whole house at full demand. It takes effect after a restart of the fan. |
 | Extract flow correction | `extract_correction` | m³/h | yes | Added to the flow target on the extract side. |
 | Supply flow correction | `supply_correction` | m³/h | yes | Added to the flow target on the supply side. |
-| Supply flow sensor factor | `supply_sensor_factor` |  | no | Scales the measured supply flow. |
-| Extract flow sensor factor | `extract_sensor_factor` |  | no | Scales the measured extract flow. |
+| Supply flow sensor factor | `supply_sensor_factor` |  | no | |
+| Extract flow sensor factor | `extract_sensor_factor` |  | no | |
 | Commissioning flow | `commissioning_flow` | m³/h | no | A new value makes the fan regulate to this flow at once. |
 | Time limit for manual modes | `manual_time_limit` | min | yes | Time until a remote goes back to auto. |
 
@@ -115,8 +115,8 @@ These settings do nothing without a presence or humidity sensor.
 |---|---|---|---|---|
 | Frost valve closed position | `frost_valve_closed` | steps | no | Needed to calculate the position of the frost valve. |
 | Extra calibration steps | `valve_extra_steps` | steps | no | How far each valve is driven past its end at a start. |
-| Valve speed | `valve_speed` | steps/s | no | Step rate of the valve motors. |
-| Valve acceleration | `valve_acceleration` | steps/s² | no | Acceleration of the valve motors. |
+| Valve speed | `valve_speed` | steps/s | no | |
+| Valve acceleration | `valve_acceleration` | steps/s² | no | |
 | Allowed error, frost valve | `valve_error_frost` | steps | no | Error before a move counts as failed, and the play in the gears. |
 | Allowed error, bypass | `valve_error_bypass` | steps | no | Error before a move counts as failed, and the play in the gears. |
 | Allowed error, sleeping zone valve | `valve_error_sleeping` | steps | no | Error before a move counts as failed, and the play in the gears. |

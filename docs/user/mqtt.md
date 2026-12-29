@@ -21,10 +21,10 @@ You can now [add a drawing of the unit to a dashboard, and automate the ventilat
 
 **Warning:** A wrong value can damage the unit, switch off its protections, such as the one against frost, or upset the ventilation of your house. Only allow them if you know what you are doing.
 
-1. On the add-on's page, open **MQTT** or **Settings**.
-2. Click **Allow overrides and settings**, and confirm.
+1. On the add-on's page, open **Settings**.
+2. Click **Allow changes**, and confirm.
 
-The add-on remembers your choice after a restart. To refuse them again, click **Stop allowing overrides and settings**. Overrides that are on then end after their hold time. Settings that you changed keep their new value.
+The add-on remembers your choice after a restart. To refuse them again, click **Disallow changes**. Overrides that are on then end after their hold time. Settings that you changed keep their new value.
 
 ## If it doesn't connect
 

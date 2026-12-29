@@ -102,7 +102,7 @@ If the clock stands still for 2 ms, the handler stops and waits for the next edg
 
 The add-on gets its power from the fan, so a power cut erases the memory of both. `keepDemands()` therefore stores the demands of the add-on in the NVS number `demands`, one byte for each zone. It looks every 15 s and stores a demand that is the same twice in a row, which saves writes to the flash. After a power cut it waits 90 s before it sends the demands, because each CO₂ sensor reports a demand of 0 when the bridge first hears it. After another restart it waits 10 s. If a message with a demand fails, it tries again every 15 s, up to 20 times, and keeps the stored demand until then.
 
-The add-on starts with queries after every restart. **Pause reading** on the **Debug** screen stops them.
+The add-on starts with queries after every restart. ![Dotted arrows for receiving and sending](../images/icons/pause-sending.svg) **Pause sending** on the **Debug** screen stops them.
 
 ## The web server
 
@@ -145,7 +145,7 @@ Every page gets the same objects, so a page ignores results with an unknown `id`
 
 A browser closes a websocket that receives invalid UTF-8. `quoted()` in `lib/hru300/src/json.cpp` therefore replaces it with U+FFFD. Use that function for every text that comes from outside, such as the payload of an MQTT command.
 
-After 2 seconds without news, the add-on sends an empty object. An add-on that restarts, or loses its power or WiFi, doesn't close the connection, and a page that only listens doesn't notice that. The page therefore takes the connection for lost after 8 seconds without a message, shows a warning, and connects again. It doesn't count the seconds of its own firmware upload, because the add-on sends nothing then.
+After 2 seconds without news, the add-on sends an empty object. An add-on that restarts, or loses its power or WiFi, doesn't close the connection, and a page that only listens doesn't notice that. The page therefore takes the connection for lost after 8 seconds without a message, shows a warning, and connects again. Until that works, the whole page is dim and takes no input. It doesn't count the seconds of its own firmware upload, because the add-on sends nothing then.
 
 A page has three commands that MQTT doesn't have. `settings/read` reads all settings of the unit again. `registers/read` reads the registers of the RF bridge for `/api/registers`. Both ignore their payload.
 

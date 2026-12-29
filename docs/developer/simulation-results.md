@@ -123,7 +123,7 @@ On 2026-12-29, the firmware also ran in QEMU with these cases:
 | `192.168.001.050`, `192.168.1`, `0.0.0.0`, a mask with three numbers, and DNS addresses that aren't addresses | The add-on refused them. Before the fix, it used `192.168.1.40` for the first one and `192.168.0.1` for the second one. |
 | New WiFi or MQTT settings in a full NVS partition | The add-on reported the error, and had all its old settings after a restart. Before the fix, it had the new password with the old network. |
 | Settings that an earlier version stored | The add-on used them. |
-| **Use ithowifi's WiFi settings** and **Clear all settings of the add-on** | No settings of the add-on came back. |
+| **Use ithowifi's WiFi settings** and **Clear add-on settings** | No settings of the add-on came back. |
 
 ### The page
 

@@ -31,7 +31,7 @@ Read the warning about this button at the end of this page first.
 
 ## Read the unit
 
-The add-on asks the unit for all its values. After about half a minute, the page shows them. To let the add-on only listen for a while, open **Debug** and click **Pause reading**. After a restart it reads again.
+The add-on asks the unit for all its values. After about half a minute, the page shows them. To let the add-on only listen for a while, open **Debug** and click ![Dotted arrows for receiving and sending](../images/icons/pause-sending.svg) **Pause sending**. After a restart it sends again.
 
 ## Change the network or the name
 
@@ -41,9 +41,9 @@ Type a fixed address, its mask, and its gateway as four numbers without extra ze
 
 The page opens at `http://<name>.local`, by default `http://ithowifi-hru300.local`. This doesn't work on every device and network. If it doesn't open, use the address of the add-on from your router. A name that you gave to the add-on in ithowifi stays.
 
-## Clear all settings of the add-on
+## Clear the settings of the add-on
 
-Under **Firmware**, click **Clear all settings of the add-on**. This removes the password, WiFi, MQTT, the permission for overrides and settings, and the stored demands. The first-time setup then starts again.
+Under **Firmware**, click **Clear add-on settings**. This removes the password, WiFi, MQTT, the permission for overrides and settings, and the stored demands. The first-time setup then starts again.
 
 The firmware stays, and so do the settings of the ventilation unit. The add-on goes back to the WiFi settings of ithowifi, or starts its access point if there are none. Home Assistant keeps the old device until you delete it there.
 

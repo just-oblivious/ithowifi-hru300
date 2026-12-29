@@ -10,21 +10,31 @@ Each source has its own color: the fan, the display, the RF Bridge, and the add-
 
 ![The log on the Debug screen, with a status message of the fan opened. A table shows the bytes, the names, and the values, such as the temperatures and the flows.](../images/debug.png)
 
-Click on a message to see the meaning of each byte. The log then stops moving until you click **Follow the log**. The factory calibration in the settings isn't decoded.
+Click on a message to see the meaning of each byte. The log then stops moving until you click ![Orange pause symbol](../images/icons/resume.svg) **Resume**. The factory calibration in the settings isn't decoded.
+
+The icons show their name when you point at them.
 
 | control | effect |
 |---|---|
-| **Fan**, **Display**, **RF Bridge**, **Add-on**, **Other** | Shows or hides the messages from that source. |
-| **Also what the fan asks the RF Bridge** | Shows the messages between the fan and the RF Bridge too. There are many each second. |
-| **Only the add-on and its answers** | Hides all other messages. |
 | **Find** | Shows only the messages that contain all of your words. |
-| **Hold the log** | Stops the movement of the log, so that you can read it. |
-| **Clear the log** | Removes all messages from the page. |
-| **Pause reading** | Stops the add-on's own queries. Commands don't work either until you click **Go on reading**. |
-| **Save** | Saves all messages that the page still has, also the hidden ones. |
+| ![Funnel](../images/icons/filter.svg) **Filter** | Opens the menu with the options below. The funnel is blue when you have changed one. |
+| ![Pause symbol](../images/icons/hold.svg) **Hold**<br>![Orange pause symbol](../images/icons/resume.svg) **Resume** | Stops the movement of the log, so that you can read it, or follows the log again. The button is orange while the log is on hold. |
+| ![Trash can](../images/icons/clear.svg) **Clear** | Removes all messages from the page. |
+| ![Dotted arrows for receiving and sending](../images/icons/pause-sending.svg) **Pause sending**<br>![The arrow for sending ends in a cross](../images/icons/resume-sending.svg) **Resume sending** | Lets the add-on only listen, or lets it send again. While it only listens, the button is orange, the values on the page can get old, and commands don't work. Messages under [Send a message](#send-a-message) still go out. |
+| ![Download symbol](../images/icons/save.svg) **Save** | Saves all messages that the page still has, also the hidden ones. |
 | **Save the first messages after the start** | Saves about the first minute after the add-on started. |
 
-The page keeps at most 100,000 messages. At that limit, it drops the oldest 25,000. On a unit with Duo Zone, the page therefore has about the last 40 to 50 minutes. The number next to **Find** shows when the page has dropped messages.
+The **Filter** menu has these options:
+
+| option | effect |
+|---|---|
+| **Fan**, **Display**, **RF Bridge**, **Add-on**, **Other** | Shows or hides the messages from that source. |
+| **Fan to RF Bridge** | Shows the messages between the fan and the RF Bridge too. There are many each second. |
+| **Add-on only** | Shows only the messages of the add-on and their answers. |
+
+The number next to each option tells how many of its messages the page has, whatever you typed in **Find**. The messages between the fan and the RF Bridge count only for **Fan to RF Bridge**, not for their source. The messages for **Add-on only** also count for their source.
+
+The page keeps at most 100,000 messages. At that limit, it drops the oldest 25,000. On a unit with Duo Zone, the page therefore has about the last 40 to 50 minutes. The text next to the **Filter** menu tells when the page has dropped messages.
 
 About once a minute, the log shows three short pieces that say **Broken off**. The RF Bridge then failed to send a message and sent it again. This happens inside the unit, and nothing gets lost.
 
