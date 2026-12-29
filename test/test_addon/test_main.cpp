@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <app_image.h>
 #include <commands.h>
 #include <discovery.h>
 #include <dns_answer.h>
@@ -383,6 +384,24 @@ static void test_dns_answers() {
 	TEST_ASSERT_EQUAL(0, answerDns(std::vector<uint8_t>(600, 1), address).size());
 }
 
+static void test_app_image() {
+	std::vector<uint8_t> app(kAppImageStart);
+	app[0] = 0xE9;
+	app[32] = 0x32, app[33] = 0x54, app[34] = 0xCD, app[35] = 0xAB;
+	TEST_ASSERT_TRUE(isAppImage(app.data(), app.size()));
+	TEST_ASSERT_FALSE(isAppImage(app.data(), app.size() - 1));
+	TEST_ASSERT_FALSE(isAppImage(nullptr, 0));
+	auto bad = app;
+	bad[0] = 'P'; // a zip file
+	TEST_ASSERT_FALSE(isAppImage(bad.data(), bad.size()));
+	bad = app;
+	bad[12] = 9; // the ESP32-S3
+	TEST_ASSERT_FALSE(isAppImage(bad.data(), bad.size()));
+	bad = app;
+	bad[32] = 0x50; // a bootloader
+	TEST_ASSERT_FALSE(isAppImage(bad.data(), bad.size()));
+}
+
 int main() {
 	UNITY_BEGIN();
 	RUN_TEST(test_a_message);
@@ -392,6 +411,7 @@ int main() {
 	RUN_TEST(test_first_messages);
 	RUN_TEST(test_origin);
 	RUN_TEST(test_dns_answers);
+	RUN_TEST(test_app_image);
 	RUN_TEST(test_json);
 	RUN_TEST(test_json_is_valid_utf8);
 	RUN_TEST(test_mqtt_settings);

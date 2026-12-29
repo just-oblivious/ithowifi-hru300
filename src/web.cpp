@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 
+#include <app_image.h>
 #include <esp_app_desc.h>
 #include <esp_heap_caps.h>
 #include <esp_http_server.h>
@@ -501,6 +502,14 @@ esp_err_t postMqtt(httpd_req_t *request) {
 	return reply(request, "200 OK", s.host.empty() ? "MQTT is switched off." : "Stored.");
 }
 
+// Reads a part of the body. 0 or less if nothing comes for too long or the connection is gone.
+int receive(httpd_req_t *request, char *to, size_t size) {
+	int n = HTTPD_SOCK_ERR_TIMEOUT;
+	for (int patience = 5; n == HTTPD_SOCK_ERR_TIMEOUT && patience > 0; patience--)
+		n = httpd_req_recv(request, to, size);
+	return n;
+}
+
 // The body is the firmware itself. Any firmware for the ESP32 is fine, because going back to ithowifi has to work.
 esp_err_t postUpdate(httpd_req_t *request) {
 	if (!isAllowed(request))
@@ -514,24 +523,35 @@ esp_err_t postUpdate(httpd_req_t *request) {
 	if (!target || request->content_len == 0 || request->content_len > target->size)
 		return reply(request, "413 Content Too Large", "The firmware doesn't fit.");
 
+	// The first write erases the start of the previous firmware, so look first at what this is.
+	constexpr size_t kBlock = 4096;
+	const std::unique_ptr<char[]> buffer(new char[kBlock]);
+	size_t left = request->content_len, filled = 0;
+	while (left > 0 && filled < kAppImageStart) {
+		const int n = receive(request, buffer.get() + filled, std::min(left, kBlock - filled));
+		if (n <= 0)
+			return ESP_FAIL;
+		filled += static_cast<size_t>(n);
+		left -= static_cast<size_t>(n);
+	}
+	if (!isAppImage(reinterpret_cast<const uint8_t *>(buffer.get()), filled))
+		return reply(request, "400 Bad Request", "This file isn't firmware for the add-on. Nothing has changed.");
+
 	const bool wasReading = bus::isReading();
 	bus::setReading(false);
+	recovery::checkPreviousAgain();
 	ESP_LOGW(kTag, "update of %u bytes", static_cast<unsigned>(request->content_len));
 	esp_ota_handle_t handle = 0;
 	esp_err_t result = esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES, &handle);
 	const bool begun = result == ESP_OK;
-	const std::unique_ptr<char[]> buffer(new char[4096]);
-	size_t left = request->content_len;
-	int patience = 5;
+	if (begun)
+		result = esp_ota_write(handle, buffer.get(), filled);
 	while (result == ESP_OK && left > 0) {
-		const int n = httpd_req_recv(request, buffer.get(), std::min<size_t>(left, 4096));
-		if (n == HTTPD_SOCK_ERR_TIMEOUT && --patience > 0)
-			continue;
+		const int n = receive(request, buffer.get(), std::min(left, kBlock));
 		if (n <= 0) {
 			result = ESP_ERR_TIMEOUT;
 			break;
 		}
-		patience = 5;
 		result = esp_ota_write(handle, buffer.get(), static_cast<size_t>(n));
 		left -= static_cast<size_t>(n);
 	}

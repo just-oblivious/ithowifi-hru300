@@ -30,11 +30,17 @@ A new firmware is on trial until the user keeps it. The add-on goes back to the 
 - The firmware crashes, and the bootloader supports rollback. The bootloader then switches back at the next start.
 - A firmware that the user kept crashes six times in a row. A start that lasts 5 minutes sets this count back to 0.
 
+After six crashes, the add-on stores the checksum of the firmware that crashed and starts the other one. That firmware stays without a trial, because its trial would end with a return to the crashes. The add-on removes the checksum when the firmware that crashed runs for 5 minutes, or when the user keeps it.
+
 `recovery` counts the starts itself because an update over WiFi doesn't replace the bootloader, and an old bootloader may not support rollback. `/api/info` shows in `bootloader_rollback` whether it does. This is only visible during the first start after an update.
+
+A bootloader with rollback also waits for a confirmation when the add-on returns to a firmware that the user kept earlier. `recovery` gives it at the start of that firmware. Otherwise, the bootloader would reject the firmware at the next start.
 
 An upload overwrites the previous firmware. The add-on refuses an upload during the trial, because the previous firmware is then the only way back.
 
-`/update` accepts every valid ESP32 firmware, so that you can always return to ithowifi.
+`/update` accepts every valid ESP32 firmware, so that you can always return to ithowifi. It checks the start of the file before it erases anything. A bootloader or a file for another chip leaves the previous firmware in place. Damage further on in the file only shows after the upload, and the previous firmware is then gone.
+
+The page offers the previous firmware only if the whole image is valid. `recovery` checks the image when the page first asks for it, and again after an upload.
 
 ### After a crash
 
