@@ -434,6 +434,7 @@ const kUntested = 'Version 10 of the fan\'s firmware is recommended, because the
 const kZones = {house: ['House', ['low', 'medium', 'high', 'auto']], living: ['Living zone', Object.keys(kZoneModes)], sleeping: ['Sleeping zone', Object.keys(kZoneModes)]}
 // Where the last change of a mode or a demand came from.
 const kSetBy = {remote: 'set by a remote', mqtt: 'set over MQTT', web: 'set on the web page', addon: 'set by the add-on'}
+const kValveFault = 'Restarting the unit can help. Otherwise, the valve is broken or isn\'t connected well, and that is work for an installer.'
 const kFaults = {
 	1: ['W01', 'The filter needs cleaning', 'Clean it, and then press "Filter cleaned".'],
 	2: ['W02', 'The filter needs replacing', 'Replace it, and then press "Filter replaced".'],
@@ -443,6 +444,10 @@ const kFaults = {
 	53: ['B03', 'The exhaust sensor is broken', ''],
 	54: ['B04', 'The extract sensor is broken', ''],
 	55: ['B05', 'The supply sensor is broken', ''],
+	56: ['B06', 'The frost valve doesn\'t move', kValveFault],
+	57: ['B07', 'The bypass valve doesn\'t move', kValveFault],
+	58: ['B08', 'The zone valve of the sleeping zone doesn\'t move', kValveFault],
+	59: ['B09', 'The zone valve of the living zone doesn\'t move', kValveFault],
 	101: ['E01', 'The fan has a fault', ''],
 }
 const kOverrides = {

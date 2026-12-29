@@ -680,10 +680,15 @@ void stream(void *) {
 	while (true) {
 		vTaskDelay(pdMS_TO_TICKS(100));
 		const std::string finished = results(); // also without a page, or they would pile up
+		// Before the search for pages. A page that connects in between then gets the whole state the next time.
+		const bool all = newPage.exchange(false);
 		int sockets[CONFIG_LWIP_MAX_SOCKETS];
 		const size_t pages = findPages(sockets);
-		if (!pages)
+		if (!pages) {
+			if (all)
+				newPage = true;
 			continue;
+		}
 		const auto send = [&](std::string text) {
 			if (text.empty())
 				return;
@@ -696,7 +701,6 @@ void stream(void *) {
 				if (httpd_ws_send_data(server, sockets[i], &frame) != ESP_OK)
 					httpd_sess_trigger_close(server, sockets[i]);
 		};
-		const bool all = newPage.exchange(false);
 		if (const int64_t now = esp_timer_get_time(); all || !finished.empty() || now - stateAt >= kStateInterval) {
 			stateAt = now;
 			send(stateChanges(all));

@@ -144,7 +144,12 @@ The `set` topic of a zone takes a JSON object with one or more of these keys:
 | 53 | `B03` | fault of the exhaust sensor |
 | 54 | `B04` | fault of the extract sensor |
 | 55 | `B05` | fault of the supply sensor |
-| 56 to 59 | `B06` to `B09` | fault of a valve |
+| 56 | `B06` | The frost valve doesn't move. |
+| 57 | `B07` | The bypass valve doesn't move. |
+| 58 | `B08` | The zone valve of the sleeping zone doesn't move. |
+| 59 | `B09` | The zone valve of the living zone doesn't move. |
 | 101 | `E01` | fault of the fan |
 
 The unit reports only the most serious one, so a fault hides a filter warning.
+
+The meanings come from chapter 7 of Itho Daalderop's installation manual for the HRU ECO 300 with Duo Zone, 01-03009-006. The manual doesn't list `W03`.

@@ -125,6 +125,16 @@ On 2026-12-29, the firmware also ran in QEMU with these cases:
 | Settings that an earlier version stored | The add-on used them. |
 | **Use ithowifi's WiFi settings** and **Clear all settings of the add-on** | No settings of the add-on came back. |
 
+### The page
+
+These cases also ran in QEMU on 2026-12-29:
+
+| case | result |
+|---|---|
+| Status messages with the faults 56 to 59, and the page in a browser | The page named the valve for each fault. Before the fix, it showed an unknown fault. |
+| New pages, one after another, while another page stayed open | All 106 got the whole state. |
+| The same, with a pause of 30 ms where a new page could be missed | All 95 got the whole state. Before the fix, 19 of 57 didn't. |
+
 ### A power cut while the add-on stores settings
 
 ESP-IDF's code for NVS also ran on a computer, with a simulated flash chip. The power went before each operation on the flash, and halfway through each one, while a value of 60 to 700 bytes replaced another one.
