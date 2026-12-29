@@ -7,12 +7,12 @@ The add-on retains every message except those on `hru300/result`, so a new subsc
 | Topic | Content |
 |---|---|
 | `hru300/availability` | `online` or `offline`. It is `offline` when the add-on isn't connected, or when the fan hasn't reported its status for a minute. |
-| `hru300/device` | the type and the versions of the unit, whether the add-on supports it (`supported`), whether it was tested with this version of the fan's firmware (`tested`), whether the unit has Duo Zone (`duo_zone`), whether it pairs devices or sets up its zones (`setup`), whether the fan reports the positions of the zone valves (`live_valves`), and whether the RF Bridge answers (`bridge_answers`). If it doesn't, the zones and the remotes can be old. |
+| `hru300/device` | the type, the versions, and the features of the unit, see [Device](#device) |
 | `hru300/status` | temperatures, flows, fan speed, valves, faults, counters, and the content of the display, see [Status](#status) |
 | `hru300/zone/house` | mode, demand, and timer of the whole house |
 | `hru300/zone/living`, `hru300/zone/sleeping` | the same for a zone, with its CO₂ level and the position of its valve, only with Duo Zone |
 | `hru300/overrides` | the time left, and the value of each override, or `null` when it is off |
-| `hru300/remotes` | a list of the [remotes and sensors](#remotes-and-sensors) that the unit knows. The add-on reads the list every 5 minutes. A new demand, CO₂ value, or command of a device arrives within seconds. |
+| `hru300/remotes` | a list of the [remotes and sensors](#remotes-and-sensors) that the unit knows |
 | `hru300/settings` | the value and the range of the desired indoor temperature, the only [setting](settings.md) that the add-on publishes |
 | `hru300/result` | the outcome of a command |
 
@@ -29,6 +29,19 @@ The add-on listens to these topics:
 Each takes a message of at most 512 bytes. The add-on refuses a retained command, because it can't tell how old it is. If more than 8 commands arrive at the same moment, it drops the rest without a result. It also drops commands that still wait when it loses the broker, so they don't run later.
 
 Every message from the add-on except `availability` is a JSON object, and `remotes` is a JSON list. A value that the unit doesn't have is `null`.
+
+## Device
+
+| Key | Content |
+|---|---|
+| `type` | `HRU ECO 300` or `unknown` |
+| `hardware`, `firmware` | the versions of the fan's hardware and firmware |
+| `supported` | whether the add-on supports the unit |
+| `tested` | whether the add-on was tested with this version of the fan's firmware |
+| `duo_zone` | whether the unit has Duo Zone |
+| `setup` | whether the unit pairs devices or sets up its zones |
+| `live_valves` | whether the fan reports the positions of the zone valves |
+| `bridge_answers` | whether the RF Bridge answers. If it doesn't, the zones and the remotes can be old. |
 
 ## Status
 
@@ -64,7 +77,7 @@ Every message from the add-on except `availability` is a JSON object, and `remot
 
 ## Remotes and sensors
 
-`hru300/remotes` has an object for each device:
+`hru300/remotes` has an object for each device. The add-on reads the list every 5 minutes, but a new demand, CO₂ value, or command arrives within seconds.
 
 | Key | Values |
 |---|---|
@@ -77,7 +90,9 @@ Every message from the add-on except `availability` is a JSON object, and `remot
 | `signal` | signal strength in dBm |
 | `co2` | ppm |
 | `demand` | 0 to 100 % |
-| `last_command` | the code of the last command from the remote: 1 for low, 2 for medium, 3 for high, 13 for a timer, 24 for auto, and 25 for auto-night. The auto button of an RFT Auto gives 2. This isn't the mode of the zone now, because the mode can also change without the remote. For that, see [Zone](#zone). |
+| `last_command` | the code of the last command from the remote |
+
+The codes for `last_command` are 1 for low, 2 for medium, 3 for high, 13 for a timer, 24 for auto, and 25 for auto-night. The auto button of an RFT Auto gives 2. For the mode of the zone now, see [Zone](#zone), because the mode can also change without the remote.
 
 ithowifi can leave entries of its own remotes in this list. They have IDs close to the end of the MAC address of the add-on.
 
@@ -90,9 +105,11 @@ ithowifi can leave entries of its own remotes in this list. They have IDs close 
 | `timer` | minutes left, 0 without a timer |
 | `co2` | ppm |
 | `valve_open` | 0 to 100 %. Only a patched version of the fan's firmware reports it. |
-| `source` | `null` until the first change that the add-on sees. `addon` when the add-on made the last change of the mode, the demand, or the timer. `remote` when a remote made it, or when the unit did, for example at the end of a timer. A command with the mode or demand that the zone already has isn't a change. |
-| `via` | How the last change by the add-on came in: `mqtt`, or `web` for the add-on's page. `null` when the add-on made it by itself, or when `source` isn't `addon`. |
+| `source` | what made the last change of the mode, the demand, or the timer: `addon`, `remote`, or `null` before the first change |
+| `via` | how the last change by the add-on came in: `mqtt`, or `web` for the add-on's page |
 | `confirmed` | `false` when the unit hasn't confirmed a change by the add-on |
+
+`source` is also `remote` when the unit made the change, for example at the end of a timer. A command with the mode or demand that the zone already has isn't a change. `via` is `null` when the add-on made the change by itself, or when `source` isn't `addon`.
 
 The `set` topic of a zone takes a JSON object with one or more of these keys:
 
@@ -138,12 +155,11 @@ The `set` topic of a zone takes a JSON object with one or more of these keys:
 | 0 | | no fault |
 | 1 | `W01` | The filter needs cleaning. |
 | 2 | `W02` | The filter needs replacing. |
-| 3 | `W03` | unknown warning |
-| 51 | `B01` | fault of the outside sensor |
+| 51 | `B01` | fault of the outside temperature sensor |
 | 52 | `B02` | Fault of the sensor for the outside air that enters the unit. The unit goes into frost protection. |
-| 53 | `B03` | fault of the exhaust sensor |
-| 54 | `B04` | fault of the extract sensor |
-| 55 | `B05` | fault of the supply sensor |
+| 53 | `B03` | fault of the exhaust temperature sensor |
+| 54 | `B04` | fault of the extract temperature sensor |
+| 55 | `B05` | fault of the supply temperature sensor |
 | 56 | `B06` | The frost valve doesn't move. |
 | 57 | `B07` | The bypass valve doesn't move. |
 | 58 | `B08` | The zone valve of the sleeping zone doesn't move. |
@@ -152,4 +168,4 @@ The `set` topic of a zone takes a JSON object with one or more of these keys:
 
 The unit reports only the most serious one, so a fault hides a filter warning.
 
-The meanings come from chapter 7 of Itho Daalderop's installation manual for the HRU ECO 300 with Duo Zone, 01-03009-006. The manual doesn't list `W03`.
+The meanings come from chapter 7 of Itho Daalderop's installation manual for the HRU ECO 300 with Duo Zone, 01-03009-006.

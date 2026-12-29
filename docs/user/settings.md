@@ -20,7 +20,7 @@ Only the desired indoor temperature is available there. First [connect the add-o
 
 In Home Assistant, it is **Desired indoor temperature** on the page of the device **HRU 300**.
 
-Over MQTT, send `{"desired_temperature": 21.5}` to `hru300/settings/set`. The outcome arrives on `hru300/result`. The add-on reads the setting back, so `done` means that the unit has stored the value. If the value is outside the range or between two steps, or if you send another setting, the outcome is `refused` and `reason` tells why.
+Over MQTT, send `{"desired_temperature": 21.5}` to `hru300/settings/set`. The outcome on `hru300/result` is `done` when the unit has stored the value. It is `refused`, with a `reason`, if the value is outside the range or between two steps, or if you send another setting.
 
 ## Changes on the display
 

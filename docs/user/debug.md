@@ -32,15 +32,15 @@ The **Filter** menu has these options:
 | **Fan to RF Bridge** | Shows the messages between the fan and the RF Bridge too. There are many each second. |
 | **Add-on only** | Shows only the messages of the add-on and their answers. |
 
-The number next to each option tells how many of its messages the page has, whatever you typed in **Find**. The messages between the fan and the RF Bridge count only for **Fan to RF Bridge**, not for their source. The messages for **Add-on only** also count for their source.
+The number next to each option is the count of its messages on the page, whatever you typed in **Find**. The messages between the fan and the RF Bridge count only for **Fan to RF Bridge**.
 
-The page keeps at most 100,000 messages. At that limit, it drops the oldest 25,000. On a unit with Duo Zone, the page therefore has about the last 40 to 50 minutes. The text next to the **Filter** menu tells when the page has dropped messages.
+The page keeps at most 100,000 messages. At that limit, it drops the oldest 25,000, and the text next to the **Filter** menu says so. With Duo Zone, the page has about the last 40 to 50 minutes.
 
-About once a minute, the log shows three short pieces that say **Broken off**. The RF Bridge then failed to send a message and sent it again. This happens inside the unit, and nothing gets lost.
+These things look wrong, but they are normal:
 
-A few times a day, the **Log** screen can say that the data line of the bus was held low for about 490 ms. The fan then broke off a message to the display. The unit goes on by itself, so you don't have to do anything.
-
-The add-on and the display use the same address. When the fan answers a question that both have asked, the log can show the answer with the wrong one.
+- About once a minute, the log shows three short pieces that say **Broken off**. The RF Bridge failed to send a message and sent it again.
+- A few times a day, the **Log** screen can say that the data line of the bus was held low for about 490 ms. The fan broke off a message to the display, and the unit goes on by itself.
+- The log can show an answer of the fan with the wrong question. The add-on and the display use the same address, and both had asked.
 
 ## Send a message
 

@@ -44,7 +44,7 @@ The firmware also hides some settings, such as the factory calibration.
 
 ## Minimum ventilation
 
-The unit uses the night minimum for its number of floors, CO₂ sensors, and occupants. "2 CO₂ sensors" means two or more, and "3 occupants" means three or more. Itho calls one sensor "Optima 1", and two or more "Optima 2".
+A night minimum is the lowest demand of the sleeping zone in auto-night. The unit uses the one for its number of floors, CO₂ sensors, and occupants. "2 CO₂ sensors" means two or more, and "3 occupants" means three or more. Itho calls one sensor "Optima 1", and two or more "Optima 2".
 
 | Name | Key | Unit | Can be changed | What it influences |
 |---|---|---|---|---|
@@ -52,18 +52,18 @@ The unit uses the night minimum for its number of floors, CO₂ sensors, and occ
 | Floors | `floors` |  | yes | Chooses between the values for one floor and for two floors. The remotes use it too. |
 | Minimum demand, one floor | `min_demand_1f` | % | yes | Lowest demand in CO₂ control. |
 | Minimum demand, two floors | `min_demand_2f` | % | yes | Lowest demand in CO₂ control. |
-| Night minimum, one floor, 1 CO₂ sensor, 1 occupant | `night_min_1f_o1_1` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, one floor, 1 CO₂ sensor, 2 occupants | `night_min_1f_o1_2` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, one floor, 1 CO₂ sensor, 3 occupants | `night_min_1f_o1_3` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, two floors, 1 CO₂ sensor, 1 occupant | `night_min_2f_o1_1` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, two floors, 1 CO₂ sensor, 2 occupants | `night_min_2f_o1_2` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, two floors, 1 CO₂ sensor, 3 occupants | `night_min_2f_o1_3` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, one floor, 2 CO₂ sensors, 1 occupant | `night_min_1f_o2_1` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, one floor, 2 CO₂ sensors, 2 occupants | `night_min_1f_o2_2` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, one floor, 2 CO₂ sensors, 3 occupants | `night_min_1f_o2_3` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, two floors, 2 CO₂ sensors, 1 occupant | `night_min_2f_o2_1` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, two floors, 2 CO₂ sensors, 2 occupants | `night_min_2f_o2_2` | % | yes | Lowest demand of the sleeping zone in auto-night. |
-| Night minimum, two floors, 2 CO₂ sensors, 3 occupants | `night_min_2f_o2_3` | % | yes | Lowest demand of the sleeping zone in auto-night. |
+| Night minimum, one floor, 1 CO₂ sensor, 1 occupant | `night_min_1f_o1_1` | % | yes | |
+| Night minimum, one floor, 1 CO₂ sensor, 2 occupants | `night_min_1f_o1_2` | % | yes | |
+| Night minimum, one floor, 1 CO₂ sensor, 3 occupants | `night_min_1f_o1_3` | % | yes | |
+| Night minimum, two floors, 1 CO₂ sensor, 1 occupant | `night_min_2f_o1_1` | % | yes | |
+| Night minimum, two floors, 1 CO₂ sensor, 2 occupants | `night_min_2f_o1_2` | % | yes | |
+| Night minimum, two floors, 1 CO₂ sensor, 3 occupants | `night_min_2f_o1_3` | % | yes | |
+| Night minimum, one floor, 2 CO₂ sensors, 1 occupant | `night_min_1f_o2_1` | % | yes | |
+| Night minimum, one floor, 2 CO₂ sensors, 2 occupants | `night_min_1f_o2_2` | % | yes | |
+| Night minimum, one floor, 2 CO₂ sensors, 3 occupants | `night_min_1f_o2_3` | % | yes | |
+| Night minimum, two floors, 2 CO₂ sensors, 1 occupant | `night_min_2f_o2_1` | % | yes | |
+| Night minimum, two floors, 2 CO₂ sensors, 2 occupants | `night_min_2f_o2_2` | % | yes | |
+| Night minimum, two floors, 2 CO₂ sensors, 3 occupants | `night_min_2f_o2_3` | % | yes | |
 
 ## Summer night boost
 
@@ -111,14 +111,16 @@ These settings do nothing without a presence or humidity sensor.
 
 ## Valve drive and radio
 
+An allowed error is how far a valve may be off before a move counts as failed. The unit also uses it for the play in the gears.
+
 | Name | Key | Unit | Can be changed | What it influences |
 |---|---|---|---|---|
 | Frost valve closed position | `frost_valve_closed` | steps | no | Needed to calculate the position of the frost valve. |
 | Extra calibration steps | `valve_extra_steps` | steps | no | How far each valve is driven past its end at a start. |
 | Valve speed | `valve_speed` | steps/s | no | |
 | Valve acceleration | `valve_acceleration` | steps/s² | no | |
-| Allowed error, frost valve | `valve_error_frost` | steps | no | Error before a move counts as failed, and the play in the gears. |
-| Allowed error, bypass | `valve_error_bypass` | steps | no | Error before a move counts as failed, and the play in the gears. |
-| Allowed error, sleeping zone valve | `valve_error_sleeping` | steps | no | Error before a move counts as failed, and the play in the gears. |
-| Allowed error, living zone valve | `valve_error_living` | steps | no | Error before a move counts as failed, and the play in the gears. |
+| Allowed error, frost valve | `valve_error_frost` | steps | no | |
+| Allowed error, bypass | `valve_error_bypass` | steps | no | |
+| Allowed error, sleeping zone valve | `valve_error_sleeping` | steps | no | |
+| Allowed error, living zone valve | `valve_error_living` | steps | no | |
 | Radio setting | `radio_setting` |  | no | The fan passes it to the RF bridge. Its meaning is unknown. |

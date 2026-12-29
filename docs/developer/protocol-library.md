@@ -40,7 +40,7 @@ Commands such as `setMode` return an id. `onResult` reports one of these outcome
 | `refused` | The library sent no change to the unit. |
 | `not_confirmed` | The library got no confirmation, or the unit kept its old value. The command may still have had an effect. |
 
-The client refuses commands for any unit other than an HRU ECO 300. It accepts every version of the fan's firmware, but it was tested only with version 10, which is v3.11.2. Version 10 has a new setting 30, so all later settings have another number in older versions. For those versions, the client therefore ignores settings from 30 up and refuses to write them (`knowsSetting()`). An override of the fan speed needs setting 53, so it isn't available there either.
+The client refuses commands for any unit other than an HRU ECO 300. It accepts every version of the fan's firmware, but it was tested only with version 10, which is v3.11.2. Version 10 has a new setting 30, so all later settings have another number in older versions. For those versions, the client ignores settings from 30 up and refuses to write them (`knowsSetting()`). It also refuses an override of the fan speed there, because that needs setting 53.
 
 The client also refuses overrides and changes of settings until the firmware calls `allowOverridesAndSettings(true)`. On a unit that it knows, the client corrects the modes and demands of the zones by itself.
 
@@ -59,15 +59,15 @@ The add-on shares address `0x80` with the display, so frames for the display arr
 
 ## When the bridge is silent
 
-A message to the bridge has to follow an answer from the bridge to the fan. If the fan asks but gets no answer for 5 s, that moment doesn't come, and the client sets `State::bridgeSilent`. It then skips the readings of the zones and the remotes, and ends every message to the bridge at once instead of trying it 8 times. Otherwise those attempts would keep the client from reading the fan for minutes.
+A message to the bridge has to follow an answer from the bridge to the fan. If the fan asks but gets no answer for 5 s, the client sets `State::bridgeSilent`. It then skips the readings of the zones and the remotes, and ends every message to the bridge at once. With 8 tries for each message, it couldn't read the fan for minutes.
 
-A mode or a timer starts with a reading of the zone or the house, so it ends as `not_confirmed`. Demands, overrides, settings, and resets go only to the fan, so they still work. The client reads the zones again within a second of the first answer.
+Modes and timers then end as `not_confirmed`, because they start with a reading of the zone or the house. Demands, overrides, settings, and resets go only to the fan, so they still work. The client reads the zones again within a second of the first answer.
 
 ## Units without Duo Zone
 
 The fan then polls only node 2, the house. When it has done so for 5 s, the client sets `State::house` but not `State::duoZone`, and refuses commands for the zones.
 
-The fan stores each answer about a node at the register of its own last request, also when it isn't waiting for an answer. After each round it waits for about 0.8 s, but an answer in that pause overwrites its demand and mode. In simulation, the fan then ran at its highest speed. A round starts with a write of the fan's own values, so an answer does no harm there.
+The fan stores each answer about a node at the register of its own last request, also when it isn't waiting for an answer. After each round it waits for about 0.8 s, and an answer in that pause overwrites its demand and mode. The simulated fan then ran at its highest speed. A round starts with a write of the fan's own values, so an answer does no harm there.
 
 ## Silence during pairing
 
@@ -84,34 +84,68 @@ Afterwards the client reads the zones and the list of devices with their names a
 
 ## Procedures that need more than one message
 
-**Modes.** The bridge gets a new mode first and the fan gets the same mode word after it, twice. The fan doesn't confirm a mode, so `done` means that the bridge has it. If both messages to the fan get lost, the fan doesn't follow, as [one simulated house timer](simulation-results.md#a-house-timer-that-the-fan-missed) showed. If the fan refuses a mode, it gives the bridge another one. The client therefore reads the zone at the end, and sends the mode to the fan again after that reading. A zone's mode goes out once more after the next one. The fan ignores a mode word that it already has. If neither message to the fan could leave, because the bus is stuck for example, the outcome is `not_confirmed`, and the client sends the mode after the next reading. A timer of the house is the exception. The fan would start it too late, so you have to set it again.
+### Modes
 
-If the bridge doesn't confirm the mode, the fan still gets it, the outcome is `not_confirmed`, and the client writes it to the bridge again after each reading of the zone. The client stops when a remote has set another mode.
+The bridge gets a new mode first, and the fan gets the same mode word after it, twice. The fan doesn't confirm a mode, so `done` means that the bridge has it. If both messages to the fan get lost, the fan doesn't follow, as [one simulated house timer](simulation-results.md#a-house-timer-that-the-fan-missed) showed.
 
-**Demands.** The bridge refuses to store a demand, so only the fan gets it. The last demand counts, whether it came from the add-on, a remote, or a sensor. There is one exception. After a start, each sensor reports a demand of 0 when the bridge first hears it, and the client then sends the add-on's demand again.
+If the fan refuses a mode, it gives the bridge another one. The client therefore reads the zone at the end, and sends the mode to the fan again after that reading. A zone's mode goes out once more after the next one. The fan ignores a mode word that it already has.
 
-A demand counts only when its message has left. Otherwise the outcome is `not_confirmed`, and the old demand stays. The client tries again after 10 s to give the fan a demand that it has lost, and after 30 s to end a demand that has reached its limit. During zone set-up it sends no demands at all, and does this afterwards.
+In these cases, the outcome is `not_confirmed`:
 
-**Timers of a remote.** Two messages say that a remote has started a timer. The bridge reports the mode of the house or the zone, and the remote reports the minutes. In a recording, the minutes came about a second after the mode. The minutes don't say what they are for, so the client uses them for the house only if the house went to its timer within 5 s of them.
+- **The bridge doesn't confirm the mode.** The fan still gets it. The client writes the mode to the bridge again after each reading of the zone, until a remote has set another mode.
+- **Neither message to the fan could leave**, because the bus is stuck for example. The client sends the mode after the next reading. It doesn't do that for a timer of the house, because the fan would start it too late, so you have to set it again.
 
-**Restart of the fan.** The fan forgets its demands. The real fan puts the zones in auto about 23 s after its first request, so the client sends the demands of the add-on 35 s after the restart. It never sends the fan a mode word that the fan itself gave the bridge, because the fan can have moved on since.
+### Demands
 
-**Overrides.** The fan counts the messages that switch an override on or off, and stops the hold time when a release brings that count to 0. A wrong count can leave an override on forever. After a start the count is -2. The client therefore releases everything before the first override, reads an override before it repeats a write, and checks at the end that the hold time counts down. If the hold time stands still, the client releases every override.
+The bridge refuses to store a demand, so only the fan gets it. The last demand counts, whether it came from the add-on, a remote, or a sensor.
 
-**Valve overrides.** After a start the fan drives its four valves to their end stops, one after another. This took about 45 s in simulation. An override during that time cancels the move of its valve, and the fan then has the wrong position until its next start. The client refuses valve overrides for 90 s after its own start and after each start of the fan that it notices.
+- After a start, each sensor reports a demand of 0 when the bridge first hears it. The client then sends the add-on's demand again.
+- A demand counts only when its message has left. Otherwise the outcome is `not_confirmed`, and the old demand stays.
+- The client tries again after 10 s to give the fan a demand that it has lost, and after 30 s to end a demand that has reached its limit.
+- During zone set-up, the client sends no demands. It does so afterwards.
 
-The client notices a start of the fan when the fan asks for its nodes again. In simulation, this takes 6.8 s, but the fan already answers messages after 1.7 s. To close that gap, the client also looks at how long the fan has asked nothing. In five hours of recordings, the longest pause was 1.22 s.
+### Timers of a remote
+
+Two messages say that a remote has started a timer. The bridge reports the mode of the house or the zone, and the remote reports the minutes. In a recording, the minutes came about a second later. They don't say what they are for, so the client uses them for the house only if the house went to its timer within 5 s of them.
+
+### Restart of the fan
+
+The fan forgets its demands. The real fan puts the zones in auto about 23 s after its first request, so the client sends the demands of the add-on 35 s after the restart. It never sends the fan a mode word that the fan itself gave the bridge, because the fan can have moved on since.
+
+### Overrides
+
+The fan counts the messages that switch an override on or off, and stops the hold time when a release brings that count to 0. A wrong count can leave an override on forever, and after a start the count is -2. The client therefore does the following:
+
+- It releases everything before the first override.
+- It reads an override before it repeats a write.
+- It checks at the end that the hold time counts down. If the hold time stands still, the client releases every override.
+
+### Valve overrides
+
+After a start, the fan drives its four valves to their end stops, one after another. An override during that time cancels the move of its valve, and the fan then has the wrong position until its next start. The client therefore refuses valve overrides for 90 s after its own start and after each start of the fan that it notices. In simulation, the valves took about 45 s.
+
+The client notices a start of the fan when the fan asks for its nodes again. The fan already [answers messages about 5 s earlier](simulation-results.md#a-valve-override-while-the-fan-starts), so the client also looks at how long the fan has asked nothing. In five hours of recordings, the longest pause was 1.22 s.
 
 | Time without a request from the fan | Override of a valve |
 |---|---|
 | more than 1.5 s | The command waits. |
 | more than 4 s | The client refuses it. A command that had already sent something releases all overrides and ends as `not_confirmed`. |
 
-**Filter resets.** The fan counts each message as a cleaning. The client reads the counters before it sends a second one.
+### Filter resets
 
-**Settings.** The fan stores most values without checking them. The client reads the setting first, compares the new value with the range that the fan reports, writes it, and reads it back. A value has to be on a step of the range as well. The range of a fan speed depends on other settings, so the client reads all fan speeds again after it has changed one. It does the same when the display changes a setting in its menu, and reads all settings once an hour.
+The fan counts each message as a cleaning. The client reads the counters before it sends a second one.
 
-**Long readings.** `readSettings` and `readRegisters` need many messages. They read one part at a time and put the rest at the end of the queue, so commands and polls go in between. `readRegisters` asks only for registers that a scan of the real unit has found, because one missing register makes the whole read fail. Each zone has one safe moment in each round of the fan. On the real unit with three devices, `readRegisters` took about a minute, of which the zones took 48 s. Pairing ends both.
+### Settings
+
+The fan stores most values without checking them. The client reads the setting first, compares the new value with the range and the steps that the fan reports, writes it, and reads it back.
+
+The range of a fan speed depends on other settings, so the client reads all fan speeds again after it has changed one. It does the same when the display changes a setting in its menu, and reads all settings once an hour.
+
+### Long readings
+
+`readSettings` and `readRegisters` need many messages. They read one part at a time and put the rest at the end of the queue, so commands and polls go in between. Pairing ends both.
+
+`readRegisters` asks only for registers that a scan of the real unit has found, because one missing register makes the whole read fail. It takes [about a minute with three devices](real-unit-results.md#messages-on-the-bus), because each zone has one safe moment in each round of the fan.
 
 ## What the guard blocks
 
@@ -122,4 +156,4 @@ The guard refuses every message that changes something and that it doesn't know.
 - classes `0x4F35`, `0x4F36`, `0x4F37`, `0x4F40`, and `0x4ABC`, which belong to updates, restarts, and the radio
 - settings and overrides with an unusual length, and more than 16 registers at once
 
-`Client::inject` sends a frame for debugging, also while the client is paused. The frame passes through the same guard and waits for the same moments as every other frame, because a zone that is read at the wrong moment can overwrite a setting of the fan. It goes out once, without retries. `inject` refuses changes of overrides, because the client has to count them. Settings need the same permission as elsewhere.
+`Client::inject` sends a frame for debugging, also while the client is paused. The frame passes through the same guard and waits for the same moments as every other frame, but it goes out once, without retries. `inject` refuses changes of overrides, because the client has to count them. Settings need the same permission as elsewhere.

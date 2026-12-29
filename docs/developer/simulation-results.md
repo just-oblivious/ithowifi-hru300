@@ -58,19 +58,18 @@ Commands that the unit confirmed took 2.7 s on the perfect bus and 3.9 s on the 
 
 ## What the simulation showed
 
-- The override count is -2 after a start of the fan. Releasing everything once sets it to 0.
-- An override of a valve that hasn't finished its calibration after a start cancels that calibration. The fan then has the wrong position for that valve.
+[The protocol library](protocol-library.md#procedures-that-need-more-than-one-message) explains what the simulation showed about the count of overrides, the valves at a start, and modes that the fan refuses. It also showed the following:
+
 - The fan returns negative override temperatures as 32-bit numbers, whatever was written.
-- The fan doesn't confirm a mode. It writes another mode to the bridge if it refuses one.
 - Auto for the house puts both zones in auto only if the house had another mode before.
 - During its start, the fan writes medium and then auto to the bridge. A client that sends the medium back stops the zones from going to auto.
 - After the simulated start, the bridge keeps medium for the house while the fan runs in auto. The fan ignores a first medium for the house then, because it already has that mode. The real unit sets the house to auto 29 seconds after its start.
 
 ### A valve override while the fan starts
 
-The fan answers messages 1.7 s after its start, but it first asks for its nodes after 6.8 s. Until `452c1da`, the library noticed the start only then. An override of a valve in between could skip the calibration of that valve.
+The fan answers messages 1.7 s after its start, but it first asks for its nodes after 6.8 s. Until `452c1da`, the library noticed the start only then, so an override in between could skip the calibration of a valve.
 
-On 2026-12-29, only the simulated fan restarted, right after its last request, while the library went on. An override went out at different moments between 2.5 s before the restart and 7.1 s after it, 10 of them with the old library and 25 with the new one. It was for the frost valve, for the bypass, for both zone valves, or for all four and the outside air temperature.
+On 2026-12-29, only the simulated fan restarted while the library went on. An override went out at different moments between 2.5 s before the restart and 7.1 s after it, 10 of them with the old library and 25 with the new one. It was for the frost valve, for the bypass, for both zone valves, or for all four and the outside air temperature.
 
 | | before | after the fix |
 |---|---|---|
@@ -79,17 +78,15 @@ On 2026-12-29, only the simulated fan restarted, right after its last request, w
 | A valve override reached the fan during its start | 64 | 0 |
 | A valve ended in a wrong position | 20 | 0 |
 
-All 20 wrong positions were on the bad bus, and the library had reported each override as `done`. The bypass was off by half its range, and the living zone valve by 70 %.
+All 20 wrong positions were on the bad bus, and the library had reported each override as `done`. The bypass was off by half its range, and the living zone valve by 70 %. The simulated sleeping zone valve starts close to its end stop, so a skipped calibration of that valve hardly shows in this test.
 
-The moment at which the fan gets the override decides. An override that arrived in the first 6.7 s did no harm. One that arrived after about 6.9 s, but before the turn of its valve, skipped the calibration. The library refused new overrides by then, but a command that was already running went on. Lost messages delayed such commands until after the 6.9 s, so the perfect bus had no wrong positions.
-
-The simulated sleeping zone valve starts close to its end stop, so a skipped calibration of that valve hardly shows in this test.
+Only an override that arrived after about 6.9 s, but before the turn of its valve, skipped the calibration. The library refused new overrides by then, but lost messages had delayed commands that were already running.
 
 ### A house timer that the fan missed
 
-The library sends each mode to the fan twice, because the fan doesn't confirm it. On one bad bus, both copies of a house timer got lost. The result was `done` and the state showed the timer, but the fan stayed at 815 rpm. It was still at that speed 20 s later.
+The library sends each mode to the fan twice, because the fan doesn't confirm it. On one bad bus, both copies of a house timer got lost. The result was `done` and the state showed the timer, but the fan was still at 815 rpm 20 s later.
 
-The library of 2026-12-26 did the same with these faults on the bus, so the later changes didn't cause it. The bad bus loses 15 % of the messages. On the real unit, 6 of 64,167 messages got no answer in 14.7 hours, so there it is far less likely that both copies get lost.
+The library of 2026-12-26 did the same with these faults on the bus, so the later changes didn't cause it. On the real unit it is far less likely, because only 6 of 64,167 messages got no answer there in 14.7 hours. The bad bus loses 15 %.
 
 ## The firmware with the simulated fan
 

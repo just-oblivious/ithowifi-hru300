@@ -53,4 +53,4 @@ If an automation sets the demand, set a limit, so that the unit doesn't keep the
 1. Make the automation send the demand again every few minutes, also when it hasn't changed.
 2. On the add-on's page, open **MQTT**, enter the number of minutes after which a demand ends under **Time limit**, and click **Store**. Choose at least twice the time between two messages.
 
-The unit forgets a demand when it loses power. The add-on sends the demand again within two minutes after the power is back, but only if the demand was at least 30 seconds old. A limit starts again at that moment. The add-on doesn't send a mode again. The unit starts in auto.
+When the unit loses power, it forgets the demand and starts in auto. The add-on doesn't send a mode again. It sends the demand again within two minutes after the power is back, if the demand was at least 30 seconds old. A limit then starts again.

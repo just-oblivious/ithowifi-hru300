@@ -30,9 +30,7 @@ A value that you enter this way ends after 10 minutes. The two sections below ha
 
 ## Keep the unit running with a broken sensor
 
-The unit can't work normally without some of its sensors. If the sensor for the outside air breaks, the unit sees extreme cold. It shows `B02`, goes into frost protection, and doesn't cool the house in summer. After about 24 hours, it slows the fan down to its lowest speed.
-
-An override with the temperature from another sensor brings the unit back to normal. On a real unit, the fan used the new value after about 6 seconds, `B02` went away, and heat recovery started. When the override ends, the fault comes back.
+If the sensor for the outside air breaks, the unit shows `B02` and goes into frost protection. It then doesn't cool the house in summer, and after about 24 hours it slows the fan down to its lowest speed. An override with the temperature from another sensor brings the unit back to normal. When the override ends, the fault comes back.
 
 | Broken sensor | Override | What the unit uses it for | Where to measure instead |
 |---|---|---|---|
@@ -41,9 +39,7 @@ An override with the temperature from another sensor brings the unit back to nor
 | Supply air, `B05` | `supply_temperature` | the position of the bypass | in the supply duct, after the unit |
 | Outside sensor, `B01` | `outside_temperature` | little, so an override is rarely needed | outside in the shade |
 
-Only the override of the outside air that enters the unit was tested on a real unit. The others were tested only in simulation.
-
-A broken sensor doesn't always cause a fault. In simulation, the supply temperature stayed at exactly 22 °C with a broken wire. The temperature of the outside sensor stayed at exactly 10 °C, and it does the same on a real unit.
+Only the override of the outside air that enters the unit was tested on a real unit. The fan used the new value after about 6 seconds. The others were tested only in simulation.
 
 **Warning:** Always send a temperature that you measure. With a fixed mild value, such as 10 °C, the unit never protects its heat exchanger against frost.
 
@@ -68,11 +64,11 @@ actions:
       payload: "{{ {'intake_temperature': (states('sensor.outside_temperature') | float - 1) | round(1)} | tojson }}"
 ```
 
-- The automation sends a temperature that is 1 °C lower than the measured one. Frost protection then starts a little early instead of too late.
-- If your sensor stops reporting, the conditions are false. The override ends within 10 minutes, and the unit goes back to frost protection. The same happens if Home Assistant stops.
+- The automation sends 1 °C less than the measured temperature, so that frost protection starts a little early instead of too late.
+- If your sensor or Home Assistant stops, the override ends within 10 minutes, and the unit goes back to frost protection.
 - Some sensors report only when the temperature changes. If the override ends in steady weather, raise the hour in the second condition.
 
-The override is a workaround, so plan the repair. The broken sensor for the outside air is also part of the probe that measures the supply flow. **Supply flow** can therefore stay wrong while the override is on. After the repair, switch the automation off and press **Release overrides**.
+The override is a workaround, so plan the repair. Until then, **Supply flow** can stay wrong, because the broken sensor is also part of the probe that measures it. After the repair, switch the automation off and press **Release overrides**.
 
 ## Operate the bypass by hand
 
@@ -80,9 +76,9 @@ The bypass leads the extract air around the heat exchanger. At 0 %, all extract 
 
 Normally, the unit moves the bypass itself. You can do it by hand in these cases:
 
-- **Cool the house on a summer night.** The unit cools only when the house is warmer than the desired indoor temperature and the outside air isn't colder than **Minimum outside temperature for cooling**. It also waits a number of hours first. Open the bypass if you don't want to wait for that.
-- **Keep the warmth inside.** On a sunny day in spring, the unit can start to cool while you want to save the warmth for the night. Close the bypass to keep heat recovery on.
-- **Check the bypass.** The unit counts the steps of the motor and doesn't measure where the valve is, so a stuck bypass still seems to move. Open the bypass and watch **Supply temperature**. It has to move toward **Outside air temperature**.
+- **Cool the house on a summer night.** The unit cools only above the desired indoor temperature, with outside air above **Minimum outside temperature for cooling**, and after a delay of some hours. Open the bypass if you don't want to wait for that.
+- **Keep the warmth inside.** Close the bypass if the unit starts to cool on a sunny day in spring, and you want to save the warmth for the night.
+- **Check the bypass.** Open the bypass and watch **Supply temperature**. It has to move toward **Outside air temperature**. The unit only counts the steps of the motor, so a stuck bypass still seems to move.
 
 If you want another behavior every day, change the [settings for the temperature and the bypass](settings-list.md#temperature-and-bypass) instead. The unit keeps those without Home Assistant.
 

@@ -2,8 +2,6 @@
 
 You need an ithowifi add-on with the I2C sniffer, connected to an Itho Daalderop HRU ECO 300. The README lists the [supported units](../../README.md#supported-units). The firmware uses the WiFi settings of ithowifi and doesn't change ithowifi's files or settings.
 
-This version reads the unit and can publish the values to [MQTT and Home Assistant](mqtt.md). It can also set [modes, demands, and timers](zones.md) and [reset the filter warning](filter-and-faults.md). If you allow it, it can set [overrides](overrides.md) and [settings](settings.md) too.
-
 If you use ithowifi with Home Assistant, first read [Move Home Assistant from ithowifi](move-home-assistant.md).
 
 ## Install
@@ -15,23 +13,21 @@ If you use ithowifi with Home Assistant, first read [Move Home Assistant from it
 
 If you do nothing, the add-on goes back to ithowifi after 15 minutes. It also goes back if the new firmware keeps crashing.
 
+To use the unit in Home Assistant, [connect the add-on to MQTT](mqtt.md).
+
 ## Protect the page with a password
 
 Without a password, everyone on your network can use the page. You can set one during the first start, or later under **Password**. It protects everything on the page, including firmware uploads. MQTT doesn't use it, because your broker has its own login.
 
 The connection to the add-on isn't encrypted, so choose a password that you use nowhere else.
 
-If you forget the password:
+**Warning:** Don't press the **Fail safe** button while ithowifi starts. ithowifi then erases its settings.
+
+If you forget the password of this firmware:
 
 1. Hold the **Fail safe** button on the board while the add-on starts, until the page opens. The page then asks for no password until the next restart.
 2. Open the page and set a new password under **Password**. The old password isn't needed.
 3. Restart the add-on under **Firmware**.
-
-Read the warning about this button at the end of this page first.
-
-## Read the unit
-
-The add-on asks the unit for all its values. After about half a minute, the page shows them. To let the add-on only listen for a while, open **Debug** and click ![Dotted arrows for receiving and sending](../images/icons/pause-sending.svg) **Pause sending**. After a restart it sends again.
 
 ## Change the network or the name
 
@@ -60,5 +56,3 @@ The add-on starts an access point when it has no WiFi connection for a minute. W
 3. Under **WiFi**, choose your network, enter its password, and click **Store and restart**. If your network isn't in the list, choose **Another network…** and type its name.
 
 You can also start the access point yourself. Hold the **Fail safe** button on the board while the add-on starts. Some boards call it **Fail save** or **default**. The add-on finds the ventilation unit again within 10 seconds after you let go.
-
-**Warning:** Don't press that button while ithowifi starts. ithowifi then erases its settings.

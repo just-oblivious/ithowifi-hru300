@@ -1,6 +1,6 @@
 # How the firmware works
 
-This version shows the state of the unit, the log, and every message on the I2C bus, and it publishes the state to an MQTT broker. It can change modes, demands, timers, overrides, and settings in the unit, and reset the counters of the filter and the faults.
+This page describes the code in `src`, and the parts of `lib/addon` that it uses. [The protocol library](protocol-library.md) describes `lib/hru300`.
 
 ## The order of the start
 
@@ -15,9 +15,9 @@ This version shows the state of the unit, the log, and every message on the I2C 
 7. `login` reads the password of the page.
 8. `web` serves the page and accepts updates.
 
-The bus comes before the network because the fan and the add-on start at the same moment after a power cut. The first messages are over by the time that WiFi connects. `bus_task` keeps them in a buffer of 40 kB, which holds about a minute. `/api/bus/first` returns them.
+The bus comes before the network because the fan and the add-on start at the same moment after a power cut. The first messages are over by the time that WiFi connects. `bus_task` therefore keeps about the first minute in a buffer of 40 kB, and `/api/bus/first` returns it.
 
-After a power cut, the add-on sends nothing until the fan asks the display for its nodes, which is about 6.4 s after the start. In a test with queries from the first second, the display missed the fan's first call and answered the second one, a second later. Without a sign of the fan, the add-on starts after 15 s.
+After a power cut, the add-on sends nothing until the fan asks the display for its nodes. Queries before that moment made the display [miss the fan's first call](real-unit-results.md#results). Without a sign of the fan, the add-on starts after 15 s.
 
 ## Recovery
 
@@ -30,17 +30,19 @@ A new firmware is on trial until the user keeps it. The add-on goes back to the 
 - The firmware crashes, and the bootloader supports rollback. The bootloader then switches back at the next start.
 - A firmware that the user kept crashes six times in a row. A start that lasts 5 minutes sets this count back to 0.
 
-After six crashes, the add-on stores the checksum of the firmware that crashed and starts the other one. That firmware stays without a trial, because its trial would end with a return to the crashes. The add-on removes the checksum when the firmware that crashed runs for 5 minutes, or when the user keeps it.
+After six crashes, the add-on stores the checksum of the firmware that crashed and starts the other one without a trial. A trial would end with a return to the crashes. The add-on removes the checksum when the firmware that crashed runs for 5 minutes, or when the user keeps it.
 
-`recovery` counts the starts itself because an update over WiFi doesn't replace the bootloader, and an old bootloader may not support rollback. `/api/info` shows in `bootloader_rollback` whether it does. This is only visible during the first start after an update.
+`recovery` counts the starts itself because an update over WiFi doesn't replace the bootloader, and an old bootloader may not support rollback. `bootloader_rollback` in `/api/info` shows whether it does, but only during the first start after an update.
 
 A bootloader with rollback also waits for a confirmation when the add-on returns to a firmware that the user kept earlier. `recovery` gives it at the start of that firmware. Otherwise, the bootloader would reject the firmware at the next start.
 
-An upload overwrites the previous firmware. The add-on refuses an upload during the trial, because the previous firmware is then the only way back.
+### Uploads
 
-`/update` also accepts other firmware for the ESP32, so that you can return to ithowifi. The firmware has to be built with ESP-IDF 3.3 or later, because `/update` looks for the app description that ESP-IDF adds since that version. `/update` checks the start of the file before it erases anything. A bootloader or a file for another chip leaves the previous firmware in place. Damage further on in the file only shows after the upload, and the previous firmware is then gone.
-
-The page offers the previous firmware only if the whole image is valid. `recovery` checks the image when the page first asks for it, and again after an upload.
+- The add-on refuses an upload during the trial. An upload overwrites the previous firmware, which is then the only way back.
+- `/update` also accepts other firmware for the ESP32, so that you can return to ithowifi. The firmware has to be built with ESP-IDF 3.3 or later, because `/update` looks for the app description that ESP-IDF adds since that version.
+- `/update` checks the start of the file before it erases anything. A bootloader or a file for another chip leaves the previous firmware in place.
+- Damage further on in the file only shows after the upload, and the previous firmware is then gone.
+- The page offers the previous firmware only if the whole image is valid. `recovery` checks the image when the page first asks for it, and again after an upload.
 
 ### After a crash
 
@@ -56,31 +58,33 @@ xtensa-esp32-elf-addr2line -pfiaC -e firmware.elf <addresses>
 
 `publish` is a task of its own, because a message can take seconds to leave on a bad network. The bus task only marks which parts of the state have changed. `publish` builds the JSON of those parts and sends it if it differs from the last message.
 
-`lib/addon/src/discovery.cpp` holds the entities for Home Assistant. Each has its own retained message. After every connection the add-on goes through the list every 10 seconds and sends what is new, because the unit reports some values only after a while. An entity that has been published stays, also when its value is empty later.
+`lib/addon/src/discovery.cpp` holds the entities for Home Assistant, each with its own retained message. After every connection the add-on goes through the list every 10 seconds and sends what is new, because the unit reports some values only after a while. A published entity stays, also when its value is empty later.
 
 When the user changes the broker, the base topic, or the discovery prefix, the add-on first removes its old messages from the broker.
 
-The MQTT client's own task has little stack, so it only puts a command in a queue. `publish` parses the command, gives it to the library, and reports the result when the library is done. When the connection ends, the add-on empties the queue. Otherwise a command could run hours later, after the next connection. `lib/addon/src/commands.cpp` checks the keys, and the library checks the values.
+The MQTT client's own task has little stack, so it only puts a command in a queue. `publish` parses the command, gives it to the library, and reports the result. When the connection ends, the add-on empties the queue, so that a command can't run hours later. `lib/addon/src/commands.cpp` checks the keys, and the library checks the values.
 
 cJSON calls itself for each level of nesting, and its default limit of 1000 levels takes more stack than any task has. `CMakeLists.txt` therefore sets `CJSON_NESTING_LIMIT` to 8.
 
 ## The access point and your own network
 
-Without a connection, the add-on tries your network every 15 seconds. Each attempt interrupts the access point. While a device uses the access point, the add-on therefore tries only every 5 minutes. It doesn't stop trying, because a phone can join the access point by itself and stay there.
+Without a connection, the add-on tries your network every 15 seconds, and each attempt interrupts the access point. While a device uses the access point, the add-on tries only every 5 minutes. It doesn't stop trying, because a phone can join the access point by itself and stay there.
 
 ## The page opens by itself on the access point
 
-A phone that joins a network asks for a known website, to find out if there is internet. While the access point is on, `network` answers every DNS query there with `192.168.4.1`. `web` sends requests for other websites on to the page. The phone then shows the page in a window of its own. That window closes when the add-on restarts.
+A phone that joins a network asks for a known website, to find out if there is internet. On the access point, `network` answers every DNS query with `192.168.4.1`, and `web` sends requests for other websites on to the page. The phone then shows the page in a window of its own, which closes when the add-on restarts.
 
-Both work only on the access point. The add-on doesn't answer DNS queries on your own network. A request for another website still can't change anything, because every command needs the add-on's address or name in its `Host` header.
+The add-on doesn't do this on your own network. A request for another website still can't change anything, because every command needs the add-on's address or name in its `Host` header.
 
 ## ithowifi's data stays intact
 
 The partition table is the same as ithowifi's. The firmware reads the WiFi settings from `wifi.json` in ithowifi's file system, which it opens read-only. Its own values are in the NVS namespace `hru300`.
 
-The WiFi settings are one string in there, and the MQTT settings are another one. `lib/addon/src/record.cpp` packs and unpacks them. If a write fails or the power goes, the old settings are still complete. Separate values would then mix, and the add-on could send the old password to a new broker. Don't use a blob for this. When NVS in ESP-IDF 5.5.0 replaces a blob, a power cut at the wrong moment [loses the old and the new one](simulation-results.md#a-power-cut-while-the-add-on-stores-settings).
+The WiFi settings are one string in there, and the MQTT settings are another one. `lib/addon/src/record.cpp` packs and unpacks them. If a write fails or the power goes, the old settings are still complete. With separate values, the add-on could send the old password to a new broker.
 
-Earlier versions stored each setting as a value of its own. The firmware still reads those, until you store new settings. It doesn't remove them then. An earlier version therefore starts with the settings from before that change.
+Don't use a blob for this. When NVS in ESP-IDF 5.5.0 replaces a blob, a power cut at the wrong moment [loses the old and the new one](simulation-results.md#a-power-cut-while-the-add-on-stores-settings).
+
+Earlier versions stored each setting as a value of its own. The firmware reads those until you store new settings, and then leaves them in place. An earlier version therefore starts with the settings from before that change.
 
 Three defaults of ESP-IDF would write to the shared NVS partition or erase it. The firmware turns them off:
 
@@ -92,17 +96,40 @@ Three defaults of ESP-IDF would write to the shared NVS partition or erase it. T
 
 The fan, the display, and the add-on all send as masters. The add-on needs to see every message, also those that aren't for it.
 
+### The sniffer
+
 The board has two extra pins for that. `sniffer` gets an interrupt at a start condition and then follows both lines until the stop condition. A long message keeps core 1 busy for up to 8 ms, so everything else runs on core 0. The interrupt handler uses only RAM, because the flash chip isn't available during a flash write.
 
-If the clock stands still for 2 ms, the handler stops and waits for the next edge. It also stops after 100 ms of messages without a pause. If it stayed longer than 300 ms, the interrupt watchdog would restart the add-on. `/api/info` counts in `held` how often the handler stopped with the data line low, and in `cut` how often it stopped after 100 ms. The log shows how long something held the data line low, if that took more than 50 ms. On the real unit, this [happens a few times a day](real-unit-results.md#the-data-line-stays-low-for-half-a-second).
+If the handler ran longer than 300 ms, the interrupt watchdog would restart the add-on. The handler therefore stops in these cases:
+
+- **The clock stands still for 2 ms.** The handler then waits for the next edge. `held` in `/api/info` counts how often the data line was low at that moment.
+- **Messages go on for 100 ms without a pause.** `cut` in `/api/info` counts these.
+
+The log shows how long something held the data line low, if that took more than 50 ms. On the real unit, this [happens a few times a day](real-unit-results.md#the-data-line-stays-low-for-half-a-second).
+
+### The sender
 
 `sender` drives the I2C peripheral itself. The driver of ESP-IDF 5.5 sends clock pulses when it finds the bus busy, and those would damage a message between the fan and the display. `sender` never sends while the bus is busy. After a collision it resets only its own peripheral.
 
-`bus_task` gives every message to the [protocol library](protocol-library.md). The library and `Bus::send()` both check whether the add-on may change something. To a unit that the firmware doesn't know, only queries and reads pass. To a known unit, the registers of the house and the zones and the resets of the filter and the faults also pass. Overrides and changes of settings need the permission of the user as well. `bus::allowControl()` stores that permission and gives it to the library with `allowOverridesAndSettings()`. The filter resets have the message class of the service menus, where even a query can change something. `mayLeave()` therefore compares them byte by byte and stops everything else in that class.
+### What the add-on may send
 
-The add-on gets its power from the fan, so a power cut erases the memory of both. `keepDemands()` therefore stores the demands of the add-on in the NVS number `demands`, one byte for each zone. It looks every 15 s and stores a demand that is the same twice in a row, which saves writes to the flash. After a power cut it waits 90 s before it sends the demands, because each CO₂ sensor reports a demand of 0 when the bridge first hears it. After another restart it waits 10 s. If a message with a demand fails, it tries again every 15 s, up to 20 times, and keeps the stored demand until then.
+`bus_task` gives every message to the [protocol library](protocol-library.md). The library and `Bus::send()` both check whether the add-on may change something:
+
+- To a unit that the firmware doesn't know, only queries and reads pass.
+- To a known unit, the registers of the house and the zones and the resets of the filter and the faults also pass.
+- Overrides and changes of settings need the permission of the user as well. `bus::allowControl()` stores that permission and gives it to the library with `allowOverridesAndSettings()`.
+
+The filter resets have the message class of the service menus, where even a query can change something. `mayLeave()` therefore compares them byte by byte and stops everything else in that class.
 
 The add-on starts with queries after every restart. ![Dotted arrows for receiving and sending](../images/icons/pause-sending.svg) **Pause sending** on the **Debug** screen stops them.
+
+### Demands after a power cut
+
+The add-on gets its power from the fan, so a power cut erases the memory of both. `keepDemands()` therefore stores the demands of the add-on in the NVS number `demands`, one byte for each zone.
+
+- It looks every 15 s and stores a demand that is the same twice in a row, which saves writes to the flash.
+- After a power cut it waits 90 s before it sends the demands, because each CO₂ sensor reports a demand of 0 when the bridge first hears it. After another restart it waits 10 s.
+- If a message with a demand fails, it tries again every 15 s, up to 20 times, and keeps the stored demand until then.
 
 ## The web server
 
@@ -145,11 +172,11 @@ Every page gets the same objects, so a page ignores results with an unknown `id`
 
 A browser closes a websocket that receives invalid UTF-8. `quoted()` in `lib/hru300/src/json.cpp` therefore replaces it with U+FFFD. Use that function for every text that comes from outside, such as the payload of an MQTT command.
 
-After 2 seconds without news, the add-on sends an empty object. An add-on that restarts, or loses its power or WiFi, doesn't close the connection, and a page that only listens doesn't notice that. The page therefore takes the connection for lost after 8 seconds without a message, shows a warning, and connects again. Until that works, the whole page is dim and takes no input. It doesn't count the seconds of its own firmware upload, because the add-on sends nothing then.
+After 2 seconds without news, the add-on sends an empty object. An add-on that restarts, or loses its power or WiFi, doesn't close the connection. The page therefore takes the connection for lost after 8 seconds without a message, shows a warning, and connects again. Until that works, the whole page is dim and takes no input. The page doesn't count the seconds of its own firmware upload, because the add-on sends nothing then.
 
-A page has three commands that MQTT doesn't have. `settings/read` reads all settings of the unit again. `registers/read` reads the registers of the RF bridge for `/api/registers`. Both ignore their payload.
+Three commands don't exist over MQTT. `settings/read` reads all settings of the unit again, and `registers/read` reads the registers of the RF bridge for `/api/registers`. Both ignore their payload.
 
-`inject` sends a message on the bus for debugging. Its payload is the message in hexadecimal without the checksum, such as `8280A4010400`. It works only after `{"injection": true}`, which every restart switches off, and it passes the same checks as every other message.
+The third one, `inject`, sends a message on the bus for debugging. Its payload is the message in hexadecimal without the checksum, such as `8280A4010400`. It passes the same checks as every other message, and works only after `{"injection": true}`, which every restart switches off.
 
 The page decodes the messages itself. The add-on only sends the bytes.
 

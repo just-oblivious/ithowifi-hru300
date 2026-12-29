@@ -8,7 +8,7 @@ This is an independent project. Itho Daalderop and NRG.Watch don't make or suppo
 
 ![The Unit page of the add-on: a drawing of the air through the unit with temperatures and flows, the display of the unit, the remotes and sensors, and the controls for the house and both zones](docs/images/unit.png)
 
-The add-on has its own web page, here with a simulated unit with Duo Zone.
+The add-on has its own web page, with a diagram of the unit, its settings, and a log of the messages inside the unit. The picture shows a simulated unit with Duo Zone.
 
 ## What you get in Home Assistant
 
@@ -41,8 +41,6 @@ actions:
     data:
       option: "{{ trigger.id }}"
 ```
-
-The add-on also has its own web page, with a diagram of the unit, its settings, and a log of the messages inside the unit.
 
 ## What you need
 
@@ -127,12 +125,6 @@ This project exists thanks to the [ithowifi project](https://github.com/arjenhie
 
 ## AI assistance
 
-This project was created with AI assistance from Claude. The code was checked against how the unit really behaves:
+This project was created with AI assistance from Claude. The knowledge about the unit comes from the ithowifi project, research of the firmware, and recordings of the messages inside the unit. The code was checked with unit tests, in simulation, and on one HRU ECO 300 with Duo Zone.
 
-- **Firmware research:** The behavior of the unit comes from the ithowifi project, research of the firmware, and recordings of the messages inside the unit.
-- **Bus sniffing:** On a real unit, the add-on recorded 326,000 messages in three hours. Recordings of pairing sessions were also played back into the protocol code.
-- **Simulation:** The protocol code ran in a simulation of the unit. The tests included lost and damaged messages. The whole firmware of the add-on also ran in simulation, with MQTT and Home Assistant.
-- **Unit tests:** The message handling, the checks on outgoing messages, and the retries have tests that run without hardware.
-- **Real unit:** Updates, the return to ithowifi, the first-time setup, power cuts, modes, demands, timers, a sensor override, and a change of a setting were tried on an HRU ECO 300 with Duo Zone. The longest completed run without a restart took 24 hours. A later version crashed once after four and a half hours, and that is fixed.
-
-Not everything has been tried on a real unit. See the [results on the real unit](docs/developer/real-unit-results.md) and the [simulation results](docs/developer/simulation-results.md).
+Not everything has been tried on a real unit. The [results on the real unit](docs/developer/real-unit-results.md) and the [simulation results](docs/developer/simulation-results.md) list what was tested, including what went wrong.
