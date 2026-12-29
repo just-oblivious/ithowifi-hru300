@@ -38,7 +38,7 @@ A bootloader with rollback also waits for a confirmation when the add-on returns
 
 An upload overwrites the previous firmware. The add-on refuses an upload during the trial, because the previous firmware is then the only way back.
 
-`/update` accepts every valid ESP32 firmware, so that you can always return to ithowifi. It checks the start of the file before it erases anything. A bootloader or a file for another chip leaves the previous firmware in place. Damage further on in the file only shows after the upload, and the previous firmware is then gone.
+`/update` also accepts other firmware for the ESP32, so that you can return to ithowifi. The firmware has to be built with ESP-IDF 3.3 or later, because `/update` looks for the app description that ESP-IDF adds since that version. `/update` checks the start of the file before it erases anything. A bootloader or a file for another chip leaves the previous firmware in place. Damage further on in the file only shows after the upload, and the previous firmware is then gone.
 
 The page offers the previous firmware only if the whole image is valid. `recovery` checks the image when the page first asks for it, and again after an upload.
 

@@ -609,7 +609,7 @@ void Client::watchTimers() {
 		if (!left)
 			house.timerEnd = 0;
 	}
-	if (state_.pairing || state_.inSetup())
+	if (state_.pairing || state_.inSetup() || paused_) // nothing takes these jobs from the queue during a pause
 		return;
 	// The demand stays until the fan has got the message, so this comes back if that fails.
 	for (uint8_t node = node::kHouse; node <= node::kSleeping; node++)

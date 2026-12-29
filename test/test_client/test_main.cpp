@@ -813,6 +813,27 @@ static void test_no_demand_during_zone_set_up() {
 	TEST_ASSERT_EQUAL(1, u.countSent(reportRegisters(node::kLiving, living)));
 }
 
+static void test_demand_limit_while_paused() {
+	Unit u;
+	u.start();
+	u.run(5);
+	const Register none[] = {{reg::kDemand, 0}};
+	u.client.setDemandLimit(30 * kSecond);
+	expect(Outcome::Sent, u.outcome(u.client.setDemand(node::kLiving, 45)));
+	u.client.pause(true);
+	u.run(20 * 60);
+	TEST_ASSERT_EQUAL(45, u.client.ownDemand(node::kLiving).value_or(0));
+	TEST_ASSERT_EQUAL(0, u.countSent(reportRegisters(node::kLiving, none)));
+
+	// The end of the demand didn't fill the queue, and it comes after the pause.
+	const uint32_t id = u.client.setMode(node::kLiving, ModeCode::High);
+	u.client.pause(false);
+	expect(Outcome::Done, u.outcome(id));
+	u.run(10);
+	TEST_ASSERT_FALSE(u.client.ownDemand(node::kLiving).has_value());
+	TEST_ASSERT_EQUAL(2, u.countSent(reportRegisters(node::kLiving, none)));
+}
+
 static void test_timer_of_a_remote() {
 	for (const bool minutesFirst : {false, true}) {
 		Unit u;
@@ -876,6 +897,7 @@ int main() {
 	RUN_TEST(test_nothing_counts_as_sent_on_a_stuck_bus);
 	RUN_TEST(test_house_timer_on_a_stuck_bus);
 	RUN_TEST(test_no_demand_during_zone_set_up);
+	RUN_TEST(test_demand_limit_while_paused);
 	RUN_TEST(test_timer_of_a_remote);
 	RUN_TEST(test_a_new_device_on_the_node_of_an_old_one);
 	RUN_TEST(test_waits_for_the_fan_after_a_power_cut);

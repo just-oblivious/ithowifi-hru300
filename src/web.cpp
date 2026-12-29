@@ -510,7 +510,8 @@ int receive(httpd_req_t *request, char *to, size_t size) {
 	return n;
 }
 
-// The body is the firmware itself. Any firmware for the ESP32 is fine, because going back to ithowifi has to work.
+// The body is the firmware itself. It doesn't have to be this one, because going back to ithowifi has to work. But it needs the
+// description of the app that ESP-IDF adds since version 3.3.
 esp_err_t postUpdate(httpd_req_t *request) {
 	if (!isAllowed(request))
 		return ESP_OK;
