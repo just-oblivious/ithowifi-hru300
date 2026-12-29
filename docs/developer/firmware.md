@@ -60,9 +60,13 @@ xtensa-esp32-elf-addr2line -pfiaC -e firmware.elf <addresses>
 
 When the user changes the broker, the base topic, or the discovery prefix, the add-on first removes its old messages from the broker.
 
-The MQTT client's own task has little stack, so it only puts a command in a queue. `publish` parses the command, gives it to the library, and reports the result when the library is done. `lib/addon/src/commands.cpp` checks the keys, and the library checks the values.
+The MQTT client's own task has little stack, so it only puts a command in a queue. `publish` parses the command, gives it to the library, and reports the result when the library is done. When the connection ends, the add-on empties the queue. Otherwise a command could run hours later, after the next connection. `lib/addon/src/commands.cpp` checks the keys, and the library checks the values.
 
 cJSON calls itself for each level of nesting, and its default limit of 1000 levels takes more stack than any task has. `CMakeLists.txt` therefore sets `CJSON_NESTING_LIMIT` to 8.
+
+## The access point and your own network
+
+Without a connection, the add-on tries your network every 15 seconds. Each attempt interrupts the access point. While a device uses the access point, the add-on therefore tries only every 5 minutes. It doesn't stop trying, because a phone can join the access point by itself and stay there.
 
 ## The page opens by itself on the access point
 
@@ -73,6 +77,10 @@ Both work only on the access point. The add-on doesn't answer DNS queries on you
 ## ithowifi's data stays intact
 
 The partition table is the same as ithowifi's. The firmware reads the WiFi settings from `wifi.json` in ithowifi's file system, which it opens read-only. Its own values are in the NVS namespace `hru300`.
+
+The WiFi settings are one string in there, and the MQTT settings are another one. `lib/addon/src/record.cpp` packs and unpacks them. If a write fails or the power goes, the old settings are still complete. Separate values would then mix, and the add-on could send the old password to a new broker. Don't use a blob for this. When NVS in ESP-IDF 5.5.0 replaces a blob, a power cut at the wrong moment [loses the old and the new one](simulation-results.md#a-power-cut-while-the-add-on-stores-settings).
+
+Earlier versions stored each setting as a value of its own. The firmware still reads those, until you store new settings. It doesn't remove them then. An earlier version therefore starts with the settings from before that change.
 
 Three defaults of ESP-IDF would write to the shared NVS partition or erase it. The firmware turns them off:
 

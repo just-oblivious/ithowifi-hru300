@@ -113,10 +113,34 @@ The whole firmware of the add-on also ran in QEMU, connected to the simulated fa
 | Another upper limit for the low speed, from the page | The page got the new range of the low speed. |
 | A sensor with the entity ID of an old ithowifi sensor, in Home Assistant 2026.12.3 | Home Assistant refused the ID while the old entity existed. After its removal, the history and the statistics went on under the old ID. |
 
+### Network and MQTT settings
+
+On 2026-12-29, the firmware also ran in QEMU with these cases:
+
+| case | result |
+|---|---|
+| A command that arrived 30 ms before the broker stopped | The add-on dropped it. Before the fix, it sent the command to the unit after the next connection. |
+| `192.168.001.050`, `192.168.1`, `0.0.0.0`, a mask with three numbers, and DNS addresses that aren't addresses | The add-on refused them. Before the fix, it used `192.168.1.40` for the first one and `192.168.0.1` for the second one. |
+| New WiFi or MQTT settings in a full NVS partition | The add-on reported the error, and had all its old settings after a restart. Before the fix, it had the new password with the old network. |
+| Settings that an earlier version stored | The add-on used them. |
+| **Use ithowifi's WiFi settings** and **Clear all settings of the add-on** | No settings of the add-on came back. |
+
+### A power cut while the add-on stores settings
+
+ESP-IDF's code for NVS also ran on a computer, with a simulated flash chip. The power went before each operation on the flash, and halfway through each one, while a value of 60 to 700 bytes replaced another one.
+
+| type of the value | power cuts | old value there | new value there | both lost |
+|---|---|---|---|---|
+| blob | 4174 | 3069 | 946 | 159 |
+| string | 3156 | 2534 | 622 | 0 |
+
+The add-on therefore stores its settings as strings. In QEMU, 27 power cuts at random moments around the write left either all the old settings or all the new ones.
+
 ## What still needs the real unit
 
 [Results on the real unit](real-unit-results.md) lists what has been tested there.
 
 - A restart of the fan alone, without the add-on. The simulated fan puts the zones in auto 9 s after the power is on, and the real fan takes 29 s.
 - The registers of most remotes. The simulated bridge has the data of one CO₂ sensor and little of the others.
+- The attempts to reach your own network while a phone uses the access point. QEMU has no WiFi.
 - Many collisions on the bus. On the real unit there was one in 24 hours, and one in another 14.7 hours.

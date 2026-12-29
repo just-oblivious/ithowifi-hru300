@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <deque>
 #include <functional>
 #include <map>
@@ -18,6 +19,7 @@
 #include <freertos/task.h>
 #include <json.h>
 #include <mqtt_client.h>
+#include <record.h>
 
 #include "bus_task.h"
 #include "control.h"
@@ -32,6 +34,7 @@ constexpr const char *kTag = "mqtt";
 constexpr int64_t kSecond = 1000000;
 constexpr int64_t kDiscoveryInterval = 10 * kSecond; // entities appear while the first values come in
 constexpr TickType_t kBetweenEntities = pdMS_TO_TICKS(20);
+constexpr const char *kStored = "mqtt";
 
 MqttSettings current; // changed under the mutex only
 SemaphoreHandle_t mutex;
@@ -132,6 +135,14 @@ void onMessage(const esp_mqtt_event_t &event) {
 	xTaskNotifyGive(task);
 }
 
+// Without this, a command would still wait for the next connection, which can be hours later.
+void dropCommands() {
+	const Lock lock;
+	if (!inbox.empty())
+		ESP_LOGW(kTag, "dropped %u commands that came before the connection ended", static_cast<unsigned>(inbox.size()));
+	inbox.clear();
+}
+
 void onEvent(void *, esp_event_base_t, int32_t id, void *data) {
 	const auto *event = static_cast<const esp_mqtt_event_t *>(data);
 	switch (id) {
@@ -143,6 +154,7 @@ void onEvent(void *, esp_event_base_t, int32_t id, void *data) {
 	case MQTT_EVENT_DISCONNECTED:
 		if (connected.exchange(false))
 			setText("lost the connection to the broker");
+		dropCommands();
 		break;
 	case MQTT_EVENT_DATA: onMessage(*event); break;
 	case MQTT_EVENT_ERROR: setText(describe(*event->error_handle)); break;
@@ -210,6 +222,7 @@ void stop(const MqttSettings &old, const MqttSettings &next) {
 	esp_mqtt_client_destroy(client); // stops it first
 	client = nullptr;
 	connected = newSession = false;
+	dropCommands();
 }
 
 void report(const std::string &base, const control::Report &r) {
@@ -327,12 +340,23 @@ void run(void *) {
 
 void begin() {
 	mutex = xSemaphoreCreateMutex();
-	current.host = storage::text("mqtt_host").value_or("");
-	current.port = static_cast<uint16_t>(storage::number("mqtt_port").value_or(current.port));
-	current.username = storage::text("mqtt_user").value_or("");
-	current.password = storage::text("mqtt_password").value_or("");
-	current.base = storage::text("mqtt_base").value_or(current.base);
-	current.discoveryPrefix = storage::text("mqtt_prefix").value_or(current.discoveryPrefix);
+	if (const auto stored = storage::text(kStored)) {
+		Record record = unpackRecord(*stored);
+		const std::string &port = record["port"];
+		std::from_chars(port.data(), port.data() + port.size(), current.port);
+		current.host = record["host"];
+		current.username = record["username"];
+		current.password = record["password"];
+		current.base = record["base"];
+		current.discoveryPrefix = record["prefix"];
+	} else { // earlier versions stored them one by one
+		current.host = storage::text("mqtt_host").value_or("");
+		current.port = static_cast<uint16_t>(storage::number("mqtt_port").value_or(current.port));
+		current.username = storage::text("mqtt_user").value_or("");
+		current.password = storage::text("mqtt_password").value_or("");
+		current.base = storage::text("mqtt_base").value_or(current.base);
+		current.discoveryPrefix = storage::text("mqtt_prefix").value_or(current.discoveryPrefix);
+	}
 	// The client reports every attempt with several lines. status() says the same in one.
 	for (const char *tag : {"mqtt_client", "transport_base", "esp-tls", "transport"})
 		esp_log_level_set(tag, ESP_LOG_NONE);
@@ -345,8 +369,8 @@ const MqttSettings &settings() { return current; }
 std::string store(const MqttSettings &s) {
 	if (std::string problem = findProblem(s); !problem.empty())
 		return problem;
-	const bool stored = storage::setText("mqtt_host", s.host) && storage::setNumber("mqtt_port", s.port) && storage::setText("mqtt_user", s.username) &&
-		storage::setText("mqtt_password", s.password) && storage::setText("mqtt_base", s.base) && storage::setText("mqtt_prefix", s.discoveryPrefix);
+	const bool stored = storage::setText(kStored, packRecord({{"host", s.host}, {"port", std::to_string(s.port)}, {"username", s.username},
+		{"password", s.password}, {"base", s.base}, {"prefix", s.discoveryPrefix}}));
 	{
 		const Lock lock;
 		current = s;

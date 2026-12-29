@@ -12,6 +12,7 @@ namespace storage {
 
 void begin();
 std::optional<std::string> text(const char *key);
+// When this fails or the power goes, the old value is still there. NVS in ESP-IDF 5.5.0 can't promise that for blobs.
 bool setText(const char *key, const std::string &value);
 std::optional<uint32_t> number(const char *key);
 bool setNumber(const char *key, uint32_t value);

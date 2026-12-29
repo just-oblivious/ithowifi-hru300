@@ -6,8 +6,10 @@
 #include <i2c_decoder.h>
 #include <json.h>
 #include <message_buffer.h>
+#include <ip_address.h>
 #include <mqtt_settings.h>
 #include <origin.h>
+#include <record.h>
 #include <cmath>
 #include <set>
 #include <unity.h>
@@ -200,6 +202,25 @@ static void test_mqtt_settings() {
 	TEST_ASSERT_FALSE(isFine([](MqttSettings &s) { s.password = "secret"; })); // without a username
 	for (const char *topic : {"", "/a", "a/", "a//b", "a/+/b", "#", "$SYS/a", "a\nb"})
 		TEST_ASSERT_FALSE_MESSAGE(isFine([&](MqttSettings &s) { s.base = topic; }), topic);
+}
+
+static void test_ip_address() {
+	TEST_ASSERT_TRUE((parseIpAddress("192.168.1.50") == std::array<uint8_t, 4>{192, 168, 1, 50}));
+	TEST_ASSERT_TRUE((parseIpAddress("0.0.0.0") == std::array<uint8_t, 4>{}));
+	TEST_ASSERT_TRUE((parseIpAddress("255.255.255.0") == std::array<uint8_t, 4>{255, 255, 255, 0}));
+	for (const char *text : {"", "1", "192.168.1", "192.168.1.", ".192.168.1", "192.168.1.50.", "192.168.1.50.1", "192.168..50", "192.168.001.050", "192.168.1.00",
+			 "192.168.1.256", "192.168.1.1000", "192.168.1.-1", "192.168.1.+1", "192.168.1.0x10", "192.168.1.50 ", " 192.168.1.50", "192,168,1,50", "router"})
+		TEST_ASSERT_FALSE_MESSAGE(parseIpAddress(text).has_value(), text);
+	TEST_ASSERT_TRUE((parseIpAddress(std::string_view("10.0.0.123").substr(0, 8)) == std::array<uint8_t, 4>{10, 0, 0, 1})); // not beyond the end
+}
+
+static void test_record() {
+	const Record record = {{"ssid", "a=b\nport=1\\n\\\xff"}, {"password", ""}, {"port", "1883"}};
+	const std::string text = packRecord(record);
+	TEST_ASSERT_TRUE(unpackRecord(text) == record);
+	TEST_ASSERT_TRUE(unpackRecord("").empty());
+	TEST_ASSERT_EQUAL(2, unpackRecord(std::string_view(text).substr(0, text.size() - 1)).size()); // the last one isn't complete
+	TEST_ASSERT_TRUE(unpackRecord("no\nx=1\ny=2\\\n") == (Record{{"x", "1"}, {"y", "2\\"}}));
 }
 
 static std::set<std::string> findEntities(const hru::State &state, bool control = false) {
@@ -415,6 +436,8 @@ int main() {
 	RUN_TEST(test_json);
 	RUN_TEST(test_json_is_valid_utf8);
 	RUN_TEST(test_mqtt_settings);
+	RUN_TEST(test_ip_address);
+	RUN_TEST(test_record);
 	RUN_TEST(test_discovery);
 	RUN_TEST(test_override_entities);
 	RUN_TEST(test_override_commands);

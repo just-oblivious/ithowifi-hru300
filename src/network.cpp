@@ -17,9 +17,10 @@
 #include <esp_wifi.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#include <lwip/ip4_addr.h>
+#include <ip_address.h>
 #include <lwip/udp.h>
 #include <mdns.h>
+#include <record.h>
 #ifdef HRU_QEMU
 #include <esp_eth.h>
 #include <esp_eth_mac_openeth.h>
@@ -40,6 +41,9 @@ constexpr std::array<uint8_t, 4> kApAddress = {192, 168, 4, 1}; // the default o
 constexpr int64_t kApAfter = 60 * 1000000LL;     // without a connection
 constexpr int64_t kApStopAfter = 60 * 1000000LL; // with one
 constexpr int64_t kSearchLimit = 15 * 1000000LL;
+constexpr int64_t kTryAgain = 15 * 1000000LL;
+constexpr int64_t kTryAgainInUse = 5 * 60 * 1000000LL; // while someone uses the access point
+constexpr const char *kStored = "wifi";
 
 Settings current;
 esp_netif_t *station = nullptr;
@@ -52,11 +56,10 @@ int64_t searchedAt = 0;
 std::vector<Network> networks;
 
 bool isAddress(const std::string &text, uint32_t &out) {
-	ip4_addr_t address;
-	if (!ip4addr_aton(text.c_str(), &address))
-		return false;
-	out = address.addr;
-	return true;
+	const auto address = parseIpAddress(text);
+	if (address)
+		memcpy(&out, address->data(), sizeof out); // both have the first number first
+	return address.has_value();
 }
 
 // The access point has this name too, and that can't be longer.
@@ -115,7 +118,19 @@ void onAddress(void *, esp_event_base_t, int32_t id, void *data) {
 }
 
 void loadSettings() {
-	if (const auto ssid = storage::text("ssid"); ssid && !ssid->empty()) {
+	if (const auto stored = storage::text(kStored)) {
+		Record record = unpackRecord(*stored);
+		current.ssid = record["ssid"];
+		current.password = record["password"];
+		current.hostname = record["hostname"];
+		current.dhcp = record["dhcp"] != "0";
+		current.address = record["address"];
+		current.mask = record["mask"];
+		current.gateway = record["gateway"];
+		current.dns1 = record["dns1"];
+		current.dns2 = record["dns2"];
+		current.apPassword = record["ap_password"];
+	} else if (const auto ssid = storage::text("ssid"); ssid && !ssid->empty()) { // earlier versions stored them one by one
 		const auto get = [](const char *key) { return storage::text(key).value_or(""); };
 		current.ssid = *ssid;
 		current.password = get("password");
@@ -135,6 +150,10 @@ void loadSettings() {
 		current.hostname = kDefaultHostname;
 	if (current.apPassword.size() < 8 || current.apPassword.size() > 63)
 		current.apPassword = kDefaultApPassword;
+	// The page doesn't show the second one, so nobody could correct it there.
+	for (std::string *dns : {&current.dns1, &current.dns2})
+		if (!parseIpAddress(*dns))
+			dns->clear();
 }
 
 #ifdef HRU_QEMU
@@ -243,8 +262,9 @@ void watch(void *) {
 	while (true) {
 		vTaskDelay(pdMS_TO_TICKS(1000));
 		const int64_t now = esp_timer_get_time();
-		// A search for the network interrupts the access point, so leave it alone while someone uses it.
-		if (!connected && !current.ssid.empty() && apClients == 0 && !searching && now - triedAt > 15 * 1000000LL) {
+		// Each attempt interrupts the access point, so make few of them while someone uses it. But a phone can join by itself and
+		// stay, so do go on.
+		if (!connected && !current.ssid.empty() && !searching && now - triedAt > (apClients == 0 ? kTryAgain : kTryAgainInUse)) {
 			triedAt = now;
 			esp_wifi_connect();
 		}
@@ -328,23 +348,29 @@ Info info() {
 }
 
 std::string store(const Settings &s) {
-	uint32_t ignored;
+	uint32_t address, ignored;
 	if (s.ssid.empty() || s.ssid.size() > 32)
 		return "The network name has to have 1 to 32 characters.";
 	if (!s.password.empty() && (s.password.size() < 8 || s.password.size() > 64))
 		return "The password has to have 8 to 64 characters, or none.";
 	if (!isHostname(s.hostname))
 		return "The name of the add-on has to have 1 to 31 letters, digits, or hyphens, without a hyphen at the start or the end.";
-	if (!s.dhcp && (!isAddress(s.address, ignored) || !isAddress(s.mask, ignored) || !isAddress(s.gateway, ignored)))
-		return "A fixed address needs a valid address, mask, and gateway.";
-	const bool stored = storage::setText("password", s.password) && storage::setText("hostname", s.hostname) &&
-						storage::setNumber("dhcp", s.dhcp) && storage::setText("address", s.address) && storage::setText("mask", s.mask) &&
-						storage::setText("gateway", s.gateway) && storage::setText("dns1", s.dns1) && storage::setText("dns2", s.dns2) &&
-						storage::setText("ap_password", s.apPassword) && storage::setText("ssid", s.ssid); // the name last: it makes them count
-	return stored ? "" : "The settings can't be stored.";
+	if (!s.dhcp) {
+		if (!isAddress(s.address, address) || !address || !isAddress(s.mask, ignored) || !isAddress(s.gateway, ignored))
+			return "A fixed address needs a valid address, mask, and gateway, such as 192.168.1.50, without extra zeros.";
+		for (const std::string *dns : {&s.dns1, &s.dns2})
+			if (!dns->empty() && !isAddress(*dns, ignored))
+				return "The DNS address isn't valid.";
+	}
+	const Record record = {{"ssid", s.ssid}, {"password", s.password}, {"hostname", s.hostname}, {"dhcp", s.dhcp ? "1" : "0"}, {"address", s.address},
+		{"mask", s.mask}, {"gateway", s.gateway}, {"dns1", s.dns1}, {"dns2", s.dns2}, {"ap_password", s.apPassword}};
+	return storage::setText(kStored, packRecord(record)) ? "" : "The settings can't be stored.";
 }
 
-void forget() { storage::remove("ssid"); }
+void forget() {
+	storage::remove("ssid"); // of an earlier version, and first, because those count again without the others
+	storage::remove(kStored);
+}
 
 bool startSearch() {
 	const int64_t now = esp_timer_get_time();
