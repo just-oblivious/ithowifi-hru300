@@ -151,11 +151,13 @@ A website that is open in your browser can send requests to the add-on. The add-
 | `/update` | POST | a firmware file as `application/octet-stream` |
 | `/ws` | websocket | commands from the page, and everything that changes |
 
-### Clients that stop halfway
+### Clients that stop halfway or never stop
 
 The web server handles one request at a time. If a client stops in the middle of a request, the others wait until the add-on closes that connection, 3 to 6 s later. A firmware upload may stop for 27 s, because WiFi can be slow.
 
 `publish`, the task for MQTT, and `stream`, the task that sends to the websockets, have the same priority as the web server. With a lower one, a client that requested pages without a pause stopped all MQTT commands or all results.
+
+While clients keep sending, the web server rests for 5 ms, up to five times a second. Without these rests, core 0 can stay busy for 20 s, and the task watchdog then restarts the add-on.
 
 ### When the memory runs low
 

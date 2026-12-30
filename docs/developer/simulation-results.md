@@ -149,5 +149,5 @@ The add-on therefore stores its settings as strings. In QEMU, 27 power cuts at r
 
 - A restart of the fan alone, without the add-on. The simulated fan puts the zones in auto 9 s after the power is on, and the real fan takes 29 s.
 - The registers of most remotes. The simulated bridge has the data of one CO₂ sensor and little of the others.
-- The attempts to reach your own network while a phone uses the access point. QEMU has no WiFi.
-- Many collisions on the bus. On the real unit there was one in 24 hours, one in another 14.7 hours, and two in 48 hours.
+
+The [bench tests](bench-results.md) cover WiFi and collisions on the bus. Collisions are rare on the real unit: one in 24 hours, one in another 14.7 hours, and two in 48 hours.

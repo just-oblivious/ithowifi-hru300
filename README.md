@@ -78,14 +78,6 @@ If you already use ithowifi with Home Assistant, read [Move Home Assistant from 
 
 After the installation, you have 15 minutes to click **Keep this firmware**. If you don't, the add-on goes back to ithowifi. You can also [go back later](docs/user/install-and-go-back.md#go-back-to-ithowifi).
 
-## Before you rely on it
-
-The firmware is new, and every release before version 1.0.0 is a beta. So far, it has run on one real unit, an HRU ECO 300 with Duo Zone, and in simulation. [Results on the real unit](docs/developer/real-unit-results.md) lists what was tested there.
-
-**Warning:** Overrides and settings change how the unit works at a low level. A wrong value can damage the unit or switch off its frost protection. The add-on refuses both until you allow them.
-
-The page and the MQTT connection aren't encrypted. Use the add-on only in a network that you trust, and [set a password](docs/user/install-and-go-back.md#protect-the-page-with-a-password) for the page.
-
 ## Documentation
 
 For users:
@@ -107,7 +99,7 @@ For developers:
 - [Build and test the firmware](docs/developer/build-and-test.md)
 - [How the firmware works](docs/developer/firmware.md)
 - [The protocol library](docs/developer/protocol-library.md)
-- [Results on the real unit](docs/developer/real-unit-results.md) and [simulation results](docs/developer/simulation-results.md)
+- [Results on the real unit](docs/developer/real-unit-results.md), [results on the bench](docs/developer/bench-results.md), and [simulation results](docs/developer/simulation-results.md)
 
 ## Report a problem
 
@@ -125,6 +117,6 @@ This project exists thanks to the [ithowifi project](https://github.com/arjenhie
 
 ## AI assistance
 
-This project was created with AI assistance from Claude. The knowledge about the unit comes from the ithowifi project, research of the firmware, and recordings of the messages inside the unit. The code was checked with unit tests, in simulation, and on one HRU ECO 300 with Duo Zone.
+This project was created with AI assistance from Claude. The knowledge about the unit comes from the ithowifi project, research of the firmware, and recordings of the messages inside the unit. The code was checked with unit tests, in simulation, on a test bench, and on one HRU ECO 300 with Duo Zone.
 
-Not everything has been tried on a real unit. The [results on the real unit](docs/developer/real-unit-results.md) and the [simulation results](docs/developer/simulation-results.md) list what was tested, including what went wrong.
+Not everything has been tried on a real unit. The results [on the real unit](docs/developer/real-unit-results.md), [on the bench](docs/developer/bench-results.md), and [in simulation](docs/developer/simulation-results.md) list what was tested, including what went wrong.
