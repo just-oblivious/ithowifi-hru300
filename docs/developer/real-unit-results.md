@@ -1,6 +1,6 @@
 # Results on the real unit
 
-Tests from 2026-12-24 to 2026-12-28, with an add-on with board ID `0x34` on an HRU ECO 300 with Duo Zone. The unit had a broken intake temperature sensor, so without an override it was in frost protection with fault 52 (`B02`).
+Tests from 2026-12-24 to 2026-12-30, with an add-on with board ID `0x34` on an HRU ECO 300 with Duo Zone. The unit had a broken intake temperature sensor, so without an override it was in frost protection with fault 52 (`B02`).
 
 ## Results
 
@@ -36,6 +36,7 @@ Tests from 2026-12-24 to 2026-12-28, with an add-on with board ID `0x34` on an H
 | A restart of the add-on with the page open | `6f4429b` | The page showed a warning and connected again by itself. In earlier versions, it froze without a warning. |
 | 14.7 hours of normal use | `6f4429b` | No restart, and no failed request in 855 checks. Of 64,167 messages from the add-on, 6 got no answer. The free memory stayed between 83 and 89 kB, and was 55 kB at its lowest. We stopped this run by hand. |
 | Update over WiFi | `6694be0` | All 68 settings had the same values as before, and there was no new fault. |
+| 48 hours of normal use | `6694be0` | No restart, no new fault, and no failed request in 2,873 checks. The add-on sent 206,819 messages and counted 35 without an answer. All 68 settings had the same values as before. The free memory went from 89 to 88 kB, and was 63 kB at its lowest. |
 
 All 68 settings and the filter counters kept their values in the tests with `2cb37bd` and `f70ff42`. The tests with `eae92cc` sent only modes, demands, timers, and one override. The filter and fault resets were not tested on the unit, and the desired indoor temperature is the only setting that was written.
 
@@ -44,7 +45,7 @@ An earlier version, `8aa320d`, crashed after 86 minutes because the web server r
 ## Messages on the bus
 
 - The add-on recorded 326,000 messages in three hours. About 3 per minute were damaged, both with and without queries, so the add-on doesn't cause them. Nearly all of these are the same three pieces, `82`, `FF`, and `82 80`, when the bridge answers the fan. In 179 of 183 cases, the complete message followed within 30 ms.
-- In 24 hours, the add-on received 2.7 million messages, of which 0.14 % were damaged.
+- In 24 hours, the add-on received 2.7 million messages, of which 0.14 % were damaged. In the 48 hours with `6694be0`, it received 5.4 million, of which 0.13 % were damaged.
 - Reading all registers of the bridge took 62 and 64 s with three devices. The zones took about 48 s of that.
 - The fan answered queries after 4 ms (median) and after 13 ms at most, in a shorter test with `8aa320d`.
 
@@ -57,6 +58,8 @@ A Raspberry Pi on the bus then recorded four more of these cases:
 - Each began while the fan sent the display a message of class `0x4F3A` with 67 bytes. The message stopped at byte 53, 53, 55, or 57.
 - The add-on wasn't sending at those moments.
 - The fan then sent the message again. In two of the four cases, it first waited until it saw something else on the bus, 0.24 s and 1.8 s later.
+
+In the 48 hours with `6694be0`, the data line stayed low another seven times, for 492 to 495 ms each. The add-on recovered each time without a restart.
 
 About twice an hour, the fan breaks off a message and sends it again. In about 1 of 13 times, the data line then stays low. The fan also broke off a message in the 6 minutes in which a test build of the add-on sent nothing at all, so the fault doesn't need messages from the add-on. These tests don't show whether such messages make it more frequent, or whether the connected add-on has an electrical effect.
 
