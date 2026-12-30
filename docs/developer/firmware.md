@@ -74,7 +74,7 @@ Without a connection, the add-on tries your network every 15 seconds, and each a
 
 A phone that joins a network asks for a known website, to find out if there is internet. On the access point, `network` answers every DNS query with `192.168.4.1`, and `web` sends requests for other websites on to the page. The phone then shows the page in a window of its own, which closes when the add-on restarts.
 
-The add-on doesn't do this on your own network. A request for another website still can't change anything, because every command needs the add-on's address or name in its `Host` header.
+The add-on doesn't do this on your own network. A request for another website still can't change anything, because [the web server](#the-web-server) checks the `Host` header.
 
 ## ithowifi's data stays intact
 
@@ -128,7 +128,7 @@ The add-on starts with queries after every restart. ![Dotted arrows for receivin
 The add-on gets its power from the fan, so a power cut erases the memory of both. `keepDemands()` therefore stores the demands of the add-on in the NVS number `demands`, one byte for each zone.
 
 - It looks every 15 s and stores a demand that is the same twice in a row, which saves writes to the flash.
-- After a power cut it waits 90 s before it sends the demands, because each CO₂ sensor reports a demand of 0 when the bridge first hears it. After another restart it waits 10 s.
+- After a power cut it waits 90 s before it sends the demands, because the CO₂ sensors [first report a demand of 0](protocol-library.md#demands). After another restart it waits 10 s.
 - If a message with a demand fails, it tries again every 15 s, up to 20 times, and keeps the stored demand until then.
 
 ## The web server
@@ -189,7 +189,13 @@ The add-on sends these objects:
 | `state` | the parts of the state that have changed: `device`, `status`, `zones`, `overrides`, `hold_left`, `remotes`, and `addon`. A new page gets all of them. `hold_left` is the number of seconds until the overrides end, and changes every second. |
 | `results` | for each finished command its `id`, `outcome`, and `reason` |
 | `log` | new log lines. If `whole_log` is true, they replace the ones that the page has. A long log comes in several messages, because one large message needs too much memory. Only the first has `whole_log` set to true. |
-| `bus` | new bus messages: milliseconds since the start, which begin again at 0 after 49.7 days, `0` for a damaged message, `1` for a whole one, or `2` for one from the add-on, and the bytes |
+| `bus` | new bus messages |
+
+Each message in `bus` has these parts, in this order:
+
+1. The milliseconds since the start. They begin again at 0 after 49.7 days.
+2. `0` for a damaged message, `1` for a whole one, or `2` for one from the add-on.
+3. The bytes.
 
 Every page gets the same objects, so a page ignores results with an unknown `id`.
 
@@ -214,9 +220,18 @@ Without a password, everyone on the network can use these paths. With one, every
 | path | method | content |
 |---|---|---|
 | `/` | GET | the page, without any values |
-| `/api/session` | GET | `password`: there is one, `open`: this browser may use the add-on, `own_address`: the browser used an [accepted address](#the-web-server), `setup`: `0` at the first start, `1` after the notice, `2` when the setup is done |
+| `/api/session` | GET | the state of the login and the first-time setup |
 | `/api/login` | POST | `password`. The answer sets the cookie `session`. |
 | `/api/logout` | POST | removes the cookie |
+
+`/api/session` has these keys:
+
+| key | meaning |
+|---|---|
+| `password` | whether there is a password |
+| `open` | whether this browser may use the add-on |
+| `own_address` | whether the browser used an [accepted address](#the-web-server) |
+| `setup` | `0` at the first start, `1` after the notice, `2` when the setup is done |
 
 These paths need the login too:
 

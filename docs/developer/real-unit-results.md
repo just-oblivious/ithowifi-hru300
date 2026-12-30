@@ -20,13 +20,13 @@ Tests from 2026-12-24 to 2026-12-30, with an add-on with board ID `0x34` on an H
 | Demand of 45 % for the living zone, together with the mode, then ended with `null` | `eae92cc` | The valve of the living zone opened to 61 %. After `null`, the fan went from 1319 to 823 rpm. |
 | Timers of 10 minutes for both zones and the house at the same time | `eae92cc` | The bridge ended those of the zones after 591 and 588 s, and the fan ended that of the house after 600 s. All went to auto, and the zones kept their demands. |
 | Power cut of 130 s with demands of 30 % and 20 % | `eae92cc` | The add-on sent both demands again 94 s after the power was back, and the fan went from 820 to 1430 rpm. |
-| Desired indoor temperature from 21 to 21.5 °C over MQTT, and back to 21 | `ad416b3` | The fan confirmed each value, and a write with its readings took 28 ms. The add-on didn't apply a value of 26 °C. After a restart of the add-on, all 68 settings had the same values as before the test. |
+| Desired indoor temperature from 21 to 21.5 °C over MQTT, and back to 21 | `ad416b3` | The fan confirmed each value, and a write with its readings took 28 ms. The add-on didn't apply a value of 26 °C. |
 | 24 hours, with modes, demands, and an override from Home Assistant | `0a496a2` | No restart. Of 104,467 messages from the add-on, 12 got no answer. The connection to MQTT dropped twice and was back within 25 ms. The free memory was about 84 kB, and 19 kB at its lowest. |
-| Update over WiFi | `a0b664d` | The upload took 10 s, and the add-on was back 6 s later. All 68 settings had the same values as before. |
-| **Refresh from the unit** and **Create the package** | `a0b664d` | The package was complete after 58 s. A new reading of all 68 settings gave the same values as before. |
+| Update over WiFi | `a0b664d` | The upload took 10 s, and the add-on was back 6 s later. |
+| **Refresh from the unit** and **Create the package** | `a0b664d` | The package was complete after 58 s. |
 | Medium for the house for 5 minutes, then auto | `a0b664d` | The unit confirmed both. The house stayed in medium, with the fan at 1109 to 1125 rpm. |
-| Power cut of 150 s with a remote and two CO₂ sensors | `a0b664d` | The fan and the bridge still had the same list of devices. All settings had the same values as before. |
-| Normal use after that power cut | `a0b664d` | After four and a half hours, the interrupt watchdog restarted the add-on while the sniffer followed the bus. The cause on the bus is unknown, but a data line that stayed low for a second gave the same crash in the emulator. Since `6729802`, the sniffer stops in time, and later versions [didn't restart](#the-data-line-stays-low-for-half-a-second) when the line stayed low. |
+| Power cut of 150 s with a remote and two CO₂ sensors | `a0b664d` | The fan and the bridge still had the same list of devices. |
+| Normal use after that power cut | `a0b664d` | After four and a half hours, the interrupt watchdog restarted the add-on while the sniffer followed the bus. See [The data line stays low for half a second](#the-data-line-stays-low-for-half-a-second). |
 | 20, 40, and 60 commands at once that only read, and the page opened three times with a full log | `a0b664d` | The add-on answered every command and didn't restart. The free memory was 35 kB at its lowest. |
 | Wireless **LEARN** open for 52 s, without pairing a device | `f5f550e` | The operating mode was **Pairing** until 2 s after the end. Meanwhile the add-on sent only status queries, the query for the active overrides, and the renewal of an override. The settings and the list of remotes were the same afterwards. |
 | A start with the **Fail safe** button held | `f5f550e` | The page asked for no password, and a new one could be set without the old one. After the next restart, only the new password worked. |
@@ -35,10 +35,18 @@ Tests from 2026-12-24 to 2026-12-30, with an add-on with board ID `0x34` on an H
 | The first-time setup without ithowifi's WiFi settings, with an iPhone | `61787e6` | The iPhone opened the page by itself, and the search found the network. The add-on was on the network after 73 s, and the setup with MQTT was finished two minutes later. A test build ignored ithowifi's settings for this. |
 | A restart of the add-on with the page open | `6f4429b` | The page showed a warning and connected again by itself. In earlier versions, it froze without a warning. |
 | 14.7 hours of normal use | `6f4429b` | No restart, and no failed request in 855 checks. Of 64,167 messages from the add-on, 6 got no answer. The free memory stayed between 83 and 89 kB, and was 55 kB at its lowest. We stopped this run by hand. |
-| Update over WiFi | `6694be0` | All 68 settings had the same values as before, and there was no new fault. |
-| 48 hours of normal use | `6694be0` | No restart, no new fault, and no failed request in 2,873 checks. The add-on sent 206,819 messages and counted 35 without an answer. All 68 settings had the same values as before. The free memory went from 89 to 88 kB, and was 63 kB at its lowest. |
+| Update over WiFi | `6694be0` | There was no new fault. |
+| 48 hours of normal use | `6694be0` | No restart, no new fault, and no failed request in 2,873 checks. The add-on sent 206,819 messages and counted 35 without an answer. The free memory went from 89 to 88 kB, and was 63 kB at its lowest. |
+| The CO₂ limits for good and poor air quality from 1400 and 1600 ppm to 600 and 800 ppm, and back, on 2026-12-30 | `6694be0` | The unit kept the changed values during a power cut of 150 s. |
 
-All 68 settings and the filter counters kept their values in the tests with `2cb37bd` and `f70ff42`. The tests with `eae92cc` sent only modes, demands, timers, and one override. The filter and fault resets were not tested on the unit, and only three settings were written: the desired indoor temperature and, on 2026-12-30 with `6694be0`, the two CO₂ limits for good and poor air quality. The limits went from 1400 and 1600 ppm to 600 and 800 ppm and back. The unit kept the changed values during a power cut of 150 s.
+All 68 settings had the same values before and after these tests:
+
+- the tests with `2cb37bd` and `f70ff42`, in which the filter counters also kept their values
+- the change of the desired indoor temperature with `ad416b3`, after a restart of the add-on
+- the update, the debug package, and the power cut with `a0b664d`
+- the update and the 48 hours with `6694be0`
+
+The filter and fault resets were not tested on the unit. Only three settings were written: the desired indoor temperature and the two CO₂ limits. The tests with `eae92cc` sent only modes, demands, timers, and one override.
 
 An earlier version, `8aa320d`, crashed after 86 minutes because the web server ran out of stack. `2cb37bd` fixes this.
 
@@ -50,6 +58,8 @@ An earlier version, `8aa320d`, crashed after 86 minutes because the web server r
 - The fan answered queries after 4 ms (median) and after 13 ms at most, in a shorter test with `8aa320d`.
 
 ### The data line stays low for half a second
+
+The interrupt watchdog once restarted the add-on in normal use with `a0b664d`. The cause on the bus is unknown, but a data line that stayed low for a second gave the same crash in the emulator. Since `6729802`, the sniffer stops in time.
 
 In the 14.7 hours with `6f4429b`, the data line of the bus stayed low five times, for 491 to 496 ms each. The add-on didn't restart, and the unit went on by itself.
 

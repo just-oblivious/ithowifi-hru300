@@ -69,4 +69,8 @@ The add-on starts an access point when it has no WiFi connection for a minute. W
 2. Wait until your phone opens the page by itself. If it doesn't, open `http://192.168.4.1` in your browser.
 3. Under **WiFi**, choose your network, enter its password, and click **Store and restart**. If your network isn't in the list, choose **Another network…** and type its name.
 
-You can also start the access point yourself. Hold the **Fail safe** button on the board while the add-on starts. Some boards call it **Fail save** or **default**. The add-on finds the ventilation unit again within 10 seconds after you let go.
+You can also start the access point yourself with the **Fail safe** button.
+
+**Warning:** Don't do this if the add-on may have gone back to ithowifi, for example because nobody clicked **Keep this firmware**. If you hold the button while ithowifi starts, ithowifi erases its settings.
+
+Hold the **Fail safe** button on the board while the add-on starts. Some boards call it **Fail save** or **default**. The add-on finds the ventilation unit again within 10 seconds after you let go.

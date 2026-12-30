@@ -44,26 +44,25 @@ The firmware also hides some settings, such as the factory calibration.
 
 ## Minimum ventilation
 
-A night minimum is the lowest demand of the sleeping zone in auto-night. The unit uses the one for its number of floors, CO₂ sensors, and occupants. "2 CO₂ sensors" means two or more, and "3 occupants" means three or more. Itho calls one sensor "Optima 1", and two or more "Optima 2".
-
 | Name | Key | Unit | Can be changed | What it influences |
 |---|---|---|---|---|
-| Occupants | `occupants` |  | yes | Chooses the night minimum. 3 means three or more. The remotes use it too. |
+| Occupants | `occupants` |  | yes | Chooses the [night minimum](#night-minimums). 3 means three or more. The remotes use it too. |
 | Floors | `floors` |  | yes | Chooses between the values for one floor and for two floors. The remotes use it too. |
 | Minimum demand, one floor | `min_demand_1f` | % | yes | Lowest demand in CO₂ control. |
 | Minimum demand, two floors | `min_demand_2f` | % | yes | Lowest demand in CO₂ control. |
-| Night minimum, one floor, 1 CO₂ sensor, 1 occupant | `night_min_1f_o1_1` | % | yes | |
-| Night minimum, one floor, 1 CO₂ sensor, 2 occupants | `night_min_1f_o1_2` | % | yes | |
-| Night minimum, one floor, 1 CO₂ sensor, 3 occupants | `night_min_1f_o1_3` | % | yes | |
-| Night minimum, two floors, 1 CO₂ sensor, 1 occupant | `night_min_2f_o1_1` | % | yes | |
-| Night minimum, two floors, 1 CO₂ sensor, 2 occupants | `night_min_2f_o1_2` | % | yes | |
-| Night minimum, two floors, 1 CO₂ sensor, 3 occupants | `night_min_2f_o1_3` | % | yes | |
-| Night minimum, one floor, 2 CO₂ sensors, 1 occupant | `night_min_1f_o2_1` | % | yes | |
-| Night minimum, one floor, 2 CO₂ sensors, 2 occupants | `night_min_1f_o2_2` | % | yes | |
-| Night minimum, one floor, 2 CO₂ sensors, 3 occupants | `night_min_1f_o2_3` | % | yes | |
-| Night minimum, two floors, 2 CO₂ sensors, 1 occupant | `night_min_2f_o2_1` | % | yes | |
-| Night minimum, two floors, 2 CO₂ sensors, 2 occupants | `night_min_2f_o2_2` | % | yes | |
-| Night minimum, two floors, 2 CO₂ sensors, 3 occupants | `night_min_2f_o2_3` | % | yes | |
+
+### Night minimums
+
+A night minimum is the lowest demand of the sleeping zone in auto-night. The unit uses the one for its number of floors, CO₂ sensors, and occupants. "2 CO₂ sensors" means two or more, and "3 occupants" means three or more. Itho calls one sensor "Optima 1", and two or more "Optima 2".
+
+This table has their keys. Each one is a percentage that you can change.
+
+| Night minimum | 1 occupant | 2 occupants | 3 occupants |
+|---|---|---|---|
+| One floor, 1 CO₂ sensor | `night_min_1f_o1_1` | `night_min_1f_o1_2` | `night_min_1f_o1_3` |
+| One floor, 2 CO₂ sensors | `night_min_1f_o2_1` | `night_min_1f_o2_2` | `night_min_1f_o2_3` |
+| Two floors, 1 CO₂ sensor | `night_min_2f_o1_1` | `night_min_2f_o1_2` | `night_min_2f_o1_3` |
+| Two floors, 2 CO₂ sensors | `night_min_2f_o2_1` | `night_min_2f_o2_2` | `night_min_2f_o2_3` |
 
 ## Summer night boost
 

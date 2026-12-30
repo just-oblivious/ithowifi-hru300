@@ -1,6 +1,6 @@
 # Override a sensor or a valve
 
-An override replaces the value of a sensor, or sets the fan speed or a valve. The fan ends all overrides after their hold time, which is 10 minutes unless you choose another one. To keep an override on, send it again before that.
+An override replaces the value of a sensor, or sets the fan speed or a valve. All overrides share one hold time, which is 10 minutes unless you choose another one. Each new command restarts it for all of them, and the fan ends them all when the hold time runs out. To keep an override on, send it again before that.
 
 **Warning:** The unit bases its control on these values, so a wrong one can damage it or upset the ventilation of your house. For example, the unit uses the outside air temperature for its frost protection. If you override it with a temperature that is too warm, or hold the frost valve closed in frost, the heat exchanger can freeze.
 
@@ -26,7 +26,7 @@ The device **HRU 300** gets a number for each override. Home Assistant hides the
 
 The number is "unknown" while the override is off. **Override time left** shows the seconds until all overrides end. **Release overrides** ends them at once.
 
-A value that you enter this way ends after 10 minutes. The two sections below have automations that keep an override on. To use one, open **Settings > Automations & scenes**, create an automation, choose **Edit in YAML** in its menu, and replace the text with the example.
+The hold time is always 10 minutes here. The two sections below have automations that keep an override on. [Automate the ventilation](home-assistant.md#automate-the-ventilation) explains how to use an example.
 
 ## Keep the unit running with a broken sensor
 
@@ -119,7 +119,7 @@ actions:
 
 Switch the toggle off to give the bypass back to the unit. The automation then releases only the bypass, so an override of a sensor stays on.
 
-If Home Assistant stops, the bypass goes back to the unit when the hold time ends. All overrides share that hold time. If you also send a temperature every few minutes, the bypass therefore stays where it is until you release it.
+If Home Assistant stops, the bypass goes back to the unit when the hold time ends. If you also send a temperature every few minutes, each message restarts the hold time, so the bypass stays where it is until you release it.
 
 With this firmware, the override of the bypass was tested only in simulation.
 
@@ -134,6 +134,6 @@ Send a JSON object to `hru300/overrides/set`:
 | `{"bypass_open": null}` | releases the bypass |
 | `release` | releases all overrides |
 
-All overrides share one hold time, so each new command restarts it for all of them. [MQTT topics](mqtt-topics.md#overrides) lists the overrides and their ranges.
+[MQTT topics](mqtt-topics.md#overrides) lists the overrides and their ranges.
 
 The outcome of the command arrives on `hru300/result`. If it is `refused` or `not_confirmed`, `reason` tells why. The fan moves its valves to their end stops after a start, so the add-on refuses an override of a valve for the first 90 seconds.

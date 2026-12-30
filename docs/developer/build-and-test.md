@@ -21,7 +21,7 @@ pio test -e native -f test_client
 | `test/test_messages` | Building and decoding messages. The frames come from a real unit or from simulation. |
 | `test/test_guard` | The check on every outgoing frame. |
 | `test/test_client` | Commands, retries, and restarts, against a small scripted unit. |
-| `test/test_addon` | The I2C decoder, the buffer for the first messages, the DNS answers of the access point, the checks on the `Origin` and `Host` headers, the list of allowed domains, the JSON output with invalid UTF-8, the check on IP addresses, the storage format of the settings, the MQTT settings and commands, and the entities for Home Assistant. |
+| `test/test_addon` | The I2C decoder and its buffer, the checks on web requests and network settings, the storage format of the settings, and MQTT with the entities for Home Assistant. |
 
 ## Build the firmware
 
@@ -89,8 +89,8 @@ qemu-system-xtensa -nographic -no-reboot -machine esp32 \
 	-nic user,model=open_eth,hostfwd=tcp:127.0.0.1:8080-:80
 ```
 
+The page is then at `http://127.0.0.1:8080`. Keep `-no-reboot`, and start QEMU again after a restart of the firmware. QEMU doesn't reset the interrupts of its network card, and the firmware then crashes at its next start.
+
 The emulator build has a replacement for the I2C bus on TCP port 8081. A program that connects to it plays the fan and the display. Each line is one message in hexadecimal, in both directions. The program also has to return the messages of the add-on, because the sniffer sees those too.
 
 To play back recorded messages, post them to `/sniffer`, one message in hexadecimal per line. Only the emulator build has this path. Without messages the state of the unit is empty, and a test then misses mistakes that need real data.
-
-The page is then at `http://127.0.0.1:8080`. Keep `-no-reboot`, and start QEMU again after a restart of the firmware. QEMU doesn't reset the interrupts of its network card, and the firmware then crashes at its next start.

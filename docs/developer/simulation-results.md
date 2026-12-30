@@ -69,7 +69,7 @@ Commands that the unit confirmed took 2.7 s on the perfect bus and 3.9 s on the 
 
 The fan answers messages 1.7 s after its start, but it first asks for its nodes after 6.8 s. Until `452c1da`, the library noticed the start only then, so an override in between could skip the calibration of a valve.
 
-On 2026-12-29, only the simulated fan restarted while the library went on. An override went out at different moments between 2.5 s before the restart and 7.1 s after it, 10 of them with the old library and 25 with the new one. It was for the frost valve, for the bypass, for both zone valves, or for all four and the outside air temperature.
+On 2026-12-29, only the simulated fan restarted while the library went on. Overrides of one or more valves went out at moments from 2.5 s before the restart to 7.1 s after it.
 
 | | before | after the fix |
 |---|---|---|
@@ -78,9 +78,7 @@ On 2026-12-29, only the simulated fan restarted while the library went on. An ov
 | A valve override reached the fan during its start | 64 | 0 |
 | A valve ended in a wrong position | 20 | 0 |
 
-All 20 wrong positions were on the bad bus, and the library had reported each override as `done`. The bypass was off by half its range, and the living zone valve by 70 %. The simulated sleeping zone valve starts close to its end stop, so a skipped calibration of that valve hardly shows in this test.
-
-Only an override that arrived after about 6.9 s, but before the turn of its valve, skipped the calibration. The library refused new overrides by then, but lost messages had delayed commands that were already running.
+All 20 wrong positions were on the bad bus, and the library had reported each override as `done`. Only an override that arrived after about 6.9 s skipped the calibration. The library refused new overrides by then, but lost messages had delayed commands that were already running. The simulated sleeping zone valve starts close to its end stop, so a skipped calibration of that valve hardly shows in this test.
 
 ### A house timer that the fan missed
 
