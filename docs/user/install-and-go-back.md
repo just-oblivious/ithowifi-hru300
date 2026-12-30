@@ -29,13 +29,13 @@ If you forget the password of this firmware:
 2. Open the page and set a new password under **Password**. The old password isn't needed.
 3. Restart the add-on under **Firmware**.
 
-## Change the network or the name
+## Change the network or the hostname
 
-Under **WiFi**, you can choose another network, a fixed address, and the name of the add-on. The first-time setup asks for these too.
+Under **WiFi**, you can choose another network, a fixed address, and the hostname of the add-on. The first-time setup asks for these too.
 
 Type a fixed address, its mask, and its gateway as four numbers without extra zeros, such as `192.168.1.50`. The page refuses `192.168.001.050`.
 
-The page opens at `http://<name>.local`, by default `http://ithowifi-hru300.local`. This doesn't work on every device and network. If it doesn't open, use the address of the add-on from your router. A name that you gave to the add-on in ithowifi stays.
+The page opens at `http://<hostname>.local`, by default `http://ithowifi-hru300.local`. This doesn't work on every device and network. If it doesn't open, use the address of the add-on from your router. A hostname that you gave to the add-on in ithowifi stays.
 
 ## Clear the settings of the add-on
 
@@ -51,7 +51,7 @@ Under **Firmware**, click **Start the previous firmware**. This works until you 
 
 The add-on starts an access point when it has no WiFi connection for a minute. While a device uses the access point, the add-on tries your own network only every 5 minutes.
 
-1. Connect to the access point. Its name is the name of the add-on, `ithowifi-hru300` unless you have changed it. Its password is the one that you set for ithowifi's access point, or `hru300-setup` if there was none.
+1. Connect to the access point. Its name is the hostname of the add-on, `ithowifi-hru300` unless you have changed it. Its password is the one that you set for ithowifi's access point, or `hru300-setup` if there was none.
 2. Wait until your phone opens the page by itself. If it doesn't, open `http://192.168.4.1` in your browser.
 3. Under **WiFi**, choose your network, enter its password, and click **Store and restart**. If your network isn't in the list, choose **Another network…** and type its name.
 

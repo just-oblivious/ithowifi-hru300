@@ -354,7 +354,7 @@ std::string store(const Settings &s) {
 	if (!s.password.empty() && (s.password.size() < 8 || s.password.size() > 64))
 		return "The password has to have 8 to 64 characters, or none.";
 	if (!isHostname(s.hostname))
-		return "The name of the add-on has to have 1 to 31 letters, digits, or hyphens, without a hyphen at the start or the end.";
+		return "The hostname has to have 1 to 31 letters, digits, or hyphens, without a hyphen at the start or the end.";
 	if (!s.dhcp) {
 		if (!isAddress(s.address, address) || !address || !isAddress(s.mask, ignored) || !isAddress(s.gateway, ignored))
 			return "A fixed address needs a valid address, mask, and gateway, such as 192.168.1.50, without extra zeros.";
