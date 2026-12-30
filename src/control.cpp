@@ -2,8 +2,8 @@
 #include "control.h"
 
 #include <algorithm>
-#include <cJSON.h>
 #include <charconv>
+#include <list>
 #include <memory>
 
 #include <client.h>
@@ -13,12 +13,14 @@
 #include <freertos/semphr.h>
 
 #include "bus_task.h"
+#include "parse_json.h"
 
 namespace control {
 
 namespace {
 
 constexpr const char *kTag = "control";
+constexpr ptrdiff_t kMaxFromPage = 32; // the add-on runs out of memory at some hundreds
 
 // One command of a user can need several commands to the unit.
 struct Pending {
@@ -27,7 +29,7 @@ struct Pending {
 	std::vector<uint32_t> ids;
 	hru::Result result;
 };
-std::vector<Pending> pending; // under the mutex
+std::list<Pending> pending; // under the mutex. A list, so that takeReports() needs no memory while it has the mutex.
 SemaphoreHandle_t mutex;
 
 class Lock {
@@ -38,7 +40,7 @@ public:
 
 // False when the message isn't a JSON object.
 bool readFields(const std::string &payload, std::vector<commands::Field> &out) {
-	const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> json(cJSON_ParseWithLength(payload.data(), payload.size()), cJSON_Delete);
+	const Json json = parseJson(payload);
 	if (!cJSON_IsObject(json.get()))
 		return false;
 	const cJSON *item;
@@ -168,33 +170,45 @@ void finish(Pending &p, hru::Outcome outcome, const std::string &reason) {
 
 void begin() { mutex = xSemaphoreCreateMutex(); }
 
-void submit(Origin origin, uint32_t id, std::string command, std::string payload) {
+bool submit(Origin origin, uint32_t id, std::string command, std::string payload) {
 	const Lock lock; // until the command is in the list, or its result could come too early
+	// Refused commands count too, because they stay in the list until takeReports(). MQTT has its own limit.
+	if (origin == Origin::Page && std::ranges::count(pending, origin, &Pending::origin) >= kMaxFromPage)
+		return false;
 	Pending p{origin, {std::move(command), std::move(payload), nullptr, {}, id}, {}, {}};
 	if (const std::string problem = start(origin, p.report.command, p.report.payload, p.ids); !problem.empty()) {
 		p.ids.clear();
 		finish(p, hru::Outcome::Refused, problem);
+		if (origin == Origin::Page) // a page only needs the id, and the text of many commands takes a lot of memory
+			p.report.command = p.report.payload = std::string();
 	}
 	pending.push_back(std::move(p));
+	return true;
 }
 
 std::vector<Report> takeReports(Origin origin) {
-	const Lock lock;
-	for (const hru::Result &r : bus::takeResults())
-		for (Pending &p : pending)
-			if (std::erase(p.ids, r.id)) {
-				if (r.outcome > p.result.outcome) // the worst one counts
-					p.result = r;
-				if (p.ids.empty())
-					finish(p, p.result.outcome, hru::text(p.result.reason));
-			}
+	std::list<Pending> finished;
+	{
+		const Lock lock;
+		for (const hru::Result &r : bus::takeResults())
+			for (Pending &p : pending)
+				if (std::erase(p.ids, r.id)) {
+					if (r.outcome > p.result.outcome) // the worst one counts
+						p.result = r;
+					if (p.ids.empty())
+						finish(p, p.result.outcome, hru::text(p.result.reason));
+				}
+		for (auto it = pending.begin(); it != pending.end();) {
+			const auto p = it++;
+			if (p->origin == origin && p->report.outcome)
+				finished.splice(finished.end(), pending, p);
+		}
+	}
+	// Without the mutex. A task that waits for memory would otherwise keep the web server from working, and so from freeing any.
 	std::vector<Report> out;
-	std::erase_if(pending, [&](Pending &p) {
-		if (p.origin != origin || !p.report.outcome)
-			return false;
+	out.reserve(finished.size());
+	for (Pending &p : finished)
 		out.push_back(std::move(p.report));
-		return true;
-	});
 	return out;
 }
 

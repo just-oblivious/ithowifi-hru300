@@ -151,9 +151,28 @@ A website that is open in your browser can send requests to the add-on. The add-
 | `/update` | POST | a firmware file as `application/octet-stream` |
 | `/ws` | websocket | commands from the page, and everything that changes |
 
+### Clients that stop halfway
+
+The web server handles one request at a time. If a client stops in the middle of a request, the others wait until the add-on closes that connection, 3 to 6 s later. A firmware upload may stop for 27 s, because WiFi can be slow.
+
+`publish`, the task for MQTT, and `stream`, the task that sends to the websockets, have the same priority as the web server. With a lower one, a client that requested pages without a pause stopped all MQTT commands or all results.
+
+### When the memory runs low
+
+Normal use leaves 60 kB or more free. Many clients at once can use that up, because the network keeps what comes in until the web server or the MQTT client reads it. `memory.cpp` keeps the add-on running. When less than 24 kB is free, or no piece of 8 kB, the add-on does the following:
+
+- It answers most `GET` requests with status 503.
+- It closes a websocket that sends a command.
+- It drops MQTT commands without a result, and logs `too little memory, dropped a command`.
+- It sends nothing new to the pages or the broker.
+
+After 30 s, the add-on takes requests and commands again, even if the memory is still low. Otherwise, free memory in many small pieces could keep everyone out until the next restart.
+
+If an allocation still fails, the task waits for memory and tries again. After 30 s without success, the add-on restarts. The `bus` task never waits, because a message that it sends too late can overwrite a setting of the fan. A failed allocation in that task restarts the add-on at once.
+
 ### The websocket
 
-A page sends a command with the topic and the message of MQTT, and with a number of its own from 0 to 4,294,967,295. The add-on ignores a command with another `id`. This is an example:
+A page sends a command with the topic and the message of MQTT, and with a number of its own from 0 to 4,294,967,295. The add-on ignores a command with another `id`, and refuses a payload with text after its JSON. This is an example:
 
 ```json
 {"id": 1, "command": "zone/living", "payload": "{\"mode\": \"low\"}"}
@@ -169,6 +188,8 @@ The add-on sends these objects:
 | `bus` | new bus messages: milliseconds since the start, which begin again at 0 after 49.7 days, `0` for a damaged message, `1` for a whole one, or `2` for one from the add-on, and the bytes |
 
 Every page gets the same objects, so a page ignores results with an unknown `id`.
+
+At most 32 commands from all pages together can wait for their result, because each one takes memory. The add-on closes the websocket that sends the next one. That page then stops waiting for its results and connects again. Commands that the add-on has already taken still run.
 
 A browser closes a websocket that receives invalid UTF-8. `quoted()` in `lib/hru300/src/json.cpp` therefore replaces it with U+FFFD. Use that function for every text that comes from outside, such as the payload of an MQTT command.
 

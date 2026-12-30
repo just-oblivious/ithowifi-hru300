@@ -23,6 +23,7 @@
 
 #include "bus_task.h"
 #include "control.h"
+#include "memory.h"
 #include "network.h"
 #include "storage.h"
 
@@ -116,6 +117,10 @@ void onMessage(const esp_mqtt_event_t &event) {
 	// Skips the rest of a message that is too long, and empty messages, which only remove a retained one.
 	if (event.current_data_offset || !event.total_data_len)
 		return;
+	if (memory::isLow()) {
+		ESP_LOGE(kTag, "too little memory, dropped a command");
+		return;
+	}
 	Message m;
 	m.topic.assign(event.topic, static_cast<size_t>(event.topic_len));
 	if (event.total_data_len > kMaxCommandSize || event.data_len != event.total_data_len)
@@ -230,16 +235,14 @@ void report(const std::string &base, const control::Report &r) {
 		"\",\"reason\":" + (r.reason.empty() ? "null" : quoted(r.reason)) + "}", false);
 }
 
+// Takes only what is there now. During a flood, more keeps coming in, and the results would never go out and fill the memory.
 void takeCommands(const std::string &base) {
-	while (true) {
-		Message m;
-		{
-			const Lock lock;
-			if (inbox.empty())
-				return;
-			m = std::move(inbox.front());
-			inbox.pop_front();
-		}
+	std::deque<Message> messages;
+	{
+		const Lock lock;
+		messages.swap(inbox);
+	}
+	for (Message &m : messages) {
 		constexpr std::string_view kSet = "/set";
 		if (!m.topic.starts_with(base + "/") || !m.topic.ends_with(kSet)) // sent before the base topic changed
 			continue;
@@ -299,7 +302,7 @@ void run(void *) {
 		// Without answers from the fan, the values are old.
 		if (const char *wanted = bus::isAnswering() ? "online" : "offline"; availability != wanted && publish(s.base + "/availability", wanted))
 			availability = wanted;
-		if (!any)
+		if (!any || memory::isLow())
 			continue;
 
 		state = bus::state();
@@ -361,7 +364,8 @@ void begin() {
 	for (const char *tag : {"mqtt_client", "transport_base", "esp-tls", "transport"})
 		esp_log_level_set(tag, ESP_LOG_NONE);
 	reload = true;
-	xTaskCreatePinnedToCore(run, "publish", 6144, nullptr, 4, &task, 0);
+	// The same priority as the web server and its stream, or a client that asks for one page after the other stops all commands.
+	xTaskCreatePinnedToCore(run, "publish", 6144, nullptr, 5, &task, 0);
 }
 
 const MqttSettings &settings() { return current; }

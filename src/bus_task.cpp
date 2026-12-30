@@ -18,6 +18,7 @@
 #include <jobs.h>
 
 #include "hardware.h"
+#include "memory.h"
 #include "sender.h"
 #include "sniffer.h"
 #include "storage.h"
@@ -217,6 +218,7 @@ void watchLines() {
 }
 
 void run(void *) {
+	memory::neverWait();
 	while (true) {
 		const uint8_t id = hardware::detect();
 		boardId = id;

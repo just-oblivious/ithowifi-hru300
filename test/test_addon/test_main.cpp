@@ -164,6 +164,11 @@ static void test_json() {
 	s.settings[5] = {true, hru::Datatype{0x91}, 20.5, 15, 25, 0.5};
 	TEST_ASSERT_EQUAL_STRING("{\"desired_temperature\":{\"value\":20.5,\"min\":15,\"max\":25,\"step\":0.5,\"writable\":true}}",
 		hru::json::settings(s).c_str());
+	s.settings[5].high = INFINITY;
+	TEST_ASSERT_TRUE(hru::json::settings(s).find("\"max\":null") != std::string::npos);
+	TEST_ASSERT_EQUAL_STRING("null", hru::json::number(-INFINITY).c_str());
+	TEST_ASSERT_EQUAL_STRING("null", hru::json::number(NAN).c_str());
+	TEST_ASSERT_EQUAL_STRING("-0.5", hru::json::number(-0.5).c_str());
 	TEST_ASSERT_EQUAL_STRING("\"a\\\"\\\\\\u000a\"", hru::json::quoted("a\"\\\n").c_str());
 }
 

@@ -26,8 +26,10 @@
 #include "control.h"
 #include "log.h"
 #include "login.h"
+#include "memory.h"
 #include "mqtt.h"
 #include "network.h"
+#include "parse_json.h"
 #include "recovery.h"
 #include "storage.h"
 #ifdef HRU_QEMU
@@ -44,9 +46,12 @@ namespace {
 constexpr const char *kTag = "web";
 constexpr size_t kMaxClients = 4;
 constexpr size_t kMaxJson = 1024;
+constexpr int kPatience = 3; // seconds. The server handles one request at a time, so a client that stops halfway holds up the others.
+constexpr int kUploadPatience = 9; // times that. WiFi can stop for longer during an upload.
 constexpr int64_t kStateInterval = 1000000; // microseconds
 constexpr int64_t kSilence = 2000000; // microseconds. A page that hears nothing for longer takes the connection for lost.
 constexpr int kMaxParts = 12; // of the log and the messages in one round. The rest goes out in the next one, 100 ms later.
+using hru::json::number;
 using hru::json::quoted;
 
 httpd_handle_t server = nullptr;
@@ -231,9 +236,9 @@ esp_err_t getSettings(httpd_req_t *request) {
 	std::string out = "[";
 	for (const hru::SettingInfo &info : hru::settingList()) {
 		const hru::Setting &s = state->settings[info.index];
-		char value[120] = "";
+		std::string value;
 		if (s.known)
-			snprintf(value, sizeof value, ",\"value\":%g,\"min\":%g,\"max\":%g,\"step\":%g", s.value, s.low, s.high, s.step);
+			value = ",\"value\":" + number(s.value) + ",\"min\":" + number(s.low) + ",\"max\":" + number(s.high) + ",\"step\":" + number(s.step);
 		out += "{\"index\":" + std::to_string(info.index) + ",\"group\":" + quoted(name(info.group)) + ",\"key\":" + quoted(info.key) + ",\"name\":" + quoted(info.name) + ",\"unit\":" + quoted(info.unit) +
 			",\"effect\":" + quoted(info.effect) + ",\"writable\":" + (info.writable ? "true" : "false") + value + "}";
 		out += &info == &hru::settingList().back() ? "]" : ",";
@@ -294,24 +299,24 @@ esp_err_t getFirstMessages(httpd_req_t *request) {
 	return httpd_resp_send_chunk(request, nullptr, 0);
 }
 
-// Reads a JSON body. The content type keeps out forms of other websites.
-std::unique_ptr<cJSON, decltype(&cJSON_Delete)> readJson(httpd_req_t *request) {
-	std::unique_ptr<cJSON, decltype(&cJSON_Delete)> json(nullptr, cJSON_Delete);
+// Reads a JSON body. The content type keeps out forms of other websites. Without JSON, the handler has to return the result, which
+// closes the connection if the body doesn't arrive. The web server would otherwise wait for the rest once more.
+std::pair<Json, esp_err_t> readJson(httpd_req_t *request) {
+	Json json(nullptr, cJSON_Delete);
 	if (!isAllowed(request))
-		return json;
+		return {std::move(json), ESP_OK};
 	std::string body(std::min(request->content_len, kMaxJson), '\0');
-	size_t size = 0;
-	while (size < body.size()) {
+	for (size_t size = 0; size < body.size();) {
 		const int n = httpd_req_recv(request, body.data() + size, body.size() - size);
 		if (n <= 0)
-			break;
+			return {std::move(json), ESP_FAIL};
 		size += static_cast<size_t>(n);
 	}
-	if (header(request, "Content-Type") == "application/json" && size == request->content_len)
-		json.reset(cJSON_ParseWithLength(body.data(), size));
+	if (header(request, "Content-Type") == "application/json" && body.size() == request->content_len)
+		json = parseJson(body);
 	if (!json)
 		reply(request, "400 Bad Request", "The request isn't valid JSON.");
-	return json;
+	return {std::move(json), ESP_OK};
 }
 
 std::string textOf(const cJSON *json, const char *name) {
@@ -327,9 +332,9 @@ esp_err_t replySession(httpd_req_t *request, const std::string &session, const c
 }
 
 esp_err_t postLogin(httpd_req_t *request) {
-	const auto json = readJson(request);
+	const auto [json, result] = readJson(request);
 	if (!json)
-		return ESP_OK;
+		return result;
 	std::string session;
 	if (const std::string problem = login::logIn(textOf(json.get(), "password"), session); !problem.empty())
 		return reply(request, "403 Forbidden", problem);
@@ -339,9 +344,9 @@ esp_err_t postLogin(httpd_req_t *request) {
 esp_err_t postLogout(httpd_req_t *request) { return isAllowed(request) ? replySession(request, "", "") : ESP_OK; }
 
 esp_err_t postPassword(httpd_req_t *request) {
-	const auto json = readJson(request);
+	const auto [json, result] = readJson(request);
 	if (!json)
-		return ESP_OK;
+		return result;
 	if (!cJSON_IsString(cJSON_GetObjectItem(json.get(), "new")))
 		return reply(request, "400 Bad Request", "Send \"new\", and \"old\" if there is a password.");
 	const std::string next = textOf(json.get(), "new");
@@ -354,9 +359,9 @@ esp_err_t postPassword(httpd_req_t *request) {
 
 // How far the user has come: 1 after the notice, 2 at the end.
 esp_err_t postSetup(httpd_req_t *request) {
-	const auto json = readJson(request);
+	const auto [json, result] = readJson(request);
 	if (!json)
-		return ESP_OK;
+		return result;
 	const cJSON *step = cJSON_GetObjectItem(json.get(), "step");
 	if (!cJSON_IsNumber(step) || step->valueint < 0 || step->valueint > 2)
 		return reply(request, "400 Bad Request", "Send \"step\" as 0, 1, or 2.");
@@ -364,9 +369,9 @@ esp_err_t postSetup(httpd_req_t *request) {
 }
 
 esp_err_t postBus(httpd_req_t *request) {
-	const auto json = readJson(request);
+	const auto [json, result] = readJson(request);
 	if (!json)
-		return ESP_OK;
+		return result;
 	if (const cJSON *control = cJSON_GetObjectItem(json.get(), "control"); cJSON_IsBool(control)) {
 		const bool allowed = cJSON_IsTrue(control);
 		if (!bus::allowControl(allowed))
@@ -390,9 +395,9 @@ esp_err_t postBus(httpd_req_t *request) {
 }
 
 esp_err_t postFirmware(httpd_req_t *request) {
-	const auto json = readJson(request);
+	const auto [json, result] = readJson(request);
 	if (!json)
-		return ESP_OK;
+		return result;
 	const char *action = cJSON_GetStringValue(cJSON_GetObjectItem(json.get(), "action"));
 	const std::string_view name = action ? action : "";
 	if (name == "keep") {
@@ -432,9 +437,9 @@ esp_err_t getWifi(httpd_req_t *request) {
 }
 
 esp_err_t postWifi(httpd_req_t *request) {
-	const auto json = readJson(request);
+	const auto [json, result] = readJson(request);
 	if (!json)
-		return ESP_OK;
+		return result;
 	const auto text = [&](const char *name) { return textOf(json.get(), name); };
 	if (cJSON_IsTrue(cJSON_GetObjectItem(json.get(), "search")))
 		return network::startSearch() ? reply(request, "200 OK", "") : reply(request, "409 Conflict", "The add-on can't look for networks now. Try again in a moment.");
@@ -473,9 +478,9 @@ esp_err_t getMqtt(httpd_req_t *request) {
 }
 
 esp_err_t postMqtt(httpd_req_t *request) {
-	const auto json = readJson(request);
+	const auto [json, result] = readJson(request);
 	if (!json)
-		return ESP_OK;
+		return result;
 	if (recovery::isSafeMode())
 		return reply(request, "409 Conflict", "MQTT is off after several crashes. Restart the add-on first.");
 	MqttSettings s;
@@ -505,7 +510,7 @@ esp_err_t postMqtt(httpd_req_t *request) {
 // Reads a part of the body. 0 or less if nothing comes for too long or the connection is gone.
 int receive(httpd_req_t *request, char *to, size_t size) {
 	int n = HTTPD_SOCK_ERR_TIMEOUT;
-	for (int patience = 5; n == HTTPD_SOCK_ERR_TIMEOUT && patience > 0; patience--)
+	for (int patience = kUploadPatience; n == HTTPD_SOCK_ERR_TIMEOUT && patience > 0; patience--)
 		n = httpd_req_recv(request, to, size);
 	return n;
 }
@@ -589,14 +594,17 @@ esp_err_t onSocket(httpd_req_t *request) {
 	frame.payload = reinterpret_cast<uint8_t *>(body.data());
 	if (!body.empty() && httpd_ws_recv_frame(request, &frame, body.size()) != ESP_OK)
 		return ESP_FAIL;
-	const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> json(cJSON_ParseWithLength(body.data(), body.size()), cJSON_Delete);
+	const Json json = parseJson(body);
 	const cJSON *id = cJSON_GetObjectItem(json.get(), "id");
 	const char *command = cJSON_GetStringValue(cJSON_GetObjectItem(json.get(), "command"));
 	const char *payload = cJSON_GetStringValue(cJSON_GetObjectItem(json.get(), "payload"));
 	const bool validId = cJSON_IsNumber(id) && id->valuedouble >= 0 && id->valuedouble <= UINT32_MAX;
-	if (frame.type == HTTPD_WS_TYPE_TEXT && validId && command && payload)
-		control::submit(control::Origin::Page, static_cast<uint32_t>(id->valuedouble), command, payload);
-	return ESP_OK;
+	if (frame.type != HTTPD_WS_TYPE_TEXT || !validId || !command || !payload)
+		return ESP_OK;
+	if (!memory::isLow() && control::submit(control::Origin::Page, static_cast<uint32_t>(id->valuedouble), command, payload))
+		return ESP_OK;
+	ESP_LOGE(kTag, "too many commands at once, closed the connection of that page");
+	return ESP_FAIL; // the page then stops waiting for its results
 }
 
 // The next part of what is new, and whether there is more. A full log in one text needs more memory than the add-on has in one
@@ -674,18 +682,42 @@ std::string results() {
 	return out.empty() ? out : out + "]}";
 }
 
+// Sends a text to every open page, and waits until that is done.
+void sendToPages(std::string &text) {
+	struct Work {
+		httpd_ws_frame_t frame;
+		TaskHandle_t from;
+	} work = {{}, xTaskGetCurrentTaskHandle()};
+	work.frame.type = HTTPD_WS_TYPE_TEXT;
+	work.frame.payload = reinterpret_cast<uint8_t *>(text.data());
+	work.frame.len = text.size();
+	// In the task of the web server. For any other task, a socket can meanwhile belong to a new connection, and the text would end up
+	// in its handshake.
+	const auto send = [](void *arg) {
+		Work &w = *static_cast<Work *>(arg);
+		int sockets[CONFIG_LWIP_MAX_SOCKETS];
+		for (size_t i = 0, pages = findPages(sockets); i < pages; i++)
+			if (httpd_ws_send_frame_async(server, sockets[i], &w.frame) != ESP_OK)
+				shutdown(sockets[i], SHUT_RDWR); // the web server then closes it
+		xTaskNotifyGive(w.from);
+	};
+	if (httpd_queue_work(server, send, &work) == ESP_OK)
+		ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+}
+
 // Sends what is new to every open page.
 void stream(void *) {
 	uint32_t logNumber = 0, busNumber = 0;
 	int64_t stateAt = 0, sentAt = 0;
 	while (true) {
 		vTaskDelay(pdMS_TO_TICKS(100));
+		if (memory::isLow())
+			continue;
 		const std::string finished = results(); // also without a page, or they would pile up
 		// Before the search for pages. A page that connects in between then gets the whole state the next time.
 		const bool all = newPage.exchange(false);
 		int sockets[CONFIG_LWIP_MAX_SOCKETS];
-		const size_t pages = findPages(sockets);
-		if (!pages) {
+		if (!findPages(sockets)) {
 			if (all)
 				newPage = true;
 			continue;
@@ -694,13 +726,7 @@ void stream(void *) {
 			if (text.empty())
 				return;
 			sentAt = esp_timer_get_time();
-			httpd_ws_frame_t frame = {};
-			frame.type = HTTPD_WS_TYPE_TEXT;
-			frame.payload = reinterpret_cast<uint8_t *>(text.data());
-			frame.len = text.size();
-			for (size_t i = 0; i < pages; i++)
-				if (httpd_ws_send_data(server, sockets[i], &frame) != ESP_OK)
-					httpd_sess_trigger_close(server, sockets[i]);
+			sendToPages(text);
 		};
 		if (const int64_t now = esp_timer_get_time(); all || !finished.empty() || now - stateAt >= kStateInterval) {
 			stateAt = now;
@@ -708,7 +734,7 @@ void stream(void *) {
 		}
 		send(finished); // after the state, so that a page already has the new values
 		bool more = true;
-		for (int part = 0; more && part < kMaxParts; part++)
+		for (int part = 0; more && part < kMaxParts && !memory::isLow(); part++)
 			send(logAndTraffic(logNumber, busNumber, all && part == 0, more));
 		if (esp_timer_get_time() - sentAt >= kSilence)
 			send("{}");
@@ -757,6 +783,10 @@ void add(const char *path, httpd_method_t method, Handler handler) {
 	uri.method = method;
 	uri.user_ctx = reinterpret_cast<void *>(handler);
 	uri.handler = [](httpd_req_t *request) {
+		if (request->method == HTTP_GET && memory::isLow()) {
+			reply(request, "503 Service Unavailable", "The add-on is too busy. Try again in a moment.");
+			return ESP_FAIL; // closes the connection, which frees its memory
+		}
 		return isOpen(request) ? reinterpret_cast<Handler>(request->user_ctx)(request) : reply(request, "401 Unauthorized", "Log in first.");
 	};
 	ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri));
@@ -771,6 +801,7 @@ void begin() {
 	config.max_open_sockets = kMaxClients + 3;
 	config.lru_purge_enable = true;
 	config.core_id = 0;
+	config.recv_wait_timeout = kPatience;
 	ESP_ERROR_CHECK(httpd_start(&server, &config));
 	esp_log_level_set("httpd_uri", ESP_LOG_ERROR); // it warns about every unknown path
 	httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, onUnknownPath);
@@ -801,7 +832,7 @@ void begin() {
 	socket.handler = onSocket;
 	socket.is_websocket = true;
 	ESP_ERROR_CHECK(httpd_register_uri_handler(server, &socket));
-	xTaskCreatePinnedToCore(stream, "stream", 6144, nullptr, 4, nullptr, 0);
+	xTaskCreatePinnedToCore(stream, "stream", 6144, nullptr, config.task_priority, nullptr, 0); // or constant requests stop all results
 }
 
 } // namespace web

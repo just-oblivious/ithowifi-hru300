@@ -5,12 +5,14 @@
 #include "hardware.h"
 #include "log.h"
 #include "login.h"
+#include "memory.h"
 #include "mqtt.h"
 #include "network.h"
 #include "recovery.h"
 #include "web.h"
 
 extern "C" void app_main() {
+	memory::begin();
 	eventlog::begin();
 	recovery::begin(); // before anything that can crash
 	hardware::begin();

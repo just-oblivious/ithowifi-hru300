@@ -8,14 +8,6 @@ namespace hru::json {
 
 namespace {
 
-std::string number(double value) {
-	if (!std::isfinite(value))
-		return "null";
-	char text[32];
-	snprintf(text, sizeof text, "%.6g", value);
-	return text;
-}
-
 class Object {
 public:
 	Object &raw(const char *key, const std::string &value) {
@@ -85,6 +77,14 @@ size_t characterSize(std::string_view text) {
 }
 
 } // namespace
+
+std::string number(double value) {
+	if (!std::isfinite(value))
+		return "null";
+	char text[32];
+	snprintf(text, sizeof text, "%.6g", value);
+	return text;
+}
 
 std::string quoted(std::string_view text) {
 	std::string out = "\"";
