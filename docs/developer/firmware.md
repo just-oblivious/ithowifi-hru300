@@ -143,7 +143,7 @@ A website that is open in your browser can send requests to the add-on. The add-
 | `/api/info` | GET | the firmware, the network, and the counters of the bus |
 | `/api/state` | GET | everything that is known about the unit |
 | `/api/settings` | GET | the settings of the unit with their ranges and explanations |
-| `/api/registers` | GET | the registers of the RF bridge and its nodes that the last `registers/read` found, or the Modbus exception of a node that refused |
+| `/api/registers` | GET | the registers of the RF Bridge and its nodes that the last `registers/read` found, or the Modbus exception of a node that refused |
 | `/api/bus` | POST | `{"reading": true}` or `false`, `{"control": true}` or `false`, `{"injection": true}` or `false`, or `{"demand_limit": 60}` in minutes |
 | `/api/bus/first` | GET | the messages since the start: milliseconds, `1` if the message is valid, and the bytes |
 | `/api/firmware` | POST | `{"action": "keep"}`, `"previous"`, `"restart"`, or `"clear"`. The last one removes everything that the add-on has stored, except which firmware you have kept. |
@@ -205,7 +205,7 @@ A browser closes a websocket that receives invalid UTF-8. `quoted()` in `lib/hru
 
 After 2 seconds without news, the add-on sends an empty object. An add-on that restarts, or loses its power or WiFi, doesn't close the connection. The page therefore takes the connection for lost after 8 seconds without a message, shows a warning, and connects again. Until that works, the whole page is dim and takes no input. The page doesn't count the seconds of its own firmware upload, because the add-on sends nothing then.
 
-Three commands don't exist over MQTT. `settings/read` reads all settings of the unit again, and `registers/read` reads the registers of the RF bridge for `/api/registers`. Both ignore their payload.
+Three commands don't exist over MQTT. `settings/read` reads all settings of the unit again, and `registers/read` reads the registers of the RF Bridge for `/api/registers`. Both ignore their payload.
 
 The third one, `inject`, sends a message on the bus for debugging. Its payload is the message in hexadecimal without the checksum, such as `8280A4010400`. It passes the same checks as every other message, and works only after `{"injection": true}`, which every restart switches off.
 

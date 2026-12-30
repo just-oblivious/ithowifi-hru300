@@ -155,7 +155,7 @@ constexpr SettingInfo kSettings[] = {
 	{105, ValvesAndRadio, "valve_error_living", "Allowed error, living zone valve", "steps", kFixed,
 		"Error before a move counts as failed, and the play in the gears."},
 	{45, ValvesAndRadio, "radio_setting", "Radio setting", "", kFixed,
-		"The fan passes it to the RF bridge. Its meaning is unknown."},
+		"The fan passes it to the RF Bridge. Its meaning is unknown."},
 };
 
 } // namespace

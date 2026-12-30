@@ -122,4 +122,4 @@ An allowed error is how far a valve may be off before a move counts as failed. T
 | Allowed error, bypass | `valve_error_bypass` | steps | no | |
 | Allowed error, sleeping zone valve | `valve_error_sleeping` | steps | no | |
 | Allowed error, living zone valve | `valve_error_living` | steps | no | |
-| Radio setting | `radio_setting` |  | no | The fan passes it to the RF bridge. Its meaning is unknown. |
+| Radio setting | `radio_setting` |  | no | The fan passes it to the RF Bridge. Its meaning is unknown. |

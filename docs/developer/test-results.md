@@ -10,13 +10,13 @@ This page lists what was tested, how, and what went wrong. Five marks show the m
 | `bench` | the whole firmware on a real add-on | real | simulated by a Raspberry Pi and another computer |
 | `live` | the whole firmware on a real add-on | real | a real HRU ECO 300 with Duo Zone, in a house |
 
-Each method is closer to the real thing than the one above it. Only `live` shows how the real fan, display, and RF bridge react. A mark means that the method covered at least part of the row. Where the results differ, the text names the method.
+Each method is closer to the real thing than the one above it. Only `live` shows how the real fan, display, and RF Bridge react. The RF Bridge is the part of the unit that talks to the remotes and the sensors. A mark means that the method covered at least part of the row. Where the results differ, the text names the method.
 
 ## Commands
 
 | what | tested with | result |
 |---|---|---|
-| Modes of the house and both zones, with auto-night for a zone | `code` `simulation` `emulator` `bench` `live` | The bridge confirmed each mode. Live, high brought the fan from 814 to 2246 rpm. On the bench, a command took 3.2 s (median) and 4.4 s at most. |
+| Modes of the house and both zones, with auto-night for a zone | `code` `simulation` `emulator` `bench` `live` | The RF Bridge confirmed each mode. Live, high brought the fan from 814 to 2246 rpm. On the bench, a command took 3.2 s (median) and 4.4 s at most. |
 | Medium for the house with Duo Zone | `simulation` `bench` `live` | The house stayed in medium. The fan ran at 1116 rpm in simulation, and at 1109 to 1125 rpm live. |
 | A mode that the fan refuses | `code` `simulation` | passed |
 | Changes by a remote | `code` `simulation` `emulator` | The state showed them, in simulation also when the fan missed the message. |
@@ -34,7 +34,7 @@ Each method is closer to the real thing than the one above it. Only `live` shows
 | Wrong values, and changes without permission | `code` `emulator` `bench` `live` | The add-on refused them, and nothing reached the unit. Live, only 71 °C for an override and 26 °C for the desired temperature were tried. |
 | A retained reset after a new connection or a restart | `emulator` `bench` | The add-on refused it. |
 | A unit without Duo Zone | `code` `simulation` | Passed. In simulation, the fan ran at 473 rpm without a demand, and at 1271 rpm with 45 %. |
-| Pairing and clearing devices | `code` `simulation` `live` | The library sent nothing to the bridge meanwhile. In simulation, the new list was there within 13 s. Live, **LEARN** was open for 52 s, without pairing a device. |
+| Pairing and clearing devices | `code` `simulation` `live` | The library sent nothing to the RF Bridge meanwhile. In simulation, the new list was there within 13 s. Live, **LEARN** was open for 52 s, without pairing a device. |
 
 In simulation, reading everything took 7 s on a perfect bus, and 50 to 68 s on a bad one. A command that the unit confirmed took 2.7 s and 3.9 s (median).
 
@@ -48,7 +48,7 @@ On the bench, a mode was `done` within 20 s after every fault, the add-on never 
 | The data line or the clock line low for 6.6 ms to 8 s | `bench` | It waited. |
 | A line that goes low during a message of the add-on | `bench` | It sent the message again. |
 | Lost messages and answers | `code` `simulation` `bench` | It tried again. Some commands were `not_confirmed`, and the next one worked. |
-| A bridge that doesn't answer | `code` `simulation` | A mode was `not_confirmed` after about 5 s in simulation. The next command worked. |
+| An RF Bridge that doesn't answer | `code` `simulation` | A mode was `not_confirmed` after about 5 s in simulation. The next command worked. |
 | The fan holds the clock during a message of the add-on | `bench` | With 0.05 ms, the message came through. With 0.5 to 100 ms, the add-on sent it again. |
 | 400 pulses of 1 to 10 µs on one line, during 6 s of traffic | `bench` | Up to 14 messages were damaged. |
 | Up to 100,000 start and stop conditions per second, for 3 to 5 s | `bench` | It waited for a free bus. |
@@ -90,7 +90,7 @@ An earlier version, `a0b664d`, restarted once in normal use because the interrup
 | Only the fan restarts | `code` `simulation` `emulator` `bench` | The demand came back, after 42 s in the emulator. |
 | A sensor's first report of 0 after a start | `code` `emulator` | The demand of the add-on stayed. |
 | Valve overrides during the start of the fan | `code` `simulation` `bench` | The add-on [refused them](#a-valve-override-while-the-fan-starts), on the bench for the first 97 s. |
-| A power cut of 150 s with a remote and two CO₂ sensors | `live` | The fan and the bridge still had the same list of devices. |
+| A power cut of 150 s with a remote and two CO₂ sensors | `live` | The fan and the RF Bridge still had the same list of devices. |
 | Six short interruptions of the power | `bench` | The add-on started normally. |
 | A power cut while the add-on stores settings | `simulation` `emulator` `bench` | The settings were [either all old or all new](#a-power-cut-while-the-add-on-stores-settings). |
 
@@ -170,7 +170,7 @@ The add-on therefore stores its settings as strings. No settings were lost in 27
 | 24 hours, with commands from Home Assistant, `0a496a2` | `live` | No restart. Of 104,467 messages from the add-on, 12 got no answer. The lowest free memory was 19 kB. |
 | 14.7 hours of normal use, `6f4429b` | `live` | No restart, and no failed request in 855 checks. Of 64,167 messages, 6 got no answer. The lowest free memory was 55 kB. |
 | 48 hours of normal use, `6694be0` | `live` | No restart, no new fault, and no failed request in 2,873 checks. Of 206,819 messages, 35 got no answer. The lowest free memory was 63 kB. |
-| An hour with 873 random commands, 69 bursts of 20 more, and about 680 faults on the bus and in the network | `bench` | No restart. Every command got a result, after 1.3 s (median) and 17.8 s at most. Eight were `not_confirmed`. The fan, the bridge, and the page had the same modes at all 21 checks. |
+| An hour with 873 random commands, 69 bursts of 20 more, and about 680 faults on the bus and in the network | `bench` | No restart. Every command got a result, after 1.3 s (median) and 17.8 s at most. Eight were `not_confirmed`. The fan, the RF Bridge, and the page had the same modes at all 21 checks. |
 | A recording of the real unit, for 15 minutes | `bench` | The add-on read 27,962 of the 28,049 messages. The playback itself damages about 2 in 1,000. |
 | Recordings of two pairing sessions, a clearing of all devices, and 17 minutes without pairing | `simulation` | The library was silent during pairing and clearing, and never in the 17 minutes. |
 
@@ -182,7 +182,7 @@ All of these were on a bad bus, which loses 15 % of the library's messages, and 
 
 - The fan [missed a house timer](#a-house-timer-that-the-fan-missed).
 - The library didn't notice a temperature that was changed on the display. With 16 other random seeds, it missed the change with 3. It then reads the setting within an hour.
-- A cleared device stayed in the list of the simulated bridge.
+- A cleared device stayed in the list of the simulated RF Bridge.
 
 In the last runs, 947 of 950 checks passed.
 
@@ -196,8 +196,8 @@ The library sends each mode to the fan twice, because the fan doesn't confirm it
 
 These results are `live`:
 
-- About 0.13 % of the messages were damaged, in 5.4 million messages over 48 hours. This happens with and without queries, so the add-on doesn't cause it. Nearly all are the same three pieces, `82`, `FF`, and `82 80`, when the bridge answers the fan. In 179 of 183 cases, the complete message followed within 30 ms.
-- Reading all registers of the bridge took 62 and 64 s with three devices. The zones took about 48 s of that.
+- About 0.13 % of the messages were damaged, in 5.4 million messages over 48 hours. This happens with and without queries, so the add-on doesn't cause it. Nearly all are the same three pieces, `82`, `FF`, and `82 80`, when the RF Bridge answers the fan. In 179 of 183 cases, the complete message followed within 30 ms.
+- Reading all registers of the RF Bridge took 62 and 64 s with three devices. The zones took about 48 s of that.
 - The fan answered queries after 4 ms (median) and after 13 ms at most.
 
 The traffic on the bench is close to that of the real unit:
@@ -206,7 +206,7 @@ The traffic on the bench is close to that of the real unit:
 |---|---|---|
 | Messages per second in normal traffic | 27.9 | 30.5 |
 | Pause between two messages (median) | 13.7 ms | 15.4 ms |
-| Time in which the RF bridge answers the fan (median) | 11.5 ms | 15.7 ms |
+| Time in which the RF Bridge answers the fan (median) | 11.5 ms | 15.7 ms |
 
 ### The start of the unit
 
@@ -226,8 +226,8 @@ The unit had a broken intake temperature sensor, so without an override it was i
 ### Modes and overrides
 
 - Auto for the house puts both zones in auto only if the house had another mode before (`simulation`).
-- During its start, the fan writes medium and then auto to the bridge. A client that sends the medium back stops the zones from going to auto (`simulation`).
-- After the simulated start, the bridge keeps medium for the house while the fan runs in auto. The fan then ignores a first medium for the house (`simulation`).
+- During its start, the fan writes medium and then auto to the RF Bridge. A client that sends the medium back stops the zones from going to auto (`simulation`).
+- After the simulated start, the RF Bridge keeps medium for the house while the fan runs in auto. The fan then ignores a first medium for the house (`simulation`).
 - The fan returns negative override temperatures as 32-bit numbers, whatever was written (`simulation`).
 - After ithowifi's last override was released, the hold time kept counting down with no override on. The fan's count was still above 0, because ithowifi had written the override more than once. New overrides worked in this state (`live`).
 
@@ -243,9 +243,9 @@ These registers are from the real unit (`live`):
 
 The add-on calls every device with type 0 an RFT. The RFT Auto is the only remote of that family in these tests, so whether the others also give 0 and `0x63` is unknown. The radio messages of an RFT Auto start with `0x63` too.
 
-After a power cut, `0x9CA4` counts from the start of the bridge for a device that it hasn't heard yet. The signal strength in `0x9CAD` has no value until then.
+After a power cut, `0x9CA4` counts from the start of the RF Bridge for a device that it hasn't heard yet. The signal strength in `0x9CAD` has no value until then.
 
-`0xA03C` keeps the last button that someone pressed on the device, also when the add-on sets another mode. The bridge does pass that mode on to the remote. After High on the remote of the sleeping zone and auto from the add-on, `0xA03C` still gave 3 (high), but the LEDs of the remote showed auto.
+`0xA03C` keeps the last button that someone pressed on the device, also when the add-on sets another mode. The RF Bridge does pass that mode on to the remote. After High on the remote of the sleeping zone and auto from the add-on, `0xA03C` still gave 3 (high), but the LEDs of the remote showed auto.
 
 ## Versions and setup
 
