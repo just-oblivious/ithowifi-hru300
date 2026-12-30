@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# A tag with a semantic version on main, such as v0.1.0, makes a draft release. Someone has to publish it by hand.
-# Every version before 1.0.0 is a beta, which GitHub calls a pre-release.
+# A tag with a semantic version on main, such as v1.0.0, makes a draft release. Someone has to publish it by hand.
 name: Release
 
 on:
@@ -20,7 +19,7 @@ jobs:
         run: |
           number='(0|[1-9][0-9]*)'
           if ! [[ "$GITHUB_REF_NAME" =~ ^v$number\.$number\.$number(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::This tag isn't a semantic version such as v0.1.0."; exit 1
+            echo "::error::This tag isn't a semantic version such as v1.0.0."; exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,5 +50,5 @@ jobs:
         run: |
           cd out && sha256sum --check SHA256SUMS
           options=(--draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME")
-          if [[ "$GITHUB_REF_NAME" == v0.* || "$GITHUB_REF_NAME" == *-* ]]; then options+=(--prerelease); fi # also v1.1.0-rc.1
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then options+=(--prerelease); fi # such as v1.1.0-rc.1
           gh release create "$GITHUB_REF_NAME" "${options[@]}" --repo "$GITHUB_REPOSITORY" firmware.bin firmware.elf SHA256SUMS

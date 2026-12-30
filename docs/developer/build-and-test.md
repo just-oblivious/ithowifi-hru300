@@ -43,7 +43,7 @@ The result is `.pio/build/addon/firmware.bin`. It has to stay below 1,966,080 by
 
 `.github/workflows/build.yml` runs the unit tests and builds the firmware for every pull request and for every push to `main` or `develop`. It fails if the firmware doesn't fit in an app partition. The firmware stays available for 14 days at the bottom of the page of that run.
 
-Releases have a [semantic version](https://semver.org). Every release before 1.0.0 is a beta, and GitHub shows it as a pre-release. From 1.0.0 on, these numbers go up:
+Releases have a [semantic version](https://semver.org). The first release is 1.0.0. After that, these numbers go up:
 
 | number | when |
 |---|---|
@@ -51,12 +51,12 @@ Releases have a [semantic version](https://semver.org). Every release before 1.0
 | minor, `1.1.0` | There is something new, and everything that worked still works. |
 | patch, `1.0.1` | It only fixes mistakes. |
 
-Before 1.0.0, a new minor version can also ask users to change something. The release notes then have to say so.
+If users have to change something, say in the release notes what they have to do.
 
 To make a release:
 
 1. Merge `develop` into `main` with a pull request.
-2. Put a tag on that commit of `main`, such as `v0.1.0`, and push the tag. The tag becomes the version number.
+2. Put a tag on that commit of `main`, such as `v1.0.0`, and push the tag. The tag becomes the version number.
 3. Wait for `.github/workflows/release.yml`. It builds the firmware again and makes a draft release with `firmware.bin`, `firmware.elf`, and their checksums.
 4. Check the draft and its notes on GitHub, and publish it.
 
