@@ -96,11 +96,23 @@ esp_err_t replyJson(httpd_req_t *request, const std::string &json) {
 	return httpd_resp_send(request, json.data(), static_cast<ssize_t>(json.size()));
 }
 
+// Whether the browser used one of the add-on's own addresses.
+bool isOwnHost(httpd_req_t *request) { return ::isOwnHost(header(request, "Host"), network::settings().hostname, network::settings().domains); }
+
+bool isFromOwnPage(httpd_req_t *request) {
+	return isSameOrigin(header(request, "Host"), header(request, "Origin"), network::settings().hostname, network::settings().domains);
+}
+
 bool isAllowed(httpd_req_t *request) {
-	if (isSameOrigin(header(request, "Host"), header(request, "Origin"), network::settings().hostname))
+	if (isFromOwnPage(request))
 		return true;
-	ESP_LOGW(kTag, "refused a request from another website");
-	reply(request, "403 Forbidden", "This request comes from another website.");
+	if (isOwnHost(request)) {
+		ESP_LOGW(kTag, "refused a request from another website");
+		reply(request, "403 Forbidden", "This request comes from another website.");
+	} else {
+		ESP_LOGW(kTag, "refused a request to an address that isn't allowed");
+		reply(request, "403 Forbidden", "The add-on doesn't accept this address. Open the page with the IP address of the add-on or its .local name.");
+	}
 	return false;
 }
 
@@ -130,7 +142,7 @@ bool isLookingForInternet(httpd_req_t *request) {
 	socklen_t size = sizeof own;
 	if (getsockname(httpd_req_to_sockfd(request), reinterpret_cast<sockaddr *>(&own), &size) || own.sin6_family != AF_INET6)
 		return false;
-	return network::isAccessPoint(own.sin6_addr.un.u32_addr[3]) && !isSameOrigin(header(request, "Host"), "", network::settings().hostname);
+	return network::isAccessPoint(own.sin6_addr.un.u32_addr[3]) && !isOwnHost(request);
 }
 
 // Sends a phone to the page. It then shows the page by itself.
@@ -170,7 +182,7 @@ std::string freeStacks() {
 esp_err_t getSession(httpd_req_t *request) {
 	const auto yesNo = [](bool b) { return b ? "true" : "false"; };
 	return replyJson(request, std::string("{\"password\":") + yesNo(login::hasPassword()) + ",\"open\":" + yesNo(isOpen(request)) +
-		",\"setup\":" + std::to_string(storage::number("setup").value_or(0)) + "}");
+		",\"own_address\":" + yesNo(isOwnHost(request)) + ",\"setup\":" + std::to_string(storage::number("setup").value_or(0)) + "}");
 }
 
 esp_err_t getInfo(httpd_req_t *request) {
@@ -429,7 +441,7 @@ esp_err_t getWifi(httpd_req_t *request) {
 	const auto yesNo = [](bool b) { return std::string(b ? "true" : "false"); };
 	std::string out = "{\"ssid\":" + quoted(s.ssid) + ",\"has_password\":" + yesNo(!s.password.empty()) + ",\"hostname\":" + quoted(s.hostname) +
 		",\"migrated\":" + yesNo(s.migrated) + ",\"dhcp\":" + yesNo(s.dhcp) + ",\"address\":" + quoted(s.address) + ",\"mask\":" + quoted(s.mask) +
-		",\"gateway\":" + quoted(s.gateway) + ",\"dns1\":" + quoted(s.dns1) + ",\"dns2\":" + quoted(s.dns2);
+		",\"gateway\":" + quoted(s.gateway) + ",\"dns1\":" + quoted(s.dns1) + ",\"dns2\":" + quoted(s.dns2) + ",\"domains\":" + quoted(s.domains);
 	const auto networks = network::found();
 	out += ",\"searching\":" + yesNo(!networks) + ",\"networks\":[";
 	if (networks)
@@ -458,6 +470,8 @@ esp_err_t postWifi(httpd_req_t *request) {
 			return reply(request, "400 Bad Request", "Enter the password of this network.");
 		if (cJSON_GetObjectItem(json.get(), "hostname"))
 			s.hostname = text("hostname");
+		if (cJSON_GetObjectItem(json.get(), "domains"))
+			s.domains = text("domains");
 		s.dhcp = !cJSON_IsFalse(cJSON_GetObjectItem(json.get(), "dhcp"));
 		s.address = text("address");
 		s.mask = text("mask");
@@ -584,7 +598,7 @@ esp_err_t postUpdate(httpd_req_t *request) {
 // A page sends its commands with the names and messages of MQTT: {"id":1,"command":"zone/living","payload":"{\"mode\":\"low\"}"}
 esp_err_t onSocket(httpd_req_t *request) {
 	if (request->method == HTTP_GET) { // the handshake is done, and an error closes the connection before anything is sent
-		if (!isSameOrigin(header(request, "Host"), header(request, "Origin"), network::settings().hostname) || !isOpen(request))
+		if (!isFromOwnPage(request) || !isOpen(request))
 			return ESP_FAIL;
 		newPage = true;
 		return ESP_OK;

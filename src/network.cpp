@@ -130,6 +130,8 @@ void loadSettings() {
 		current.dns1 = record["dns1"];
 		current.dns2 = record["dns2"];
 		current.apPassword = record["ap_password"];
+		if (const auto domains = record.find("domains"); domains != record.end()) // earlier versions didn't have them
+			current.domains = parseDomains(domains->second).value_or(current.domains);
 	} else if (const auto ssid = storage::text("ssid"); ssid && !ssid->empty()) { // earlier versions stored them one by one
 		const auto get = [](const char *key) { return storage::text(key).value_or(""); };
 		current.ssid = *ssid;
@@ -362,8 +364,11 @@ std::string store(const Settings &s) {
 			if (!dns->empty() && !isAddress(*dns, ignored))
 				return "The DNS address isn't valid.";
 	}
+	const auto domains = parseDomains(s.domains);
+	if (!domains)
+		return "The allowed domains have to be names such as example.com, with spaces between them and at most 200 characters in total. Leave out http:// and the port.";
 	const Record record = {{"ssid", s.ssid}, {"password", s.password}, {"hostname", s.hostname}, {"dhcp", s.dhcp ? "1" : "0"}, {"address", s.address},
-		{"mask", s.mask}, {"gateway", s.gateway}, {"dns1", s.dns1}, {"dns2", s.dns2}, {"ap_password", s.apPassword}};
+		{"mask", s.mask}, {"gateway", s.gateway}, {"dns1", s.dns1}, {"dns2", s.dns2}, {"ap_password", s.apPassword}, {"domains", *domains}};
 	return storage::setText(kStored, packRecord(record)) ? "" : "The settings can't be stored.";
 }
 

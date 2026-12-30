@@ -134,16 +134,54 @@ static void test_first_messages() {
 }
 
 static void test_origin() {
-	TEST_ASSERT_TRUE(isSameOrigin("192.168.1.5", "", "hru300"));
-	TEST_ASSERT_TRUE(isSameOrigin("192.168.1.5", "http://192.168.1.5", "hru300"));
-	TEST_ASSERT_TRUE(isSameOrigin("192.168.1.5:8080", "http://192.168.1.5:8080", "hru300"));
-	TEST_ASSERT_TRUE(isSameOrigin("[fe80::1]", "http://[fe80::1]", "hru300"));
-	TEST_ASSERT_TRUE(isSameOrigin("HRU300.home", "http://hru300.home", "hru300"));
-	TEST_ASSERT_FALSE(isSameOrigin("192.168.1.5", "http://example.com", "hru300"));
-	TEST_ASSERT_FALSE(isSameOrigin("192.168.1.5", "null", "hru300"));
-	TEST_ASSERT_FALSE(isSameOrigin("192.168.1.5", "http://192.168.1.50", "hru300"));
-	TEST_ASSERT_FALSE(isSameOrigin("example.com", "http://example.com", "hru300")); // a domain that points at the add-on
-	TEST_ASSERT_FALSE(isSameOrigin("", "", "hru300"));
+	const auto same = [](std::string_view host, std::string_view origin) { return isSameOrigin(host, origin, "hru300", "lan example.com"); };
+	TEST_ASSERT_TRUE(same("192.168.1.5", ""));
+	TEST_ASSERT_TRUE(same("192.168.1.5", "http://192.168.1.5"));
+	TEST_ASSERT_TRUE(same("192.168.1.5:8080", "http://192.168.1.5:8080"));
+	TEST_ASSERT_TRUE(same("[fe80::1]", "http://[fe80::1]"));
+	TEST_ASSERT_TRUE(same("HRU300.lan", "http://hru300.lan"));
+	TEST_ASSERT_FALSE(same("192.168.1.5", "http://example.com"));
+	TEST_ASSERT_FALSE(same("192.168.1.5", "http://hru300.example.com")); // an allowed domain is no reason to trust its website
+	TEST_ASSERT_FALSE(same("192.168.1.5", "null"));
+	TEST_ASSERT_FALSE(same("192.168.1.5", "http://192.168.1.50"));
+	TEST_ASSERT_FALSE(same("example.org", "http://example.org")); // a domain that points at the add-on
+	TEST_ASSERT_FALSE(same("hru300.example.org", "http://hru300.example.org"));
+	TEST_ASSERT_FALSE(same("", ""));
+}
+
+static void test_own_host() {
+	const auto own = [](std::string_view host, std::string_view domains = kDefaultDomains) { return isOwnHost(host, "hru300", domains); };
+	for (const char *host : {"192.168.1.5", "192.168.1.5:8080", "[fe80::1]:80", "hru300", "hru300:8080", "hru300.local", "HRU300.LOCAL", "hru300.local.", "hru300.",
+			 "hru300.lan", "hru300.home", "hru300.home.arpa", "hru300.internal", "hru300.localdomain:80"})
+		TEST_ASSERT_TRUE_MESSAGE(own(host), host);
+	for (const char *host : {"", ".", ":80", "other", "other.local", "local", "hru300.example.com", "hru300.lan.example.com", "hru300.local.example.com",
+			 "hru300.evil.lan", "xhru300.lan", "hru300xlan", "hru300.arpa", "hru300.fritz.box", "192.168.1.5.example.com"})
+		TEST_ASSERT_FALSE_MESSAGE(own(host), host);
+	// Without domains, the address and the .local name still work, so nobody can lock themselves out.
+	TEST_ASSERT_TRUE(own("192.168.1.5", ""));
+	TEST_ASSERT_TRUE(own("hru300", ""));
+	TEST_ASSERT_TRUE(own("hru300.local", ""));
+	TEST_ASSERT_FALSE(own("hru300.lan", ""));
+	TEST_ASSERT_TRUE(own("hru300.example.com", "lan example.com"));
+	TEST_ASSERT_TRUE(own("Fan.Example.com:80", "fan.example.com"));
+	TEST_ASSERT_FALSE(own("other.example.com", "lan example.com"));
+	TEST_ASSERT_FALSE(own("example.com.evil.org", "example.com"));
+}
+
+static void test_domains() {
+	const auto text = [](std::string_view domains) { return parseDomains(domains).value_or("invalid"); };
+	TEST_ASSERT_EQUAL_STRING(std::string(kDefaultDomains).c_str(), text(kDefaultDomains).c_str());
+	TEST_ASSERT_EQUAL_STRING("", text("").c_str());
+	TEST_ASSERT_EQUAL_STRING("", text(" , ").c_str());
+	TEST_ASSERT_EQUAL_STRING("lan example.com xn--bcher-kva.example", text("  .lan, Example.COM,xn--bcher-kva.example\n").c_str());
+	for (const char *domain : {"http://example.com", "example.com/", "example.com:80", "example..com", "example.com.", ".", "..lan", "-a.com", "a-.com", "*.example.com",
+			 "a_b.com", "b\xC3\xBC" "cher.example", "lan;home"})
+		TEST_ASSERT_EQUAL_STRING_MESSAGE("invalid", text(domain).c_str(), domain);
+	TEST_ASSERT_TRUE(parseDomains(std::string(63, 'a')).has_value());
+	TEST_ASSERT_FALSE(parseDomains(std::string(64, 'a')).has_value());
+	std::string list = std::string(63, 'a') + " " + std::string(63, 'b') + " " + std::string(63, 'c') + " 12345678"; // 200
+	TEST_ASSERT_TRUE(parseDomains(list).has_value());
+	TEST_ASSERT_FALSE(parseDomains(list + "9").has_value());
 }
 
 static void test_json() {
@@ -436,6 +474,8 @@ int main() {
 	RUN_TEST(test_a_broken_or_long_message);
 	RUN_TEST(test_first_messages);
 	RUN_TEST(test_origin);
+	RUN_TEST(test_own_host);
+	RUN_TEST(test_domains);
 	RUN_TEST(test_dns_answers);
 	RUN_TEST(test_app_image);
 	RUN_TEST(test_json);

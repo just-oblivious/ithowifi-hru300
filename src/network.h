@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <origin.h>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,7 @@ struct Settings {
 	bool dhcp = true;
 	std::string address, mask, gateway, dns1, dns2;
 	std::string apPassword; // of the access point
+	std::string domains{kDefaultDomains}; // where the page may also open, with one space between them
 	bool migrated = false;  // these are ithowifi's
 };
 

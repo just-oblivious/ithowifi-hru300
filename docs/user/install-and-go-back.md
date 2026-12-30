@@ -37,6 +37,25 @@ Type a fixed address, its mask, and its gateway as four numbers without extra ze
 
 The page opens at `http://<hostname>.local`, by default `http://ithowifi-hru300.local`. This doesn't work on every device and network. If it doesn't open, use the address of the add-on from your router. A hostname that you gave to the add-on in ithowifi stays.
 
+## Open the page at your own domain
+
+The page always opens at the IP address of the add-on, at its hostname, and at `http://<hostname>.local`. It also opens at the names that many routers make, such as `http://<hostname>.lan`. The add-on refuses other addresses. A website could otherwise point its own domain at the add-on and control your ventilation from your browser.
+
+If your network has its own domain, such as `example.com`, or your router uses another ending, such as `fritz.box`, allow it:
+
+1. Open the page at the IP address of the add-on or at its `.local` name.
+2. Under **WiFi**, open **Advanced**.
+3. Add the domain to **Allowed domains**, with a space before it. Leave out `http://`.
+4. Click **Store and restart**.
+
+With `example.com` in the list, the page opens at `http://<hostname>.example.com` and at `http://example.com`. For a name that doesn't start with the hostname, add the whole name, such as `fan.example.com`.
+
+**Warning:** Add only domains that are yours. Whoever controls a domain in this list can make a website that controls the add-on. Never add only the last part of a public domain, such as `com`.
+
+The page doesn't work over `https://`, also not through a proxy.
+
+The list starts with `home home.arpa internal lan localdomain`. Nobody can register a public domain with these endings. You can remove the ones that you don't use. **Use ithowifi's WiFi settings** brings the first list back.
+
 ## Clear the settings of the add-on
 
 Under **Firmware**, click **Clear add-on settings**. This removes the password, WiFi, MQTT, the permission for overrides and settings, and the stored demands. The first-time setup then starts again.

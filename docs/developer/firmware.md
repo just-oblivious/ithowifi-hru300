@@ -133,7 +133,17 @@ The add-on gets its power from the fan, so a power cut erases the memory of both
 
 ## The web server
 
-A website that is open in your browser can send requests to the add-on. The add-on therefore refuses every change and every websocket whose `Origin` header names another website. For these requests, it also refuses a `Host` header that is neither an IP address nor its own name. Requests that only read, such as `/api/state`, don't have these checks. Only a password protects them.
+A website that is open in your browser can send requests to the add-on. The add-on therefore refuses every change and every websocket whose `Origin` header names another website. For these requests, it also refuses a `Host` header that isn't one of its own addresses. Otherwise a website could point its own domain at the add-on, and `Origin` and `Host` would then be the same. Requests that only read, such as `/api/state`, don't have these checks. Only a password protects them.
+
+`isOwnHost()` in `lib/addon/src/origin.cpp` accepts these hosts:
+
+- an IP address
+- the hostname, alone or followed by `.local`
+- the hostname followed by one of the allowed domains, or one of those domains itself
+
+The allowed domains are part of the WiFi settings, and `kDefaultDomains` has the first list. It has only endings that nobody can register as a public domain. `fritz.box` isn't in it, because `.box` is public. The first two kinds of hosts always work, so a wrong list can't lock the user out.
+
+`/api/session` tells the page in `own_address` whether the browser used an accepted address. If it didn't, the page explains what to do and doesn't connect.
 
 | path | method | content |
 |---|---|---|
@@ -146,7 +156,7 @@ A website that is open in your browser can send requests to the add-on. The add-
 | `/api/bus/first` | GET | the messages since the start: milliseconds, `1` if the message is valid, and the bytes |
 | `/api/firmware` | POST | `{"action": "keep"}`, `"previous"`, `"restart"`, or `"clear"`. The last one removes everything that the add-on has stored, except which firmware you have kept. |
 | `/api/wifi` | GET | the WiFi settings without the password, and the networks of the last search |
-| `/api/wifi` | POST | new WiFi settings, `{"search": true}`, or `{"forget": true}`. Without `password`, the stored one stays, but only for the same network. |
+| `/api/wifi` | POST | new WiFi settings, `{"search": true}`, or `{"forget": true}`. Without `password`, the stored one stays, but only for the same network. Without `hostname` or `domains`, the stored value stays. |
 | `/api/mqtt` | GET, POST | the MQTT settings, without the password in the answer. A POST without `password` keeps the stored one, but only for the same broker and username. |
 | `/update` | POST | a firmware file as `application/octet-stream` |
 | `/ws` | websocket | commands from the page, and everything that changes |
@@ -212,7 +222,7 @@ Without a password, everyone on the network can use these paths. With one, every
 | path | method | content |
 |---|---|---|
 | `/` | GET | the page, without any values |
-| `/api/session` | GET | `password`: there is one, `open`: this browser may use the add-on, `setup`: `0` at the first start, `1` after the notice, `2` when the setup is done |
+| `/api/session` | GET | `password`: there is one, `open`: this browser may use the add-on, `own_address`: the browser used an [accepted address](#the-web-server), `setup`: `0` at the first start, `1` after the notice, `2` when the setup is done |
 | `/api/login` | POST | `password`. The answer sets the cookie `session`. |
 | `/api/logout` | POST | removes the cookie |
 

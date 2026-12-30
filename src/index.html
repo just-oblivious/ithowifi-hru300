@@ -165,6 +165,8 @@
 	.actions { display: flex; flex-wrap: wrap; gap: .5rem }
 	.actions button { margin: 0 }
 	.fields:not(:has([name=fixed]:checked)) .fixed { display: none }
+	#advanced summary { cursor: pointer; margin-bottom: .3rem }
+	#advanced .note { margin-top: .4rem }
 	@media (max-width: 800px) {
 		:root { --label: 0rem }
 		.fields { max-width: none; gap: .8rem }
@@ -219,7 +221,7 @@
 	.demand output { text-align: right }
 	#remotes { white-space: nowrap }
 	#remotes small { display: block; color: var(--soft) }
-	#setup #wifiform .note { display: none }
+	#setup #wifiform .note, #setup #advanced { display: none }
 	#history { margin-top: .6rem }
 	#history summary { cursor: pointer }
 	#history th:last-child, #history td:last-child { text-align: right; padding-right: 0 }
@@ -243,6 +245,11 @@
 <section id="trial" class="card alert" hidden>
 	<b>This firmware is on trial.</b>
 	<p>The add-on goes back to <span id="previous1"></span> in <span id="left"></span>, or earlier if it keeps crashing. <button data-firmware="keep">Keep this firmware</button></p>
+</section>
+
+<section id="otheraddress" class="card alert" hidden>
+	<b>The add-on doesn't accept the address <span id="thisaddress"></span>.</b>
+	<p>Open this page with the IP address of the add-on or its <b>.local</b> name. To use this address too, add its domain there: go to <b>WiFi</b>, open <b>Advanced</b>, and add it to <b>Allowed domains</b>.</p>
 </section>
 
 <div class="screen narrow" id="login" hidden><section class="card"><h2>Log in</h2>
@@ -346,6 +353,9 @@
 		<label>Mask <input name="mask" value="255.255.255.0"></label>
 		<label>Gateway <input name="gateway"></label>
 		<label>DNS <input name="dns1"></label></span>
+		<details id="advanced"><summary>Advanced</summary>
+			<label>Allowed domains <input name="domains" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+			<p class="note beside">This page opens at the IP address of the add-on and at its <b>.local</b> name. It also opens at the hostname followed by one of these domains, and at the domains themselves. The add-on refuses every other address, so that other websites can't control it. Add only domains that are yours, with spaces between them.</p></details>
 		<div class="actions beside"><button>Store and restart</button><button type="button" id="forget">Use ithowifi's WiFi settings</button></div>
 	</form></section></div>
 
@@ -2026,7 +2036,7 @@ $('search').onclick = searchNetworks
 async function openWifi() {
 	const form = $('wifiform').elements
 	try { await readWifi() } catch { return setTimeout(openWifi, 2000) }
-	for (const name of ['ssid', 'hostname', 'address', 'gateway', 'dns1']) form[name].value = wifi[name]
+	for (const name of ['ssid', 'hostname', 'address', 'gateway', 'dns1', 'domains']) form[name].value = wifi[name]
 	form.mask.value = wifi.mask || '255.255.255.0'
 	form.fixed.checked = !wifi.dhcp
 	if (session.setup >= 2) $('forget').hidden = wifi.migrated
@@ -2069,6 +2079,12 @@ async function start() {
 	} catch {
 		say('The add-on doesn\'t answer. Trying again.')
 		return setTimeout(start, 2000)
+	}
+	if (!session.own_address) { // the add-on would refuse everything that this page does
+		$('thisaddress').textContent = location.hostname
+		$('otheraddress').hidden = false
+		$('unit').hidden = document.querySelector('nav').hidden = true
+		return
 	}
 	addEventListener('hashchange', navigate)
 	navigate()
