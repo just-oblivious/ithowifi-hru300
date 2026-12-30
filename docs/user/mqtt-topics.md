@@ -26,7 +26,7 @@ The add-on listens to these topics:
 | `hru300/faults/set` | `clear_counters` or `clear_history` |
 | `hru300/settings/set` | `{"desired_temperature": 21.5}`, see [Change a setting of the unit](settings.md) |
 
-Each takes a message of at most 512 bytes. The add-on refuses a retained command, because it can't tell how old it is. If more than 8 commands arrive at the same moment, it drops the rest without a result. It also drops commands that still wait when it loses the broker, so they don't run later.
+Each takes a message of at most 512 bytes. The add-on refuses a retained command, because it can't tell how old it is. If more than 8 commands arrive at the same moment, it drops the rest without a result. If 16 commands already wait for the unit, it refuses the next one with the reason `too many commands are waiting`. It also drops commands that still wait when it loses the broker, so they don't run later.
 
 Every message from the add-on except `availability` is a JSON object, and `remotes` is a JSON list. A value that the unit doesn't have is `null`.
 

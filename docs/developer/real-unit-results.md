@@ -38,7 +38,7 @@ Tests from 2026-12-24 to 2026-12-30, with an add-on with board ID `0x34` on an H
 | Update over WiFi | `6694be0` | All 68 settings had the same values as before, and there was no new fault. |
 | 48 hours of normal use | `6694be0` | No restart, no new fault, and no failed request in 2,873 checks. The add-on sent 206,819 messages and counted 35 without an answer. All 68 settings had the same values as before. The free memory went from 89 to 88 kB, and was 63 kB at its lowest. |
 
-All 68 settings and the filter counters kept their values in the tests with `2cb37bd` and `f70ff42`. The tests with `eae92cc` sent only modes, demands, timers, and one override. The filter and fault resets were not tested on the unit, and the desired indoor temperature is the only setting that was written.
+All 68 settings and the filter counters kept their values in the tests with `2cb37bd` and `f70ff42`. The tests with `eae92cc` sent only modes, demands, timers, and one override. The filter and fault resets were not tested on the unit, and only three settings were written: the desired indoor temperature and, on 2026-12-30 with `6694be0`, the two CO₂ limits for good and poor air quality. The limits went from 1400 and 1600 ppm to 600 and 800 ppm and back. The unit kept the changed values during a power cut of 150 s.
 
 An earlier version, `8aa320d`, crashed after 86 minutes because the web server ran out of stack. `2cb37bd` fixes this.
 

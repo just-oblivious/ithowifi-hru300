@@ -10,7 +10,7 @@ On 2026-12-29, the library ran again after changes to valve overrides, demands, 
 |---|---|---|
 | All short cases | 556 of 558 | the house timer that the fan missed, and a temperature changed on the display that the library didn't notice |
 | Pairing and clearing | 203 of 204 | a cleared device that stayed in the list of the simulated bridge |
-| Medium for the house | 66 of 66 | |
+| Medium for the house | 88 of 88 | |
 | A unit without Duo Zone | 100 of 100 | |
 
 All three failures were on a bad bus, and the library from before these changes has them too. The change on the display ran with 16 other seeds, and both libraries missed it with the same 3. The library then reads the setting within an hour.
@@ -54,7 +54,7 @@ For comparison, 21 of 79 queries failed on a real unit.
 | A unit without Duo Zone: low, medium, high, auto, a timer, and a demand for the house | passed on the perfect bus and on three bad ones. The fan ran at 473 rpm without a demand, and at 1271 rpm with 45 %. |
 | Recordings of a real unit played into the library: two pairing sessions, a clearing of all devices, and 17 minutes without pairing | The library was silent during pairing and clearing, and never in the 17 minutes. |
 
-Commands that the unit confirmed took 2.7 s on the perfect bus and 3.9 s on the bad bus (median). The slowest took 13 s.
+Commands that the unit confirmed took 2.7 s on the perfect bus and 3.9 s on the bad bus (median). The slowest took 19 s, for all overrides at once on the bad bus.
 
 ## What the simulation showed
 
