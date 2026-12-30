@@ -39,22 +39,17 @@ The page opens at `http://<hostname>.local`, by default `http://ithowifi-hru300.
 
 ## Open the page at your own domain
 
-The page always opens at the IP address of the add-on, at its hostname, and at `http://<hostname>.local`. It also opens at the names that many routers make, such as `http://<hostname>.lan`. The add-on refuses other addresses. A website could otherwise point its own domain at the add-on and control your ventilation from your browser.
+The page opens at the IP address of the add-on, at its hostname, and at `http://<hostname>.local`. Names that many routers make, such as `http://<hostname>.lan`, also work. The add-on refuses other addresses, because a website could use them to control your ventilation.
 
-If your network has its own domain, such as `example.com`, or your router uses another ending, such as `fritz.box`, allow it:
+**Warning:** Allow only your own domain or the ending that your router uses. Whoever controls an allowed domain can make a website that controls the add-on.
 
-1. Open the page at the IP address of the add-on or at its `.local` name.
-2. Under **WiFi**, open **Advanced**.
-3. Add the domain to **Allowed domains**, with a space before it. Leave out `http://`.
-4. Click **Store and restart**.
+To allow a domain, such as `example.com` or `fritz.box`:
 
-With `example.com` in the list, the page opens at `http://<hostname>.example.com` and at `http://example.com`. For a name that doesn't start with the hostname, add the whole name, such as `fan.example.com`.
+1. Open the page at an address that works.
+2. Under **WiFi**, open **Advanced** and add the domain to **Allowed domains**.
+3. Click **Store and restart**.
 
-**Warning:** Add only domains that are yours. Whoever controls a domain in this list can make a website that controls the add-on. Never add only the last part of a public domain, such as `com`.
-
-The page doesn't work over `https://`, also not through a proxy.
-
-The list starts with `home home.arpa internal lan localdomain`. Nobody can register a public domain with these endings. You can remove the ones that you don't use. **Use ithowifi's WiFi settings** brings the first list back.
+With `example.com` in the list, the page opens at `http://<hostname>.example.com`. For a name without the hostname, add the whole name, such as `fan.example.com`. The page doesn't work over `https://`, also not through a proxy.
 
 ## Clear the settings of the add-on
 

@@ -135,15 +135,7 @@ The add-on gets its power from the fan, so a power cut erases the memory of both
 
 A website that is open in your browser can send requests to the add-on. The add-on therefore refuses every change and every websocket whose `Origin` header names another website. For these requests, it also refuses a `Host` header that isn't one of its own addresses. Otherwise a website could point its own domain at the add-on, and `Origin` and `Host` would then be the same. Requests that only read, such as `/api/state`, don't have these checks. Only a password protects them.
 
-`isOwnHost()` in `lib/addon/src/origin.cpp` accepts these hosts:
-
-- an IP address
-- the hostname, alone or followed by `.local`
-- the hostname followed by one of the allowed domains, or one of those domains itself
-
-The allowed domains are part of the WiFi settings, and `kDefaultDomains` has the first list. It has only endings that nobody can register as a public domain. `fritz.box` isn't in it, because `.box` is public. The first two kinds of hosts always work, so a wrong list can't lock the user out.
-
-`/api/session` tells the page in `own_address` whether the browser used an accepted address. If it didn't, the page explains what to do and doesn't connect.
+`isOwnHost()` in `lib/addon/src/origin.cpp` accepts an IP address, the hostname, `<hostname>.local`, and each allowed domain with or without the hostname in front. The user can change the allowed domains, which are part of the WiFi settings. The default, `kDefaultDomains`, has only endings that nobody can register.
 
 | path | method | content |
 |---|---|---|
