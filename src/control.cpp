@@ -161,9 +161,10 @@ std::string start(Origin origin, const std::string &command, const std::string &
 void finish(Pending &p, hru::Outcome outcome, const std::string &reason) {
 	p.report.outcome = key(outcome);
 	p.report.reason = reason;
-	// Something may send the same command every minute, so only a problem is worth a line in the log.
+	// Something may send the same command every minute, so only a problem is worth a line in the log. The line is cut off, because
+	// the serial port takes 90 ms for 1,000 characters, and the task waits for it.
 	if (!reason.empty())
-		ESP_LOGW(kTag, "%s %s: %s, %s", p.report.command.c_str(), p.report.payload.c_str(), p.report.outcome, reason.c_str());
+		ESP_LOGW(kTag, "%.40s %.200s: %s, %s", p.report.command.c_str(), p.report.payload.c_str(), p.report.outcome, reason.c_str());
 }
 
 } // namespace

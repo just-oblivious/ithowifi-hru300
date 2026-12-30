@@ -50,6 +50,8 @@ constexpr int kPatience = 3; // seconds. The server handles one request at a tim
 constexpr int kUploadPatience = 9; // times that. WiFi can stop for longer during an upload.
 constexpr int64_t kStateInterval = 1000000; // microseconds
 constexpr int64_t kSilence = 2000000; // microseconds. A page that hears nothing for longer takes the connection for lost.
+constexpr int64_t kRestInterval = 200000; // microseconds
+constexpr int kRest = 5; // ms
 constexpr int kMaxParts = 12; // of the log and the messages in one round. The rest goes out in the next one, 100 ms later.
 using hru::json::number;
 using hru::json::quoted;
@@ -792,6 +794,20 @@ void add(const char *path, httpd_method_t method, Handler handler) {
 	ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri));
 }
 
+// Reads for the web server, with a short rest five times a second. Clients that never stop sending would otherwise use all the time
+// of this core. The idle task then doesn't run, and the watchdog restarts the add-on.
+int receiveWithRest(httpd_handle_t, int socket, char *buffer, size_t size, int flags) {
+	static int64_t restedAt = 0; // only the task of the web server reads
+	if (esp_timer_get_time() - restedAt >= kRestInterval) {
+		vTaskDelay(pdMS_TO_TICKS(kRest));
+		restedAt = esp_timer_get_time();
+	}
+	const int n = recv(socket, buffer, size, flags);
+	if (n >= 0)
+		return n;
+	return errno == EAGAIN || errno == EINTR ? HTTPD_SOCK_ERR_TIMEOUT : HTTPD_SOCK_ERR_FAIL;
+}
+
 } // namespace
 
 void begin() {
@@ -802,6 +818,7 @@ void begin() {
 	config.lru_purge_enable = true;
 	config.core_id = 0;
 	config.recv_wait_timeout = kPatience;
+	config.open_fn = [](httpd_handle_t handle, int socket) { return httpd_sess_set_recv_override(handle, socket, receiveWithRest); };
 	ESP_ERROR_CHECK(httpd_start(&server, &config));
 	esp_log_level_set("httpd_uri", ESP_LOG_ERROR); // it warns about every unknown path
 	httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, onUnknownPath);
