@@ -106,7 +106,7 @@ Leave these out of code, tests, documentation, and commit messages:
 Open the pull request against `develop`. `main` has only releases. Say in the description:
 
 - what the change does, and why
-- how you tested it: unit tests, the emulator, a [test bench](bench-results.md), or a real unit
+- how you tested it: unit tests, the emulator, a [test bench](test-results.md), or a real unit
 - for a real unit, the version of the firmware, and whether the unit has Duo Zone
 - what users have to change themselves, such as an automation after a new name for an MQTT topic
 

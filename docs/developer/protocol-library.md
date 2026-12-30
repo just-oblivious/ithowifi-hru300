@@ -86,7 +86,7 @@ Afterwards the client reads the zones and the list of devices with their names a
 
 ### Modes
 
-The bridge gets a new mode first, and the fan gets the same mode word after it, twice. The fan doesn't confirm a mode, so `done` means that the bridge has it. If both messages to the fan get lost, the fan doesn't follow, as [one simulated house timer](simulation-results.md#a-house-timer-that-the-fan-missed) showed.
+The bridge gets a new mode first, and the fan gets the same mode word after it, twice. The fan doesn't confirm a mode, so `done` means that the bridge has it. If both messages to the fan get lost, the fan doesn't follow, as [one simulated house timer](test-results.md#a-house-timer-that-the-fan-missed) showed.
 
 If the fan refuses a mode, it gives the bridge another one. The client therefore reads the zone at the end, and sends the mode to the fan again after that reading. A zone's mode goes out once more after the next one. The fan ignores a mode word that it already has.
 
@@ -124,7 +124,7 @@ The fan counts the messages that switch an override on or off, and stops the hol
 
 After a start, the fan drives its four valves to their end stops, one after another. An override during that time cancels the move of its valve, and the fan then has the wrong position until its next start. The client therefore refuses valve overrides for 90 s after its own start and after each start of the fan that it notices. In simulation, the valves took about 45 s.
 
-The client notices a start of the fan when the fan asks for its nodes again. The fan already [answers messages about 5 s earlier](simulation-results.md#a-valve-override-while-the-fan-starts), so the client also looks at how long the fan has asked nothing. In five hours of recordings, the longest pause was 1.22 s.
+The client notices a start of the fan when the fan asks for its nodes again. The fan already [answers messages about 5 s earlier](test-results.md#a-valve-override-while-the-fan-starts), so the client also looks at how long the fan has asked nothing. In five hours of recordings, the longest pause was 1.22 s.
 
 | Time without a request from the fan | Override of a valve |
 |---|---|
@@ -145,7 +145,7 @@ The range of a fan speed depends on other settings, so the client reads all fan 
 
 `readSettings` and `readRegisters` need many messages. They read one part at a time and put the rest at the end of the queue, so commands and polls go in between. Pairing ends both.
 
-`readRegisters` asks only for registers that a scan of the real unit has found, because one missing register makes the whole read fail. It takes [about a minute with three devices](real-unit-results.md#messages-on-the-bus), because each zone has one safe moment in each round of the fan.
+`readRegisters` asks only for registers that a scan of the real unit has found, because one missing register makes the whole read fail. It takes [about a minute with three devices](test-results.md#messages-on-the-bus), because each zone has one safe moment in each round of the fan.
 
 ## What the guard blocks
 

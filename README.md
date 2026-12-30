@@ -99,7 +99,7 @@ For developers:
 - [Build and test the firmware](docs/developer/build-and-test.md)
 - [How the firmware works](docs/developer/firmware.md)
 - [The protocol library](docs/developer/protocol-library.md)
-- [Results on the real unit](docs/developer/real-unit-results.md), [results on the bench](docs/developer/bench-results.md), and [simulation results](docs/developer/simulation-results.md)
+- [Test results](docs/developer/test-results.md)
 
 ## Report a problem
 
@@ -119,4 +119,4 @@ This project exists thanks to the [ithowifi project](https://github.com/arjenhie
 
 This project was created with AI assistance from Claude. The knowledge about the unit comes from the ithowifi project, research of the firmware, and recordings of the messages inside the unit. The code was checked with unit tests, in simulation, on a test bench, and on one HRU ECO 300 with Duo Zone.
 
-Not everything has been tried on a real unit. The results [on the real unit](docs/developer/real-unit-results.md), [on the bench](docs/developer/bench-results.md), and [in simulation](docs/developer/simulation-results.md) list what was tested, including what went wrong.
+Not everything has been tried on a real unit. The [test results](docs/developer/test-results.md) show what was tested and how, including what went wrong.

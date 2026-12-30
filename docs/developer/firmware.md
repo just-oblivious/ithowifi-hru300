@@ -17,7 +17,7 @@ This page describes the code in `src`, and the parts of `lib/addon` that it uses
 
 The bus comes before the network because the fan and the add-on start at the same moment after a power cut. The first messages are over by the time that WiFi connects. `bus_task` therefore keeps about the first minute in a buffer of 40 kB, and `/api/bus/first` returns it.
 
-After a power cut, the add-on sends nothing until the fan asks the display for its nodes. Queries before that moment made the display [miss the fan's first call](real-unit-results.md#results). Without a sign of the fan, the add-on starts after 15 s.
+After a power cut, the add-on sends nothing until the fan asks the display for its nodes. Queries before that moment made the display [miss the fan's first call](test-results.md#start-and-power-cuts). Without a sign of the fan, the add-on starts after 15 s.
 
 ## Recovery
 
@@ -82,7 +82,7 @@ The partition table is the same as ithowifi's. The firmware reads the WiFi setti
 
 The WiFi settings are one string in there, and the MQTT settings are another one. `lib/addon/src/record.cpp` packs and unpacks them. If a write fails or the power goes, the old settings are still complete. With separate values, the add-on could send the old password to a new broker.
 
-Don't use a blob for this. When NVS in ESP-IDF 5.5.0 replaces a blob, a power cut at the wrong moment [loses the old and the new one](simulation-results.md#a-power-cut-while-the-add-on-stores-settings).
+Don't use a blob for this. When NVS in ESP-IDF 5.5.0 replaces a blob, a power cut at the wrong moment [loses the old and the new one](test-results.md#a-power-cut-while-the-add-on-stores-settings).
 
 Earlier versions stored each setting as a value of its own. The firmware reads those until you store new settings, and then leaves them in place. An earlier version therefore starts with the settings from before that change.
 
@@ -105,7 +105,7 @@ If the handler ran longer than 300 ms, the interrupt watchdog would restart the 
 - **The clock stands still for 2 ms.** The handler then waits for the next edge. `held` in `/api/info` counts how often the data line was low at that moment.
 - **Messages go on for 100 ms without a pause.** `cut` in `/api/info` counts these.
 
-The log shows how long something held the data line low, if that took more than 50 ms. On the real unit, this [happens a few times a day](real-unit-results.md#the-data-line-stays-low-for-half-a-second).
+The log shows how long something held the data line low, if that took more than 50 ms. On the real unit, this [happens a few times a day](test-results.md#the-data-line-stays-low-for-half-a-second).
 
 ### The sender
 
