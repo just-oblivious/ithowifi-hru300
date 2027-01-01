@@ -22,25 +22,7 @@ Home Assistant finds the unit by itself through MQTT. You don't need a custom in
 
 After each command, the add-on checks whether the unit has taken it over, and tells you if it hasn't. Your remotes and CO₂ sensors keep working. If Home Assistant or the add-on stops, the unit goes on by itself.
 
-This automation sets the whole house to high while the bathroom is humid, and then back to auto:
-
-```yaml
-triggers:
-  - trigger: numeric_state
-    entity_id: sensor.bathroom_humidity
-    above: 75
-    id: high
-  - trigger: numeric_state
-    entity_id: sensor.bathroom_humidity
-    below: 65
-    id: auto
-actions:
-  - action: select.select_option
-    target:
-      entity_id: select.hru_300_house_mode
-    data:
-      option: "{{ trigger.id }}"
-```
+For examples of automations, such as more air when the bathroom is humid, see [Automate the ventilation](docs/user/home-assistant.md#automate-the-ventilation).
 
 ## What you need
 
@@ -70,7 +52,7 @@ ithowifi needs the RF module of that set to control an HRU ECO 300. This firmwar
 ## Get started
 
 1. Install the add-on with the [manual of NRG.Watch](https://www.nrgwatch.nl/en/pages/manual), and connect it to your WiFi.
-2. Get `firmware.bin`. Until the first release, you have to [build it yourself](docs/developer/build-and-test.md#build-the-firmware).
+2. Download `firmware.bin` from the [latest release](https://github.com/just-oblivious/ithowifi-hru300/releases/latest).
 3. [Install the firmware](docs/user/install-and-go-back.md#install) on the update page of ithowifi. It takes over the WiFi settings.
 4. [Connect the add-on to MQTT and Home Assistant](docs/user/mqtt.md).
 
