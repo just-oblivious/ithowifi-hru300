@@ -65,11 +65,11 @@ On the bench, the Pi started a message in the same moment as the add-on, 25 time
 
 A successful I2C send therefore proves nothing. The library sends again what gets no answer, and sends modes and demands to the fan twice.
 
-Collisions are rare live. The add-on counted one in 24 hours, one in another 14.7 hours, and two in 48 hours.
+Collisions are rare live. The add-on counted one in 24 hours, one in another 14.7 hours, and three in two runs of 48 hours.
 
 ### The data line stays low for half a second
 
-About twice an hour, the real fan breaks off a message and sends it again. In about 1 of 13 times, the data line then stays low for 491 to 496 ms. This happened five times in 14.7 hours and seven times in 48 hours, and the add-on recovered each time without a restart.
+About twice an hour, the real fan breaks off a message and sends it again. In about 1 of 13 times, the data line then stays low for 491 to 496 ms. This happened five times in 14.7 hours, seven times in one run of 48 hours, and twice in another. The add-on recovered each time without a restart.
 
 A Raspberry Pi on the bus recorded four of these cases:
 
@@ -128,6 +128,8 @@ The add-on therefore stores its settings as strings. No settings were lost in 27
 | A wrong WiFi password, and the first-time setup, with an iPhone | `live` | The access point started, and the search found the network. The page opened by itself in one of the two tests. |
 | A fixed address, and back to an automatic one | `live` | The add-on was back within 4 s each time. |
 | Invalid IP addresses | `code` `emulator` `live` | The add-on refused them. |
+| Requests that change something, with the default list of allowed domains | `code` `emulator` `live` | Live, the add-on accepted them at its IP address, `ithowifi-hru300`, `ithowifi-hru300.local`, and `ithowifi-hru300.lan`. It refused them at `ithowifi-hru300.example.com` and `example.com`, and from another website. |
+| A changed or empty list of allowed domains | `code` `emulator` | The add-on refused the names at every domain outside the list. Its IP address and its `.local` name worked also with an empty list. It refused an invalid list and kept the old one. |
 | New WiFi or MQTT settings in a full NVS partition | `emulator` | The add-on reported the error, and kept all its old settings. |
 | Settings that an earlier version stored | `emulator` | The add-on used them. |
 | Removing the add-on's own settings, with **Use ithowifi's WiFi settings** or **Clear add-on settings** | `emulator` | No settings of the add-on came back. |
@@ -170,6 +172,7 @@ The add-on therefore stores its settings as strings. No settings were lost in 27
 | 24 hours, with commands from Home Assistant, `0a496a2` | `live` | No restart. Of 104,467 messages from the add-on, 12 got no answer. The lowest free memory was 19 kB. |
 | 14.7 hours of normal use, `6f4429b` | `live` | No restart, and no failed request in 855 checks. Of 64,167 messages, 6 got no answer. The lowest free memory was 55 kB. |
 | 48 hours of normal use, `6694be0` | `live` | No restart, no new fault, and no failed request in 2,873 checks. Of 206,819 messages, 35 got no answer. The lowest free memory was 63 kB. |
+| 48 hours of normal use, `e1f93f7` | `live` | No restart, no new fault, and no failed request in 2,848 checks. Of 207,126 messages, 34 got no answer. The lowest free memory was 57 kB. The add-on lost the MQTT broker once, and was connected again after 15 s. |
 | An hour with 873 random commands, 69 bursts of 20 more, and about 680 faults on the bus and in the network | `bench` | No restart. Every command got a result, after 1.3 s (median) and 17.8 s at most. Eight were `not_confirmed`. The fan, the RF Bridge, and the page had the same modes at all 21 checks. |
 | A recording of the real unit, for 15 minutes | `bench` | The add-on read 27,962 of the 28,049 messages. The playback itself damages about 2 in 1,000. |
 | Recordings of two pairing sessions, a clearing of all devices, and 17 minutes without pairing | `simulation` | The library was silent during pairing and clearing, and never in the 17 minutes. |
@@ -196,7 +199,7 @@ The library sends each mode to the fan twice, because the fan doesn't confirm it
 
 These results are `live`:
 
-- About 0.13 % of the messages were damaged, in 5.4 million messages over 48 hours. This happens with and without queries, so the add-on doesn't cause it. Nearly all are the same three pieces, `82`, `FF`, and `82 80`, when the RF Bridge answers the fan. In 179 of 183 cases, the complete message followed within 30 ms.
+- In two runs of 48 hours with 5.4 million messages each, 0.13 % and 0.14 % of the messages were damaged. This happens with and without queries, so the add-on doesn't cause it. Nearly all are the same three pieces, `82`, `FF`, and `82 80`, when the RF Bridge answers the fan. In 179 of 183 cases, the complete message followed within 30 ms.
 - Reading all registers of the RF Bridge took 62 and 64 s with three devices. The zones took about 48 s of that.
 - The fan answered queries after 4 ms (median) and after 13 ms at most.
 
@@ -254,9 +257,9 @@ The programs for the simulation and the bench aren't in this repository. The add
 | tested with | version | date |
 |---|---|---|
 | `simulation` | `6694be0`, and then the changes to valve overrides, demands, and timers | 2026-12-28 and 2026-12-29 |
-| `emulator` | several | network, page, and settings on 2026-12-29 |
+| `emulator` | several | network, page, and settings on 2026-12-29, allowed domains on 2026-12-30 |
 | `bench` | `1215686`. The tests of the network, the updates, and the long runs were repeated with `053ceb2`. | 2026-12-30 |
-| `live` | see below | 2026-12-24 to 2026-12-30 |
+| `live` | see below | 2026-12-24 to 2027-01-01 |
 
 | live version | what was tested |
 |---|---|
@@ -272,8 +275,10 @@ The programs for the simulation and the bench aren't in this repository. The add
 | `61787e6` | the first-time setup, with a test build that ignored ithowifi's settings |
 | `6f4429b` | a restart with the page open, and 14.7 hours |
 | `6694be0` | an update, 48 hours, and the CO₂ limits |
+| `a9cb35a` | an update, and the default list of allowed domains |
+| `e1f93f7` | 48 hours |
 
-All 68 settings had the same values before and after the live tests with `2cb37bd`, `f70ff42`, `ad416b3`, and `6694be0`, and after the update, the debug package, and the power cut with `a0b664d`.
+All 68 settings had the same values before and after the live tests with `2cb37bd`, `f70ff42`, `ad416b3`, `6694be0`, `a9cb35a`, and `e1f93f7`, and after the update, the debug package, and the power cut with `a0b664d`.
 
 In simulation, each case ran once on a perfect bus. The short cases then ran three times on a bad bus with these faults, each time with another random seed:
 
